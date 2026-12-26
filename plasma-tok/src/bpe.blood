@@ -8,10 +8,11 @@ pub struct Scratch {
     pub prv: Vec<u32>
     pub heap: Vec<u64>
     pub norm: Vec<u8>
+    pub rk: Vec<u64>
 }
 
 pub fn Scratch.new() -> Scratch {
-    Scratch { ids: Vec.with_capacity<u32>(256), nxt: Vec.with_capacity<u32>(256), prv: Vec.with_capacity<u32>(256), heap: Vec.with_capacity<u64>(256), norm: Vec.with_capacity<u8>(256) }
+    Scratch { ids: Vec.with_capacity<u32>(256), nxt: Vec.with_capacity<u32>(256), prv: Vec.with_capacity<u32>(256), heap: Vec.with_capacity<u64>(256), norm: Vec.with_capacity<u8>(256), rk: Vec.with_capacity<u64>(256) }
 }
 
 /// Pieces up to this many bytes use the simple array algorithm; longer ones use the linked list + heap algorithm.
@@ -57,18 +58,24 @@ pub fn bpe_piece(v: Vocab, piece: [u8], mut out: Vec<u32>, mut s: Scratch) {
     for i in 0..n { s.ids.push(v.byte_id[piece[i].to_u64()]) }
     if n <= 64 {
         let len: u64 = n
+        s.rk.clear()
+        for i in 0..len - 1 { s.rk.push(v.pair(s.ids[i], s.ids[i + 1])) }
+        s.rk.push(18446744073709551615)
         loop {
-            if len < 2 { break () }
             let best: u64 = 18446744073709551615
             let bi: u64 = 0
             for i in 0..len - 1 {
-                let p: u64 = v.pair(s.ids[i], s.ids[i + 1])
+                let p: u64 = s.rk[i]
                 if p < best { best = p; bi = i }
             }
             if best == 18446744073709551615 { break () }
             s.ids[bi] = (best & 4294967295).to_u32()
-            for j in bi + 1..len - 1 { s.ids[j] = s.ids[j + 1] }
+            for j in bi + 1..len - 1 { s.ids[j] = s.ids[j + 1]; s.rk[j] = s.rk[j + 1] }
             len -= 1
+            s.rk[len - 1] = 18446744073709551615
+            if bi + 1 < len { s.rk[bi] = v.pair(s.ids[bi], s.ids[bi + 1]) } else { s.rk[bi] = 18446744073709551615 }
+            if bi > 0 { s.rk[bi - 1] = v.pair(s.ids[bi - 1], s.ids[bi]) }
+            if len < 2 { break () }
         }
         for i in 0..len { out.push(s.ids[i]) }
         return
