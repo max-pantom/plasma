@@ -46,7 +46,7 @@ pub fn attach_table(mut t: Tokenizer, sha: [u8]) needs { std.sys.Fs, std.sys.Env
 // Layout (little endian): u64 magic "PCV1", sha256 (32 bytes), u64 counts for hdr, b8, b32, b64, then hdr (u64s), b8 (padded to 8), b32 (padded to 8), b64.
 
 pub fn pcv_serialize(p: Packed, vocab_sha: [u8], mut out: Vec<u8>) {
-    out.push_u64_le(827081552)
+    out.push_u64_le(827081552 + PACK_VERSION * 4294967296)
     for i in 0..32 { out.push(vocab_sha[i]) }
     out.push_u64_le(p.hdr.len())
     out.push_u64_le(p.b8.len())
@@ -61,7 +61,7 @@ pub fn pcv_serialize(p: Packed, vocab_sha: [u8], mut out: Vec<u8>) {
 }
 
 pub fn pcv_parse(d: [u8], vocab_sha: [u8]) -> Packed fails { LoadError } {
-    if d.len() < 72 || std.bytes.load_u64_le(d, 0) != 827081552 { fail load_error("plasma-tok: not a compiled vocabulary image") }
+    if d.len() < 72 || std.bytes.load_u64_le(d, 0) != 827081552 + PACK_VERSION * 4294967296 { fail load_error("plasma-tok: not a compiled vocabulary image of this version") }
     for i in 0..32 { if d[8 + i] != vocab_sha[i] { fail load_error("plasma-tok: compiled vocabulary image was built for a different vocabulary file") } }
     let nh: u64 = std.bytes.load_u64_le(d, 40)
     let n8: u64 = std.bytes.load_u64_le(d, 48)
@@ -98,7 +98,10 @@ pub fn load_image(path: str) -> Image needs { std.sys.Fs, std.sys.Env } fails { 
     let dir: str = (std.sys.Env.var_non_empty("PLASMA_TABLES")) ?? "data/tables"
     let img: str = "$dir/${hex_of(sha.view_of())}.pcv"
     let hit: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(img)?) } catch { std.sys.IoError { path: missing, kind } => { .None } }
-    if hit is .Some(b) { return Image { p: pcv_parse(b.view_of(), sha.view_of())?, compiled: true } }
+    if hit is .Some(b) {
+        // an image written by another pack version is not an error: it is ignored and the vocabulary is parsed
+        if b.len() >= 8 && std.bytes.load_u64_le(b.view_of(), 0) == 827081552 + PACK_VERSION * 4294967296 { return Image { p: pcv_parse(b.view_of(), sha.view_of())?, compiled: true } }
+    }
     let t: Tokenizer = load_tokenizer(data.view_of(), path)?
     attach_table(mut t, sha.view_of())?
     Image { p: t.pack(), compiled: false }
@@ -190,6 +193,7 @@ pub fn run_stats(t: Tok, data: [u8]) -> str {
     let hits: u64 = 0
     let bytes_hit: u64 = 0
     let long: u64 = 0
+    let block_pieces: u64 = 0
     let nbuf: Vec<u8> = []
     let i: u64 = 0
     while i < data.len() {
@@ -204,16 +208,159 @@ pub fn run_stats(t: Tok, data: [u8]) -> str {
             d = nbuf.view_of()
         }
         let p: u64 = 0
-        while p < d.len() {
+        let n: u64 = d.len()
+        while p < n {
+            let e: u64 = 0
+            if t.fast != 0 && t.block && p + 64 <= n {
+                let blk: Block = block_starts(t.fast, d, p)
+                let lim: u64 = blk.risk.trailing_zeros()
+                let bits: u64 = (blk.starts & ~1) & (if lim >= 64 { ~0 } else { (1 << lim) - 1 })
+                if bits != 0 {
+                    let prev: u64 = 0
+                    while bits != 0 {
+                        let b: u64 = bits.trailing_zeros()
+                        bits = bits & (bits - 1)
+                        pieces += 1
+                        block_pieces += 1
+                        let ln: u64 = b - prev
+                        if ln > WT_MAX_LEN { long += 1 } else if t.wt.m != 0 {
+                            if t.wt.find(piece_key(d, p + prev, ln)) != WT_MISS { hits += 1; bytes_hit += ln }
+                        }
+                        prev = b
+                    }
+                    p += prev
+                    continue
+                }
+            }
             let fe: u64 = if t.fast != 0 { fast_end(t.fast, d, p) } else { 0 }
-            let e: u64 = if fe != 0 { fe } else { regex.end(t.scanner, d, p) }
-            let n: u64 = e - p
+            e = if fe != 0 { fe } else { regex.end(t.scanner, d, p) }
+            let ln2: u64 = e - p
             pieces += 1
-            if n > WT_MAX_LEN { long += 1 } else if t.wt.m != 0 {
-                if t.wt.find(piece_key(d, p, n)) != WT_MISS { hits += 1; bytes_hit += n }
+            if ln2 > WT_MAX_LEN { long += 1 } else if t.wt.m != 0 {
+                if t.wt.find(piece_key(d, p, ln2)) != WT_MISS { hits += 1; bytes_hit += ln2 }
             }
             p = e
         }
     }
-    "{\"pieces\": $pieces, \"table_hits\": $hits, \"hit_rate\": ${hits.to_f64() / pieces.to_f64()}, \"bytes\": ${data.len()}, \"bytes_in_hits\": $bytes_hit, \"pieces_longer_than_15\": $long}"
+    "{\"pieces\": $pieces, \"table_hits\": $hits, \"hit_rate\": ${hits.to_f64() / pieces.to_f64()}, \"bytes\": ${data.len()}, \"bytes_in_hits\": $bytes_hit, \"pieces_longer_than_15\": $long, \"pieces_from_block_splitter\": $block_pieces}"
+}
+
+// ---- splitcheck: the piece boundaries of the block splitter + scalar fast path must equal the regular expression's, byte for byte.
+
+/// Boundaries (end offsets) of the pieces of `d` the way `encode_pieces` finds them (block splitter, then scalar fast path, then regex).
+fn split_ends(t: Tok, d: [u8], mut ends: Vec<u64>) {
+    let p: u64 = 0
+    let n: u64 = d.len()
+    if t.fast != 0 && t.block {
+        while p + 64 <= n {
+            let blk: Block = block_starts(t.fast, d, p)
+            let lim: u64 = blk.risk.trailing_zeros()
+            let bits: u64 = (blk.starts & ~1) & (if lim >= 64 { ~0 } else { (1 << lim) - 1 })
+            if bits == 0 {
+                let fe: u64 = fast_end(t.fast, d, p)
+                let e: u64 = if fe != 0 { fe } else { regex.end(t.scanner, d, p) }
+                ends.push(e)
+                p = e
+                continue
+            }
+            let prev: u64 = 0
+            while bits != 0 {
+                let b: u64 = bits.trailing_zeros()
+                bits = bits & (bits - 1)
+                ends.push(p + b)
+                prev = b
+            }
+            p += prev
+        }
+    }
+    while p < n {
+        let fe: u64 = if t.fast != 0 { fast_end(t.fast, d, p) } else { 0 }
+        let e: u64 = if fe != 0 { fe } else { regex.end(t.scanner, d, p) }
+        ends.push(e)
+        p = e
+    }
+}
+
+fn ref_ends(t: Tok, d: [u8], mut ends: Vec<u64>) {
+    let p: u64 = 0
+    while p < d.len() {
+        let e: u64 = regex.end(t.scanner, d, p)
+        ends.push(e)
+        p = e
+    }
+}
+
+@overflow(wrap)
+fn rnd_next(mut st: Vec<u64>) -> u64 {
+    let x: u64 = st[0]
+    x = x ^ (x << 13)
+    x = x ^ (x >> 7)
+    x = x ^ (x << 17)
+    st[0] = x
+    x
+}
+
+fn atoms() -> Vec<str> {
+    let a: Vec<str> = []
+    for s in ["a", "e", "t", "o", "hello", "World", "ABC", "aBC", "Hello", "HTMLParser", "x_y", "the", "Straße", "s", "d", "m", "ll", "ve", "re", "S", "T", "'", "'s", "'S", "'t", "'T", "'re", "'VE", "'ll", "n't", "don't", " ", " ", " ", "  ", "   ", "\n", "\n\n", "\r\n", "\r", "\t", "\u{b}", "\u{c}", "0", "1", "7", "42", "123", "1234", "12345678901234567890", ".", ",", "!", "!!", "...", "-", "--", "(", ")", "/", "//", "\\", "$", "%", "&", "*", "+", "=", "?", "@", "[", "]", "{", "}", "<", ">", "|", "~", "`", "^", "\"", "_", ";", ":", "\u{1}", "\u{1c}", "\u{7f}", "\u{0}", "é", "É", "ñ", "ß", "ǅ", "Ǆ", "ᾈ", "ʼ", "α", "Ω", "Привет", "中", "日本語", "한", "العربية", "हिन्दी", "😀", "👍🏽", "👨\u{200d}👩\u{200d}👧", "\u{301}", "e\u{301}", "\u{a0}", "\u{2003}", "\u{3000}", "\u{200b}", "\u{feff}", "…", "—", "“", "”", "٣", "²", "Ⅷ", "½", "\u{1f600}x", "x\u{1f600}"] { a.push(s.clone()) }
+    a
+}
+
+pub fn run_splitcheck(t: Tok, data: [u8], n_random: u64, seed: u64) -> str {
+    let docs: u64 = 0
+    let bad: u64 = 0
+    let pieces: u64 = 0
+    let first_bad: str = ""
+    let ea: Vec<u64> = []
+    let eb: Vec<u64> = []
+    // (1) the file, in 64 KiB documents cut at newlines (and a second pass shifted by 17 bytes so blocks start at other offsets)
+    for shift in [0u64, 17u64] {
+        let i: u64 = shift
+        while i < data.len() {
+            let j: u64 = if i + 65536 >= data.len() { data.len() } else { data.find_byte(i + 65536, data.len(), '\n') + 1 }
+            if j > data.len() { j = data.len() }
+            let k: u64 = i
+            // start at a character boundary (valid UTF-8 documents only)
+            while k < j && data[k] >= 128 && data[k] < 192 { k += 1 }
+            let doc: [u8] = data[k..j]
+            ea.clear()
+            eb.clear()
+            split_ends(t, doc, mut ea)
+            ref_ends(t, doc, mut eb)
+            docs += 1
+            pieces += eb.len()
+            let same: bool = ea.len() == eb.len()
+            if same { for q in 0..ea.len() { if ea[q] != eb[q] { same = false; break } } }
+            if !same { bad += 1; if first_bad == "" { first_bad = "file doc at byte $i" } }
+            i = j
+        }
+    }
+    // (2) random and adversarial strings
+    let at: Vec<str> = atoms()
+    let st: Vec<u64> = [seed * 2654435761 + 88172645463325252]
+    let buf: Vec<u8> = []
+    for r in 0..n_random {
+        buf.clear()
+        let cnt: u64 = 1 + rnd_next(mut st) % 80
+        let long_mode: u64 = rnd_next(mut st) % 16
+        for c in 0..cnt {
+            let pick: u64 = rnd_next(mut st) % at.len()
+            // bias: mostly plain text pieces so that 64-byte blocks without risk bytes occur
+            if long_mode < 9 && rnd_next(mut st) % 4 != 0 { pick = rnd_next(mut st) % 12 }
+            let s: str = at[pick].clone()
+            buf.push_str(s)
+            if long_mode < 12 && rnd_next(mut st) % 3 == 0 { buf.push(' ') }
+        }
+        let doc: [u8] = buf.view_of()
+        ea.clear()
+        eb.clear()
+        split_ends(t, doc, mut ea)
+        ref_ends(t, doc, mut eb)
+        docs += 1
+        pieces += eb.len()
+        let same: bool = ea.len() == eb.len()
+        if same { for q in 0..ea.len() { if ea[q] != eb[q] { same = false; break } } }
+        if !same { bad += 1; if first_bad == "" { first_bad = "random string #$r (${buf.len()} bytes, atoms $cnt)" } }
+    }
+    "{\"documents\": $docs, \"pieces\": $pieces, \"mismatching_documents\": $bad, \"first_mismatch\": \"$first_bad\"}"
 }

@@ -9,6 +9,7 @@ pub const FAST_GPT2: u8 = 1
 pub const FAST_CL100K: u8 = 2
 pub const FAST_LLAMA3: u8 = 3
 pub const FAST_QWEN: u8 = 4
+pub const FAST_O200K: u8 = 5
 
 pub const PAT_LLAMA3: str = "(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\\r\\n\\p{L}\\p{N}]?\\p{L}+|\\p{N}{1,3}| ?[^\\s\\p{L}\\p{N}]+[\\r\\n]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+"
 pub const PAT_QWEN: str = "(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\\r\\n\\p{L}\\p{N}]?\\p{L}+|\\p{N}| ?[^\\s\\p{L}\\p{N}]+[\\r\\n]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+"
@@ -19,19 +20,21 @@ pub fn fast_kind(pat: str) -> u8 {
     else if pat == PAT_CL100K_BASE { FAST_CL100K }
     else if pat == PAT_LLAMA3 { FAST_LLAMA3 }
     else if pat == PAT_QWEN { FAST_QWEN }
+    else if pat == PAT_O200K_BASE { FAST_O200K }
     else { FAST_NONE }
 }
 
 @inline(always) fn is_letter(c: u8) -> bool { let l: u8 = c | 32; l >= 'a' && l <= 'z' }
 @inline(always) fn is_digit(c: u8) -> bool { c >= '0' && c <= '9' }
 @inline(always) fn is_ws(c: u8) -> bool { c == 32 || (c >= 9 && c <= 13) }
+
 @inline(always) fn is_punct(c: u8) -> bool { c < 128 && !is_letter(c) && !is_digit(c) && !is_ws(c) }
 
 /// End of the match starting at `p` (p < d.len()), or 0 when the regex scanner must decide.
 pub fn fast_end(kind: u8, d: [u8], p: u64) -> u64 {
     let n: u64 = d.len()
     let c: u8 = d[p]
-    if c >= 128 { return 0 }
+    if c >= 128 || kind == FAST_O200K { return 0 }
     if kind == FAST_GPT2 {
         if c == '\'' && p + 1 < n {
             let a: u8 = d[p + 1]

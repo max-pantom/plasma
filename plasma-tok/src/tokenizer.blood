@@ -161,45 +161,78 @@ pub fn encode_piece_merge(v: VocabV, shortcut: bool, piece: [u8], mut out: Vec<u
     bpe_piece(v, piece, mut out, mut s)
 }
 
+/// Encodes piece d[p..e] (at most 15 bytes use the whole-word table and the piece cache; anything else is merged).
+@inline(always)
 @overflow(wrap)
+fn emit_piece(t: Tok, d: [u8], p: u64, e: u64, mut out: Vec<u32>, mut s: Scratch) {
+    let n: u64 = e - p
+    let slot: u64 = 0
+    let k: PKey = PKey { k0: 0, k1: 0 }
+    let cacheable: bool = false
+    if n <= 15 {
+        k = piece_key(d, p, n)
+        if t.wt.m != 0 {
+            let ws: u64 = t.wt.find(k)
+            if ws != WT_MISS { t.wt.push_ids(ws, mut out); return }
+        }
+        if s.cmask != 0 {
+            cacheable = true
+            slot = (((k.k0 * 11400714819323198485) ^ (k.k1 * 14029467366897019727)) >> 40) & s.cmask
+            let m: u64 = s.cmeta[slot]
+            if (m & 255) == n && s.ck0[slot] == k.k0 && s.ck1[slot] == k.k1 && (m >> 8) > 0 {
+                let cnt: u64 = m >> 8
+                for q in 0..cnt { out.push(s.cids[slot * 4 + q]) }
+                return
+            }
+        }
+    }
+    let before: u64 = out.len()
+    encode_piece_merge(t.vocab, t.shortcut, d[p..e], mut out, mut s)
+    if cacheable {
+        let cnt: u64 = out.len() - before
+        if cnt <= 4 {
+            s.ck0[slot] = k.k0
+            s.ck1[slot] = k.k1
+            s.cmeta[slot] = n | (cnt << 8)
+            for q in 0..cnt { s.cids[slot * 4 + q] = out[before + q] }
+        }
+    }
+}
+
+/// End of the piece that starts at `p` by the scalar fast path, else the regular expression (the reference).
+@inline(always)
+fn scalar_end(t: Tok, d: [u8], p: u64) -> u64 {
+    let fe: u64 = if t.fast != 0 { fast_end(t.fast, d, p) } else { 0 }
+    if fe != 0 { fe } else { regex.end(t.scanner, d, p) }
+}
+
 fn encode_pieces(t: Tok, d: [u8], mut out: Vec<u32>, mut s: Scratch) {
     let p: u64 = 0
-    while p < d.len() {
-        let fe: u64 = if t.fast != 0 { fast_end(t.fast, d, p) } else { 0 }
-        let e: u64 = if fe != 0 { fe } else { regex.end(t.scanner, d, p) }
-        let n: u64 = e - p
-        let slot: u64 = 0
-        let k: PKey = PKey { k0: 0, k1: 0 }
-        let cacheable: bool = false
-        if n <= 15 {
-            k = piece_key(d, p, n)
-            if t.wt.m != 0 {
-                let ws: u64 = t.wt.find(k)
-                if ws != WT_MISS { t.wt.push_ids(ws, mut out); p = e; continue }
+    let n: u64 = d.len()
+    if t.fast != 0 && t.block {
+        while p + 64 <= n {
+            let blk: Block = block_starts(t.fast, d, p)
+            let lim: u64 = blk.risk.trailing_zeros()
+            let bits: u64 = (blk.starts & ~1) & (if lim >= 64 { ~0 } else { (1 << lim) - 1 })
+            if bits == 0 {
+                let e: u64 = scalar_end(t, d, p)
+                emit_piece(t, d, p, e, mut out, mut s)
+                p = e
+                continue
             }
-            if s.cmask != 0 {
-                cacheable = true
-                slot = (((k.k0 * 11400714819323198485) ^ (k.k1 * 14029467366897019727)) >> 40) & s.cmask
-                let m: u64 = s.cmeta[slot]
-                if (m & 255) == n && s.ck0[slot] == k.k0 && s.ck1[slot] == k.k1 && (m >> 8) > 0 {
-                    let cnt: u64 = m >> 8
-                    for q in 0..cnt { out.push(s.cids[slot * 4 + q]) }
-                    p = e
-                    continue
-                }
+            let prev: u64 = 0
+            while bits != 0 {
+                let b: u64 = bits.trailing_zeros()
+                bits = bits & (bits - 1)
+                emit_piece(t, d, p + prev, p + b, mut out, mut s)
+                prev = b
             }
+            p += prev
         }
-        let before: u64 = out.len()
-        encode_piece_merge(t.vocab, t.shortcut, d[p..e], mut out, mut s)
-        if cacheable {
-            let cnt: u64 = out.len() - before
-            if cnt <= 4 {
-                s.ck0[slot] = k.k0
-                s.ck1[slot] = k.k1
-                s.cmeta[slot] = n | (cnt << 8)
-                for q in 0..cnt { s.cids[slot * 4 + q] = out[before + q] }
-            }
-        }
+    }
+    while p < n {
+        let e: u64 = scalar_end(t, d, p)
+        emit_piece(t, d, p, e, mut out, mut s)
         p = e
     }
 }

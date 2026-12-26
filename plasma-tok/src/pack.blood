@@ -99,6 +99,7 @@ pub struct Tok {
     pub nfc_tab: NfcV
     pub default_special: u8
     pub fast: u8
+    pub block: bool
     pub wt: WtV
 }
 
@@ -110,6 +111,8 @@ pub struct Packed {
     pub b64: Vec<u64>
 }
 
+/// Bump whenever the packed layout or what the flags / tables mean changes: compiled images (.pcv) of another version are ignored (the vocabulary is then parsed as usual).
+pub const PACK_VERSION: u64 = 3
 const HDR_FIXED: u64 = 5
 // section numbers (each occupies two header words: start, length, in its own array)
 const S_ARENA: u64 = 0
@@ -246,6 +249,7 @@ pub fn Tok.from_parts(hdr: [u64], b8: [u8], b32: [u32], b64: [u64]) -> Tok from 
         nfc_tab: nfc
         default_special: ((flags >> 8) & 255).to_u8()
         fast: ((flags >> 16) & 255).to_u8()
+        block: (flags & 4) == 0
         wt: WtV {
             ents: b64[hdr[HDR_FIXED + 2 * S_WT_ENTS]..hdr[HDR_FIXED + 2 * S_WT_ENTS] + hdr[HDR_FIXED + 1 + 2 * S_WT_ENTS]]
             disp: b32[hdr[HDR_FIXED + 2 * S_WT_DISP]..hdr[HDR_FIXED + 2 * S_WT_DISP] + hdr[HDR_FIXED + 1 + 2 * S_WT_DISP]]

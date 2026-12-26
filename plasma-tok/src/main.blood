@@ -319,7 +319,7 @@ pub fn run() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tas
         std.sys.Stdio.write_out(std.bytes.of_str("$VERSION\n").view_of())?
         return 0
     }
-    let known: bool = cmd == "mktable" || cmd == "compile" || cmd == "verify-table" || cmd == "tablestats" || cmd == "encode" || cmd == "decode" || cmd == "count" || cmd == "bench" || cmd == "inspect" || cmd == "batch"
+    let known: bool = cmd == "mktable" || cmd == "splitcheck" || cmd == "compile" || cmd == "verify-table" || cmd == "tablestats" || cmd == "encode" || cmd == "decode" || cmd == "count" || cmd == "bench" || cmd == "inspect" || cmd == "batch"
     if !known { fail load_error("plasma-tok: unknown command '$cmd'\n$USAGE") }
     let vp: str = flag_value(args, "--vocab") ?? ""
     if vp == "" { fail load_error("plasma-tok: --vocab FILE is required (a tokenizer.json or a .tiktoken file)") }
@@ -341,6 +341,13 @@ pub fn run() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tas
     }
     if cmd == "inspect" { run_inspect(load_vocab(vp)?, vp)?; return 0 }
     let im: Image = load_image(vp)?
+    if cmd == "splitcheck" {
+        let t3: Tok = Tok.from_packed(im.p)?
+        let data: Vec<u8> = if (flag_value(args, "--input")) is .Some(f) { std.sys.Fs.read(f)? } else { [] }
+        let rep: str = run_splitcheck(t3, data.view_of(), flag_u64(args, "--random", 0)?, flag_u64(args, "--seed", 1)?)
+        std.sys.Stdio.write_out(std.bytes.of_str("$rep\n").view_of())?
+        return if rep.contains("\"mismatching_documents\": 0,") { 0 } else { 1 }
+    }
     if cmd == "verify-table" || cmd == "tablestats" {
         let t2: Tok = Tok.from_packed(im.p)?
         if cmd == "verify-table" {
@@ -358,6 +365,7 @@ pub fn run() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tas
         return 0
     }
     let t: Tok = Tok.from_packed(im.p)?
+    if (std.sys.Env.var_non_empty("PLASMA_NO_BLOCK")) is .Some(_) { t.block = false }
     if cmd == "encode" { run_encode(t, args, false)? }
     else if cmd == "count" { run_encode(t, args, true)? }
     else if cmd == "decode" { run_decode(t, args)? }
