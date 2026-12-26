@@ -1,1 +1,38 @@
-{"slug":"plasma-tok-speed","status":"running","baseline":{"gpt2-json":27.5,"cl100k":62.5,"o200k":62.8,"llama3":62.7,"qwen2.5":25.9},"tries":[]}
+{
+ "slug": "plasma-tok-speed",
+ "status": "stopped: single-thread HF targets not reached; multi-thread, tiktoken-family, load, memory targets met",
+ "baseline": {
+  "gpt2-json": 27.5,
+  "cl100k": 62.5,
+  "o200k": 62.8,
+  "llama3": 62.7,
+  "qwen2.5": 25.9
+ },
+ "tries": [
+  {
+   "n": 1
+  },
+  {
+   "n": 2
+  },
+  {
+   "n": 3
+  },
+  {
+   "n": 4
+  },
+  {
+   "n": 5
+  },
+  {
+   "n": 6
+  }
+ ],
+ "final": {
+  "gpt2-json": 75.0,
+  "cl100k": 88.5,
+  "o200k": 56.1,
+  "llama3": 81.4,
+  "qwen2.5": 60.7
+ }
+}
