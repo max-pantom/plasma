@@ -1,38 +1,105 @@
 {
+ "title": "Plasma tokenizer speed (single thread, GPT-2 tokenizer.json)",
  "slug": "plasma-tok-speed",
- "status": "stopped: single-thread HF targets not reached; multi-thread, tiktoken-family, load, memory targets met",
- "baseline": {
-  "gpt2-json": 27.5,
-  "cl100k": 62.5,
-  "o200k": 62.8,
-  "llama3": 62.7,
-  "qwen2.5": 25.9
- },
- "tries": [
+ "metric": "encode throughput, GPT-2 tokenizer.json, 1 thread, 30 MB wikitext prefix",
+ "unit": "MB/s",
+ "lowerIsBetter": false,
+ "baseline": 27.5,
+ "final": 73.5,
+ "lockSha": "5bae2a821f51a31151c651b33fe1293e30b275c0",
+ "scale": "linear",
+ "status": "stopped",
+ "budget": "3 hours or 40 tries (stopped after 6: no cheap wins left)",
+ "rungs": [
   {
-   "n": 1
-  },
-  {
-   "n": 2
-  },
-  {
-   "n": 3
-  },
-  {
-   "n": 4
-  },
-  {
-   "n": 5
-  },
-  {
-   "n": 6
+   "label": "1.5x HF 1T (~200 MB/s)",
+   "value": 200
   }
  ],
- "final": {
-  "gpt2-json": 75.0,
-  "cl100k": 88.5,
-  "o200k": 56.1,
-  "llama3": 81.4,
-  "qwen2.5": 60.7
- }
+ "tries": [
+  {
+   "n": 1,
+   "idea": "cache pair ranks in small-piece BPE",
+   "kind": "polish",
+   "before": 27.5,
+   "after": 28.2,
+   "equivalence": "PASS",
+   "kept": true
+  },
+  {
+   "n": 2,
+   "idea": "exact direct-mapped piece cache (8K entries)",
+   "kind": "rethink",
+   "before": 28.2,
+   "after": 51.6,
+   "equivalence": "PASS",
+   "kept": true
+  },
+  {
+   "n": 3,
+   "idea": "piece cache 8K -> 32K entries",
+   "kind": "polish",
+   "before": 51.6,
+   "after": 66.1,
+   "equivalence": "PASS",
+   "kept": true
+  },
+  {
+   "n": 4,
+   "idea": "ASCII fast-path pre-tokenizer (bails to regex on bytes >= 0x80)",
+   "kind": "rethink",
+   "before": 66.1,
+   "after": 73.6,
+   "equivalence": "PASS",
+   "kept": true
+  },
+  {
+   "n": 5,
+   "idea": "cache up to 8 tokens per entry",
+   "kind": "polish",
+   "before": 73.5,
+   "after": 73.5,
+   "equivalence": "PASS",
+   "kept": false
+  },
+  {
+   "n": 6,
+   "idea": "interleave pair keys and values",
+   "kind": "polish",
+   "before": 73.6,
+   "after": 76.0,
+   "equivalence": "PASS",
+   "kept": false
+  }
+ ],
+ "extra": [
+  {
+   "name": "cl100k 1T",
+   "unit": "MB/s",
+   "before": 62.5,
+   "after": 95.5,
+   "lowerIsBetter": false
+  },
+  {
+   "name": "o200k 1T",
+   "unit": "MB/s",
+   "before": 62.8,
+   "after": 76.2,
+   "lowerIsBetter": false
+  },
+  {
+   "name": "llama3 1T",
+   "unit": "MB/s",
+   "before": 62.7,
+   "after": 86.1,
+   "lowerIsBetter": false
+  },
+  {
+   "name": "qwen2.5 1T",
+   "unit": "MB/s",
+   "before": 25.9,
+   "after": 63.5,
+   "lowerIsBetter": false
+  }
+ ]
 }
