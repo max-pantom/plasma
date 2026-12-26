@@ -2,7 +2,7 @@
 # One wish try: lock check, build, correctness (locked goldens + differential subset), then single-thread throughput on a 30 MB prefix.
 . "$(dirname "$0")/env.sh"
 cd "$(dirname "$0")/.."
-LOCK=$(cat .wish/plasma-tok-speed/lock-sha)
+LOCK=$(cat .wish/plasma-tok-speed-2/lock-sha)
 git diff --exit-code "$LOCK" -- bench tests/locked >/dev/null || { echo "LOCK CHANGED"; exit 3; }
 blood build plasma_tok.main -o build/plasma-tok 2>&1 | grep -v "^ok" ; 
 PY=data/venv/bin/python
