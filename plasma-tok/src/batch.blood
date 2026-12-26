@@ -12,7 +12,7 @@ pub struct Batch {
 fn encode_range(t: Tokenizer, data: [u8], ends: [u64], lo: u64, hi: u64, o: Options) -> Vec<u32> {
     let body: Vec<u32> = Vec.with_capacity<u32>((if hi > lo { (if hi == 0 { 0 } else { ends[hi - 1] }) - (if lo == 0 { 0 } else { ends[lo - 1] }) } else { 0 }) / 3 + 16)
     let lens: Vec<u32> = Vec.with_capacity<u32>(hi - lo)
-    let s: Scratch = Scratch.new()
+    let s: Scratch = Scratch.with_cache()
     let status: u32 = 0
     for i in lo..hi {
         let a: u64 = if i == 0 { 0 } else { ends[i - 1] }

@@ -251,7 +251,7 @@ fn run_bench(t: Tokenizer, vocab_path: str, args: Vec<str>) needs { std.sys.Fs, 
             at += 4 + l
         }
         let ids: Vec<u32> = Vec.with_capacity<u32>(4096)
-        let s: Scratch = Scratch.new()
+        let s: Scratch = Scratch.with_cache()
         for i in 0..n { ids.clear(); t.encode_into(d[starts[i]..starts[i] + lens[i]], o, mut ids, mut s)? }
         let lat: Vec<u64> = []
         for r in 0..repeat {
@@ -283,7 +283,7 @@ fn run_bench(t: Tokenizer, vocab_path: str, args: Vec<str>) needs { std.sys.Fs, 
         let d: [u8] = all.view_of()
         let n: u64 = rd_u32(d, 0).to_u64()
         let ids: Vec<u32> = Vec.with_capacity<u32>(4096)
-        let s: Scratch = Scratch.new()
+        let s: Scratch = Scratch.with_cache()
         let starts: Vec<u64> = []
         let lens: Vec<u64> = []
         let at: u64 = 4

@@ -9,10 +9,26 @@ pub struct Scratch {
     pub heap: Vec<u64>
     pub norm: Vec<u8>
     pub rk: Vec<u64>
+    pub ck0: Vec<u64>
+    pub ck1: Vec<u64>
+    pub cmeta: Vec<u64>
+    pub cids: Vec<u32>
+    pub cmask: u64
 }
 
 pub fn Scratch.new() -> Scratch {
-    Scratch { ids: Vec.with_capacity<u32>(256), nxt: Vec.with_capacity<u32>(256), prv: Vec.with_capacity<u32>(256), heap: Vec.with_capacity<u64>(256), norm: Vec.with_capacity<u8>(256), rk: Vec.with_capacity<u64>(256) }
+    Scratch { ids: Vec.with_capacity<u32>(256), nxt: Vec.with_capacity<u32>(256), prv: Vec.with_capacity<u32>(256), heap: Vec.with_capacity<u64>(256), norm: Vec.with_capacity<u8>(256), rk: Vec.with_capacity<u64>(256), ck0: [], ck1: [], cmeta: [], cids: [], cmask: 0 }
+}
+
+/// A scratch with the piece cache enabled: direct-mapped, exact (keys are the piece bytes), pieces up to 16 bytes and 4 tokens.
+pub fn Scratch.with_cache() -> Scratch {
+    let s: Scratch = Scratch.new()
+    s.ck0 = Vec.filled<u64>(8192, 0)
+    s.ck1 = Vec.filled<u64>(8192, 0)
+    s.cmeta = Vec.filled<u64>(8192, 0)
+    s.cids = Vec.filled<u32>(32768, 0)
+    s.cmask = 8191
+    s
 }
 
 /// Pieces up to this many bytes use the simple array algorithm; longer ones use the linked list + heap algorithm.

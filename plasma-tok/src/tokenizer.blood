@@ -137,16 +137,47 @@ fn encode_plain(t: Tokenizer, d0: [u8], mut out: Vec<u32>, mut s: Scratch) {
     }
 }
 
+@overflow(wrap)
 fn encode_pieces(t: Tokenizer, d: [u8], mut out: Vec<u32>, mut s: Scratch) {
     let p: u64 = 0
     while p < d.len() {
         let e: u64 = regex.end(t.scanner, d, p)
         let piece: [u8] = d[p..e]
+        let n: u64 = e - p
+        let slot: u64 = 0
+        let k0: u64 = 0
+        let k1: u64 = 0
+        let cacheable: bool = s.cmask != 0 && n <= 16
+        if cacheable {
+            for i in 0..n {
+                if i < 8 { k0 |= piece[i].to_u64() << (8 * i) } else { k1 |= piece[i].to_u64() << (8 * (i - 8)) }
+            }
+            slot = ((k0 * 11400714819323198485) ^ (k1 * 14029467366897019727) ^ n) >> 40
+            slot = slot & s.cmask
+            let m: u64 = s.cmeta[slot]
+            if (m & 255) == n && s.ck0[slot] == k0 && s.ck1[slot] == k1 && (m >> 8) > 0 {
+                let cnt: u64 = m >> 8
+                for q in 0..cnt { out.push(s.cids[slot * 4 + q]) }
+                p = e
+                continue
+            }
+        }
+        let before: u64 = out.len()
+        let done: bool = false
         if t.shortcut {
             let id: u32 = t.vocab.find(piece)
-            if id != 4294967295 { out.push(id); p = e; continue }
+            if id != 4294967295 { out.push(id); done = true }
         }
-        bpe_piece(t.vocab, piece, mut out, mut s)
+        if !done { bpe_piece(t.vocab, piece, mut out, mut s) }
+        if cacheable {
+            let cnt: u64 = out.len() - before
+            if cnt <= 4 {
+                s.ck0[slot] = k0
+                s.ck1[slot] = k1
+                s.cmeta[slot] = n | (cnt << 8)
+                for q in 0..cnt { s.cids[slot * 4 + q] = out[before + q] }
+            }
+        }
         p = e
     }
 }
