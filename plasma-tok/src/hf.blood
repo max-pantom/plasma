@@ -267,6 +267,7 @@ fn load_hf_inner(data: [u8], name: str) -> Tokenizer fails { std.json.Bad, LoadE
         shortcut: ignore_merges
         prefix
         nfc: nfc[0]
+        nfc_tab: if nfc[0] { Nfc.new() } else { Nfc.empty() }
         default_special: SPECIAL_ALLOW
         name: name.clone()
         vocab: v

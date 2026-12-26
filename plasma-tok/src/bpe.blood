@@ -7,10 +7,11 @@ pub struct Scratch {
     pub nxt: Vec<u32>
     pub prv: Vec<u32>
     pub heap: Vec<u64>
+    pub norm: Vec<u8>
 }
 
 pub fn Scratch.new() -> Scratch {
-    Scratch { ids: Vec.with_capacity<u32>(256), nxt: Vec.with_capacity<u32>(256), prv: Vec.with_capacity<u32>(256), heap: Vec.with_capacity<u64>(256) }
+    Scratch { ids: Vec.with_capacity<u32>(256), nxt: Vec.with_capacity<u32>(256), prv: Vec.with_capacity<u32>(256), heap: Vec.with_capacity<u64>(256), norm: Vec.with_capacity<u8>(256) }
 }
 
 /// Pieces up to this many bytes use the simple array algorithm; longer ones use the linked list + heap algorithm.

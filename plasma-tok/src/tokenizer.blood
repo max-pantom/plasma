@@ -60,6 +60,7 @@ pub struct Tokenizer {
     pub sp_text: SpecialSet
     pub prefix: Vec<u32>
     pub nfc: bool
+    pub nfc_tab: Nfc
     pub default_special: u8
     pub name: str
 }
@@ -100,6 +101,7 @@ pub fn Tokenizer.from_tiktoken(data: [u8], name: str) -> Tokenizer fails { LoadE
         shortcut: true
         prefix: []
         nfc: false
+        nfc_tab: Nfc.empty()
         default_special: SPECIAL_DENY
         name: name.clone()
         vocab: v
@@ -124,7 +126,18 @@ pub fn valid_prefix(d: [u8]) -> u64 {
     at
 }
 
-fn encode_plain(t: Tokenizer, d: [u8], mut out: Vec<u32>, mut s: Scratch) {
+fn encode_plain(t: Tokenizer, d0: [u8], mut out: Vec<u32>, mut s: Scratch) {
+    if t.nfc && t.nfc_tab.needs_work(d0) {
+        s.norm.clear()
+        t.nfc_tab.normalize(d0, mut s.norm)
+        let tmp: Vec<u8> = s.norm.clone()
+        encode_pieces(t, tmp.view_of(), mut out, mut s)
+    } else {
+        encode_pieces(t, d0, mut out, mut s)
+    }
+}
+
+fn encode_pieces(t: Tokenizer, d: [u8], mut out: Vec<u32>, mut s: Scratch) {
     let p: u64 = 0
     while p < d.len() {
         let e: u64 = regex.end(t.scanner, d, p)
