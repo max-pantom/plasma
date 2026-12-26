@@ -1,0 +1,68 @@
+namespace plasma_tok
+
+// Batch encoding: many documents in one flat buffer, optionally encoded on several threads.
+
+/// Flat batch result: all token ids back to back; `ends[i]` is the end offset of document i in `ids`.
+pub struct Batch {
+    pub ids: Vec<u32>
+    pub ends: Vec<u64>
+}
+
+/// Result of one worker: [status, ndocs, len_0 .. len_{n-1}, ids ...]; status 0 = ok, 1 = a document failed (deny mode).
+fn encode_range(t: Tokenizer, data: [u8], ends: [u64], lo: u64, hi: u64, o: Options) -> Vec<u32> {
+    let body: Vec<u32> = Vec.with_capacity<u32>((if hi > lo { (if hi == 0 { 0 } else { ends[hi - 1] }) - (if lo == 0 { 0 } else { ends[lo - 1] }) } else { 0 }) / 3 + 16)
+    let lens: Vec<u32> = Vec.with_capacity<u32>(hi - lo)
+    let s: Scratch = Scratch.new()
+    let status: u32 = 0
+    for i in lo..hi {
+        let a: u64 = if i == 0 { 0 } else { ends[i - 1] }
+        let before: u64 = body.len()
+        try { t.encode_into(data[a..ends[i]], o, mut body, mut s)? } catch { LoadError { msg } => { status = 1 } }
+        lens.push((body.len() - before).to_u32())
+    }
+    let res: Vec<u32> = Vec.with_capacity<u32>(body.len() + lens.len() + 2)
+    res.push(status)
+    res.push((hi - lo).to_u32())
+    for i in 0..lens.len() { res.push(lens[i]) }
+    for i in 0..body.len() { res.push(body[i]) }
+    res
+}
+
+/// Encodes document i = data[ends[i-1]..ends[i]] for every i. `threads` <= 1 (or a single-threaded target) encodes serially.
+pub fn Tokenizer.encode_batch(t: Tokenizer, data: [u8], ends: [u64], o: Options, threads: u64) -> Batch needs { std.tasks.Tasks } fails { LoadError } {
+    let n: u64 = ends.len()
+    let workers: u64 = if threads == 0 { std.tasks.Tasks.width() } else { threads }
+    if workers > n { workers = n }
+    let parts: Vec<Vec<u32>> = []
+    if workers <= 1 {
+        parts.push(encode_range(t, data, ends, 0, n, o))
+    } else {
+        // contiguous ranges of roughly equal byte size
+        let total: u64 = if n == 0 { 0 } else { ends[n - 1] }
+        let cuts: Vec<u64> = Vec.filled<u64>(workers + 1, n)
+        cuts[0] = 0
+        let w: u64 = 1
+        for i in 0..n {
+            while w < workers && ends[i] * workers >= total * w {
+                cuts[w] = i + 1
+                w += 1
+            }
+        }
+        parts = std.tasks.run_workers(workers, |k: u64| -> Vec<u32> { encode_range(t, data, ends, cuts[k], cuts[k + 1], o) })
+    }
+    let ids: Vec<u32> = []
+    let oe: Vec<u64> = Vec.with_capacity<u64>(n)
+    for p in 0..parts.len() {
+        let part: [u32] = parts[p].view_of()
+        if part[0] != 0 { fail load_error("plasma-tok: input contains special token text; pass --special allow or --special text to encode it") }
+        let cnt: u64 = part[1].to_u64()
+        let pos: u64 = 2 + cnt
+        for i in 0..cnt {
+            let l: u64 = part[2 + i].to_u64()
+            for k in 0..l { ids.push(part[pos + k]) }
+            pos += l
+            oe.push(ids.len())
+        }
+    }
+    Batch { ids, ends: oe }
+}

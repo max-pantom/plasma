@@ -1,0 +1,281 @@
+namespace plasma_tok
+
+// Loader for Hugging Face `tokenizer.json` files. Supported: byte-level BPE models (optionally `ignore_merges`), an NFC
+// normalizer, a ByteLevel or Split(regex, Isolated)+ByteLevel pre-tokenizer, added tokens, and a TemplateProcessing
+// post-processor that only prepends special tokens. Anything else is rejected with an error that names the part.
+
+fn hex4(raw: [u8], at: u64) -> u32 {
+    let v: u32 = 0
+    for i in 0..4 {
+        let c: u8 = raw[at + i]
+        let d: u32 = if c >= '0' && c <= '9' { (c - '0').to_u32() } else if c >= 'a' && c <= 'f' { (c - 'a').to_u32() + 10 } else { (c - 'A').to_u32() + 10 }
+        v = v * 16 + d
+    }
+    v
+}
+
+/// The GPT-2 unicode->byte table: code point (< 324) -> byte, or 4294967295.
+pub fn u2b_table() -> Vec<u32> {
+    let t: Vec<u32> = Vec.filled<u32>(324, 4294967295)
+    let n: u32 = 0
+    for b in 0..256 {
+        let keep: bool = (b >= 33 && b <= 126) || (b >= 161 && b <= 172) || (b >= 174 && b <= 255)
+        if keep { t[b] = b.to_u32() } else { t[(256 + n).to_u64()] = b.to_u32(); n += 1 }
+    }
+    t
+}
+
+/// Converts a raw (still JSON-escaped) object key in the GPT-2 byte-to-unicode alphabet to token bytes. False on a bad key.
+fn key_to_bytes(raw: [u8], u2b: Vec<u32>, mut out: Vec<u8>) -> bool {
+    out.clear()
+    let i: u64 = 0
+    while i < raw.len() {
+        let c: u32 = raw[i].to_u32()
+        i += 1
+        if c == 92 {
+            if i >= raw.len() { return false }
+            let e: u8 = raw[i]
+            i += 1
+            if e == 'u' {
+                if i + 4 > raw.len() { return false }
+                c = hex4(raw, i)
+                i += 4
+                if c >= 55296 && c < 56320 && i + 6 <= raw.len() && raw[i] == 92 && raw[i + 1] == 'u' {
+                    let lo: u32 = hex4(raw, i + 2)
+                    c = 65536 + ((c - 55296) << 10) + (lo - 56320)
+                    i += 6
+                }
+            } else if e == 'n' { c = 10 }
+            else if e == 't' { c = 9 }
+            else if e == 'r' { c = 13 }
+            else if e == 'b' { c = 8 }
+            else if e == 'f' { c = 12 }
+            else { c = e.to_u32() }
+        } else if c >= 192 {
+            let extra: u64 = if c >= 240 { 3 } else if c >= 224 { 2 } else { 1 }
+            c = if extra == 3 { c & 7 } else if extra == 2 { c & 15 } else { c & 31 }
+            for k in 0..extra { c = (c << 6) | (raw[i + k] & 63).to_u32() }
+            i += extra
+        }
+        if c >= 324 { return false }
+        let b: u32 = u2b[c]
+        if b == 4294967295 { return false }
+        out.push(b.to_u8())
+    }
+    true
+}
+
+fn is_present(c: std.json.Cursor, key: str) -> bool fails { std.json.Bad } {
+    let .Some(f) = c.opt_field(key)? else { return false }
+    f.kind()? != std.json.Kind.Null
+}
+
+fn check_model_options(model: std.json.Cursor) fails { std.json.Bad, LoadError } {
+    if is_present(model, "dropout")? { fail load_error("plasma-tok: unsupported model option: dropout (BPE dropout)") }
+    if is_present(model, "unk_token")? { fail load_error("plasma-tok: unsupported model option: unk_token") }
+    if model.opt_bool("byte_fallback")? == .Some(true) { fail load_error("plasma-tok: unsupported model option: byte_fallback") }
+    if is_present(model, "continuing_subword_prefix")? {
+        if model.str_or("continuing_subword_prefix", "")? != "" { fail load_error("plasma-tok: unsupported model option: continuing_subword_prefix") }
+    }
+    if is_present(model, "end_of_word_suffix")? {
+        if model.str_or("end_of_word_suffix", "")? != "" { fail load_error("plasma-tok: unsupported model option: end_of_word_suffix") }
+    }
+}
+
+/// Returns true if the (possibly nested) normalizer performs NFC; rejects any other normalizer.
+fn parse_normalizer(c: std.json.Cursor, mut nfc: Vec<bool>) fails { std.json.Bad, LoadError } {
+    if c.kind()? == std.json.Kind.Null { return }
+    let ty: str = c.str_or("type", "")?
+    if ty == "NFC" { nfc[0] = true; return }
+    if ty == "Sequence" {
+        let it: std.json.Cursor = c.field("normalizers")?
+        loop {
+            let .Some(e) = it.next_elem()? else { break () }
+            parse_normalizer(e, mut nfc)?
+        }
+        return
+    }
+    fail load_error("plasma-tok: unsupported normalizer: $ty (only NFC is supported)")
+}
+
+fn check_byte_level(c: std.json.Cursor, want_regex: bool) fails { std.json.Bad, LoadError } {
+    if c.bool_or("add_prefix_space", false)? { fail load_error("plasma-tok: unsupported pre_tokenizer option: ByteLevel add_prefix_space") }
+    if c.bool_or("use_regex", true)? != want_regex { fail load_error("plasma-tok: unsupported pre_tokenizer: ByteLevel use_regex must be $want_regex here") }
+}
+
+/// Returns the pre-tokenizer regex pattern.
+fn parse_pre_tokenizer(c: std.json.Cursor) -> str fails { std.json.Bad, LoadError } {
+    if c.kind()? == std.json.Kind.Null { fail load_error("plasma-tok: unsupported pre_tokenizer: none (a pre-tokenizer is required)") }
+    let ty: str = c.str_or("type", "")?
+    if ty == "ByteLevel" {
+        check_byte_level(c, true)?
+        return PAT_GPT2
+    }
+    if ty == "Sequence" {
+        let it: std.json.Cursor = c.field("pretokenizers")?
+        let pat: str = ""
+        let n: u64 = 0
+        loop {
+            let .Some(e) = it.next_elem()? else { break () }
+            let et: str = e.str_or("type", "")?
+            if n == 0 && et == "Split" {
+                if e.str_or("behavior", "")? != "Isolated" { fail load_error("plasma-tok: unsupported pre_tokenizer: Split behavior must be Isolated") }
+                if e.bool_or("invert", false)? { fail load_error("plasma-tok: unsupported pre_tokenizer: Split invert") }
+                let p: std.json.Cursor = e.field("pattern")?
+                let .Some(r) = p.opt_field("Regex")? else { fail load_error("plasma-tok: unsupported pre_tokenizer: Split pattern must be a Regex") }
+                pat = r.as_str()?
+            } else if n == 1 && et == "ByteLevel" {
+                check_byte_level(e, false)?
+            } else {
+                fail load_error("plasma-tok: unsupported pre_tokenizer: $et in a Sequence (only Split(Regex) followed by ByteLevel is supported)")
+            }
+            n += 1
+        }
+        if n != 2 { fail load_error("plasma-tok: unsupported pre_tokenizer: Sequence must be Split(Regex) followed by ByteLevel") }
+        return pat
+    }
+    fail load_error("plasma-tok: unsupported pre_tokenizer: $ty (only ByteLevel and Split(Regex)+ByteLevel are supported)")
+}
+
+/// Reads one post-processor; token contents of prepended specials are appended to `prefix_names`.
+fn parse_post_processor(c: std.json.Cursor, mut prefix_names: Vec<str>) fails { std.json.Bad, LoadError } {
+    if c.kind()? == std.json.Kind.Null { return }
+    let ty: str = c.str_or("type", "")?
+    if ty == "ByteLevel" { return }
+    if ty == "Sequence" {
+        let it: std.json.Cursor = c.field("processors")?
+        loop {
+            let .Some(e) = it.next_elem()? else { break () }
+            parse_post_processor(e, mut prefix_names)?
+        }
+        return
+    }
+    if ty == "TemplateProcessing" {
+        let it: std.json.Cursor = c.field("single")?
+        let seen_seq: bool = false
+        loop {
+            let .Some(e) = it.next_elem()? else { break () }
+            if e.opt_field("SpecialToken")? is .Some(st) {
+                if seen_seq { fail load_error("plasma-tok: unsupported post_processor: TemplateProcessing special tokens after the sequence") }
+                prefix_names.push(st.field("id")?.as_str()?)
+            } else if e.opt_field("Sequence")? is .Some(sq) {
+                if seen_seq { fail load_error("plasma-tok: unsupported post_processor: TemplateProcessing with several sequences") }
+                seen_seq = true
+            } else {
+                fail load_error("plasma-tok: unsupported post_processor: TemplateProcessing item")
+            }
+        }
+        if !seen_seq { fail load_error("plasma-tok: unsupported post_processor: TemplateProcessing without a sequence") }
+        return
+    }
+    fail load_error("plasma-tok: unsupported post_processor: $ty (only ByteLevel and prepend-only TemplateProcessing are supported)")
+}
+
+fn load_hf_inner(data: [u8], name: str) -> Tokenizer fails { std.json.Bad, LoadError } {
+    let root: std.json.Cursor = std.json.Cursor.new(data)
+    if root.kind()? != std.json.Kind.Object { fail load_error("plasma-tok: tokenizer file is not a JSON object") }
+    let .Some(model) = root.opt_field("model")? else { fail load_error("plasma-tok: tokenizer.json has no \"model\" section") }
+    let mty: str = model.str_or("type", "BPE")?
+    if mty != "BPE" { fail load_error("plasma-tok: unsupported model type: $mty (only BPE is supported)") }
+    check_model_options(model)?
+    let ignore_merges: bool = model.bool_or("ignore_merges", false)?
+
+    let nfc: Vec<bool> = [false]
+    if root.opt_field("normalizer")? is .Some(nz) { parse_normalizer(nz, mut nfc)? }
+    let pat: str = ""
+    if root.opt_field("pre_tokenizer")? is .Some(pt) { pat = parse_pre_tokenizer(pt)? } else { fail load_error("plasma-tok: unsupported pre_tokenizer: none (a pre-tokenizer is required)") }
+    let prefix_names: Vec<str> = []
+    if root.opt_field("post_processor")? is .Some(pp) { parse_post_processor(pp, mut prefix_names)? }
+
+    // vocabulary
+    let u2b: Vec<u32> = u2b_table()
+    let v: Vocab = Vocab.new(data.len() / 4)
+    let tmp: Vec<u8> = []
+    let it: std.json.Cursor = model.field("vocab")?
+    loop {
+        let .Some(f) = it.next_field()? else { break () }
+        if !key_to_bytes(f.key_raw, u2b, mut tmp) { fail load_error("plasma-tok: model.vocab has a token that is not in the byte-level alphabet") }
+        v.add(f.value.as_u64()?, tmp.view_of(), true)
+    }
+    if v.ntokens == 0 { fail load_error("plasma-tok: model.vocab is empty") }
+
+    // added tokens
+    let all: Vec<u32> = []
+    let nonspecial: Vec<u32> = []
+    let at: std.json.Cursor = root.opt_field("added_tokens")? ?? std.json.Cursor.new(std.bytes.of_str("[]").view_of())
+    loop {
+        let .Some(e) = at.next_elem()? else { break () }
+        if e.bool_or("lstrip", false)? { fail load_error("plasma-tok: unsupported added_token option: lstrip") }
+        if e.bool_or("rstrip", false)? { fail load_error("plasma-tok: unsupported added_token option: rstrip") }
+        if e.bool_or("single_word", false)? { fail load_error("plasma-tok: unsupported added_token option: single_word") }
+        let id: u64 = e.field("id")?.as_u64()?
+        let content: Vec<u8> = std.bytes.of_str(e.field("content")?.as_str()?)
+        if content.len() == 0 { fail load_error("plasma-tok: added_token with empty content") }
+        if !(v.has(id) && v.token(id.to_u32()).eq(content.view_of())) { v.add(id, content.view_of(), false) }
+        all.push(id.to_u32())
+        if !e.bool_or("special", false)? { nonspecial.push(id.to_u32()) }
+    }
+    v.build_hash()?
+
+    // merges
+    let mt: std.json.Cursor = model.field("merges")?
+    v.pair_reserve(280000)
+    let ka: Vec<u8> = []
+    let kb: Vec<u8> = []
+    let cat: Vec<u8> = []
+    let rank: u64 = 0
+    loop {
+        let .Some(e) = mt.next_elem()? else { break () }
+        let okk: bool = true
+        if e.kind()? == std.json.Kind.Str {
+            let s: [u8] = e.as_str_raw()?
+            let sp: u64 = s.find_byte(0, s.len(), ' ')
+            if sp >= s.len() { fail load_error("plasma-tok: merge $rank is not a pair of tokens") }
+            okk = key_to_bytes(s[0..sp], u2b, mut ka) && key_to_bytes(s[sp + 1..s.len()], u2b, mut kb)
+        } else {
+            let pe: std.json.Cursor = e
+            let .Some(x) = pe.next_elem()? else { fail load_error("plasma-tok: merge $rank is not a pair of tokens") }
+            okk = key_to_bytes(x.as_str_raw()?, u2b, mut ka)
+            let .Some(y) = pe.next_elem()? else { fail load_error("plasma-tok: merge $rank is not a pair of tokens") }
+            okk = okk && key_to_bytes(y.as_str_raw()?, u2b, mut kb)
+        }
+        if !okk { fail load_error("plasma-tok: merge $rank refers to a token outside the byte-level alphabet") }
+        let a: u32 = v.find(ka.view_of())
+        let b: u32 = v.find(kb.view_of())
+        cat.clear()
+        for i in 0..ka.len() { cat.push(ka[i]) }
+        for i in 0..kb.len() { cat.push(kb[i]) }
+        let r: u32 = v.find(cat.view_of())
+        if a == 4294967295 || b == 4294967295 || r == 4294967295 { fail load_error("plasma-tok: merge $rank refers to a token that is not in the vocabulary") }
+        v.pair_add(a, b, rank, r)
+        rank += 1
+    }
+
+    let prefix: Vec<u32> = []
+    for i in 0..prefix_names.len() {
+        let want: Vec<u8> = std.bytes.of_str(prefix_names[i])
+        let found: u32 = 4294967295
+        for k in 0..all.len() { if v.token(all[k]).eq(want.view_of()) { found = all[k] } }
+        if found == 4294967295 { fail load_error("plasma-tok: post_processor refers to an unknown special token '${prefix_names[i]}'") }
+        prefix.push(found)
+    }
+    let sc: regex.Scanner = compile_pattern(pat)?
+    Tokenizer {
+        sp_all: SpecialSet.build(v, all)
+        sp_text: SpecialSet.build(v, nonspecial)
+        scanner: sc
+        shortcut: ignore_merges
+        prefix
+        nfc: nfc[0]
+        default_special: SPECIAL_ALLOW
+        name: name.clone()
+        vocab: v
+    }
+}
+
+pub fn Tokenizer.from_hf_json(data: [u8], name: str) -> Tokenizer fails { LoadError } {
+    try { load_hf_inner(data, name)? } catch {
+        LoadError { msg } => { fail load_error(msg) }
+        std.json.Bad { at, expected } => { fail load_error("plasma-tok: invalid JSON in tokenizer file at byte $at (expected $expected)") }
+    }
+}

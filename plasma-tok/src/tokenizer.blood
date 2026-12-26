@@ -106,11 +106,22 @@ pub fn Tokenizer.from_tiktoken(data: [u8], name: str) -> Tokenizer fails { LoadE
     }
 }
 
-/// Length of the longest valid UTF-8 prefix of `d`.
+/// Offset of the first byte that is not part of a valid UTF-8 prefix (d.len() if `d` is valid). `std.bytes.validate_utf8`
+/// reports the byte that broke a sequence, so the start of an incomplete sequence is recovered by looking back.
 pub fn valid_prefix(d: [u8]) -> u64 {
-    try { std.bytes.validate_utf8(d)?; d.len() } catch {
-        std.Malformed { at } => at
+    let at: u64 = try { std.bytes.validate_utf8(d)?; return d.len() } catch { std.Malformed { at } => at }
+    let k: u64 = at
+    let back: u64 = 0
+    while k > 0 && back < 3 && d[k - 1] >= 128 && d[k - 1] < 192 {
+        k -= 1
+        back += 1
     }
+    if k > 0 && back < 3 + 1 {
+        let lead: u8 = d[k - 1]
+        let want: u64 = if lead >= 240 && lead <= 244 { 4 } else if lead >= 224 { 3 } else if lead >= 194 { 2 } else { 0 }
+        if lead >= 194 && lead <= 244 && want > 0 && (k - 1) + want > at { return k - 1 }
+    }
+    at
 }
 
 fn encode_plain(t: Tokenizer, d: [u8], mut out: Vec<u32>, mut s: Scratch) {
