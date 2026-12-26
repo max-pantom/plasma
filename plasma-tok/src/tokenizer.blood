@@ -64,6 +64,7 @@ pub struct Tokenizer {
     pub default_special: u8
     pub name: str
     pub pattern: str
+    pub fast: u8
 }
 
 pub struct Options {
@@ -106,6 +107,7 @@ pub fn Tokenizer.from_tiktoken(data: [u8], name: str) -> Tokenizer fails { LoadE
         default_special: SPECIAL_DENY
         name: name.clone()
         pattern: pat.clone()
+        fast: fast_kind(pat)
         vocab: v
     }
 }
@@ -143,7 +145,8 @@ fn encode_plain(t: Tok, d0: [u8], mut out: Vec<u32>, mut s: Scratch) {
 fn encode_pieces(t: Tok, d: [u8], mut out: Vec<u32>, mut s: Scratch) {
     let p: u64 = 0
     while p < d.len() {
-        let e: u64 = regex.end(t.scanner, d, p)
+        let fe: u64 = if t.fast != 0 { fast_end(t.fast, d, p) } else { 0 }
+        let e: u64 = if fe != 0 { fe } else { regex.end(t.scanner, d, p) }
         let piece: [u8] = d[p..e]
         let n: u64 = e - p
         let slot: u64 = 0

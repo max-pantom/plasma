@@ -97,6 +97,7 @@ pub struct Tok {
     pub nfc: bool
     pub nfc_tab: NfcV
     pub default_special: u8
+    pub fast: u8
 }
 
 /// A flattened tokenizer: header `hdr`, byte tables `b8`, u32 tables `b32`, u64 tables `b64`.
@@ -165,7 +166,7 @@ pub fn Tokenizer.pack(t: Tokenizer) -> Packed {
     let v: Vocab = t.vocab
     p.hdr.push(v.smask)
     p.hdr.push(v.pmask)
-    let flags: u64 = (if t.shortcut { 1 } else { 0 }) | (if t.nfc { 2 } else { 0 }) | (t.default_special.to_u64() << 8)
+    let flags: u64 = (if t.shortcut { 1 } else { 0 }) | (if t.nfc { 2 } else { 0 }) | (t.default_special.to_u64() << 8) | (t.fast.to_u64() << 16)
     p.hdr.push(flags)
     put8(mut p, v.arena.view_of())
     put8(mut p, std.bytes.of_str(t.pattern).view_of())
@@ -233,6 +234,7 @@ pub fn Tok.from_parts(hdr: [u64], b8: [u8], b32: [u32], b64: [u64]) -> Tok from 
         nfc: (flags & 2) != 0
         nfc_tab: nfc
         default_special: ((flags >> 8) & 255).to_u8()
+        fast: ((flags >> 16) & 255).to_u8()
     }
 }
 

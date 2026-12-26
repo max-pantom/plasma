@@ -271,6 +271,7 @@ fn load_hf_inner(data: [u8], name: str) -> Tokenizer fails { std.json.Bad, LoadE
         default_special: SPECIAL_ALLOW
         name: name.clone()
         pattern: pat.clone()
+        fast: fast_kind(pat)
         vocab: v
     }
 }
