@@ -1,0 +1,85 @@
+namespace plasma_tok
+
+// Loader for the tiktoken `.tiktoken` format: one `base64(token bytes) rank` line per token.
+
+fn b64val(c: u8) -> u32 {
+    if c >= 'A' && c <= 'Z' { (c - 'A').to_u32() }
+    else if c >= 'a' && c <= 'z' { (c - 'a').to_u32() + 26 }
+    else if c >= '0' && c <= '9' { (c - '0').to_u32() + 52 }
+    else if c == '+' { 62 }
+    else if c == '/' { 63 }
+    else { 4294967295 }
+}
+
+/// Decodes padded or unpadded standard base64 of `s` into `out` (cleared first). Returns false on bad input.
+fn b64_decode(s: [u8], mut out: Vec<u8>) -> bool {
+    out.clear()
+    let acc: u32 = 0
+    let nbits: u32 = 0
+    for i in 0..s.len() {
+        let c: u8 = s[i]
+        if c == '=' { break }
+        let v: u32 = b64val(c)
+        if v == 4294967295 { return false }
+        acc = (acc << 6) | v
+        nbits += 6
+        if nbits >= 8 {
+            nbits -= 8
+            out.push(((acc >> nbits) & 255).to_u8())
+        }
+    }
+    true
+}
+
+fn parse_u64(s: [u8]) -> u64 fails { LoadError } {
+    if s.len() == 0 { fail load_error("tiktoken file: empty rank") }
+    let n: u64 = 0
+    for i in 0..s.len() {
+        let c: u8 = s[i]
+        if c < '0' || c > '9' { fail load_error("tiktoken file: bad rank") }
+        n = n * 10 + (c - '0').to_u64()
+    }
+    n
+}
+
+/// Loads the vocabulary and the merge table from a .tiktoken file's bytes. Token rank = id; the priority of a merge is the rank of the merged token.
+pub fn load_tiktoken(data: [u8]) -> Vocab fails { LoadError } {
+    let v: Vocab = Vocab.new(data.len())
+    let tmp: Vec<u8> = Vec.with_capacity<u8>(64)
+    let at: u64 = 0
+    let nlines: u64 = 0
+    while at < data.len() {
+        let nl: u64 = data.find_byte(at, data.len(), '\n')
+        let line: [u8] = data[at..nl]
+        if line.len() > 0 {
+            let sp: u64 = line.find_byte(0, line.len(), ' ')
+            if sp >= line.len() { fail load_error("tiktoken file: line without a rank") }
+            if !b64_decode(line[0..sp], mut tmp) { fail load_error("tiktoken file: bad base64") }
+            let rank: u64 = parse_u64(line[sp + 1..line.len()])?
+            v.add(rank, tmp.view_of(), true)
+            nlines += 1
+        }
+        at = nl + 1
+    }
+    if nlines == 0 { fail load_error("tiktoken file: no tokens") }
+    v.build_hash()?
+    // merges: every split of a token into two vocabulary tokens is a candidate merge ranked by the token's own rank
+    v.pair_reserve(v.ntokens * 2)
+    let n: u64 = v.tlen.len()
+    for id in 0..n {
+        if v.has(id) {
+            let ln: u64 = v.tlen[id].to_u64()
+            if ln >= 2 {
+                let st: u64 = v.tstart[id].to_u64()
+                for k in 1..ln {
+                    let a: u32 = v.find(v.arena[st..st + k])
+                    if a != 4294967295 {
+                        let b: u32 = v.find(v.arena[st + k..st + ln])
+                        if b != 4294967295 { v.pair_add(a, b, id, id.to_u32()) }
+                    }
+                }
+            }
+        }
+    }
+    v
+}

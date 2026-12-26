@@ -1,0 +1,112 @@
+namespace plasma_tok
+
+// Byte-pair merging of one pre-tokenized piece. Lower merge priority merges first; ties merge leftmost first.
+
+pub struct Scratch {
+    pub ids: Vec<u32>
+    pub nxt: Vec<u32>
+    pub prv: Vec<u32>
+    pub heap: Vec<u64>
+}
+
+pub fn Scratch.new() -> Scratch {
+    Scratch { ids: Vec.with_capacity<u32>(256), nxt: Vec.with_capacity<u32>(256), prv: Vec.with_capacity<u32>(256), heap: Vec.with_capacity<u64>(256) }
+}
+
+/// Pieces up to this many bytes use the simple array algorithm; longer ones use the linked list + heap algorithm.
+pub const SMALL_PIECE: u64 = 64
+
+fn heap_push(mut h: Vec<u64>, x: u64) {
+    h.push(x)
+    let i: u64 = h.len() - 1
+    while i > 0 {
+        let p: u64 = (i - 1) / 2
+        if h[p] <= x { break }
+        h[i] = h[p]
+        i = p
+    }
+    h[i] = x
+}
+
+fn heap_pop(mut h: Vec<u64>) -> u64 {
+    let top: u64 = h[0]
+    let last: u64 = h[h.len() - 1]
+    h.truncate(h.len() - 1)
+    let n: u64 = h.len()
+    if n > 0 {
+        let i: u64 = 0
+        loop {
+            let c: u64 = 2 * i + 1
+            if c >= n { break () }
+            if c + 1 < n && h[c + 1] < h[c] { c += 1 }
+            if h[c] >= last { break () }
+            h[i] = h[c]
+            i = c
+        }
+        h[i] = last
+    }
+    top
+}
+
+/// Appends the BPE encoding of `piece` (non-empty) to `out`.
+pub fn bpe_piece(v: Vocab, piece: [u8], mut out: Vec<u32>, mut s: Scratch) {
+    let n: u64 = piece.len()
+    if n == 1 { out.push(v.byte_id[piece[0].to_u64()]); return }
+    s.ids.clear()
+    for i in 0..n { s.ids.push(v.byte_id[piece[i].to_u64()]) }
+    if n <= 64 {
+        let len: u64 = n
+        loop {
+            if len < 2 { break () }
+            let best: u64 = 18446744073709551615
+            let bi: u64 = 0
+            for i in 0..len - 1 {
+                let p: u64 = v.pair(s.ids[i], s.ids[i + 1])
+                if p < best { best = p; bi = i }
+            }
+            if best == 18446744073709551615 { break () }
+            s.ids[bi] = (best & 4294967295).to_u32()
+            for j in bi + 1..len - 1 { s.ids[j] = s.ids[j + 1] }
+            len -= 1
+        }
+        for i in 0..len { out.push(s.ids[i]) }
+        return
+    }
+    // linked list + heap of (priority << 32 | position) with lazy invalidation
+    s.nxt.clear()
+    s.prv.clear()
+    s.heap.clear()
+    for i in 0..n {
+        s.nxt.push((i + 1).to_u32())
+        s.prv.push(if i == 0 { 4294967295 } else { (i - 1).to_u32() })
+    }
+    for i in 0..n - 1 {
+        let p: u64 = v.pair(s.ids[i], s.ids[i + 1])
+        if p != 18446744073709551615 { heap_push(mut s.heap, ((p >> 32) << 32) | i) }
+    }
+    while s.heap.len() > 0 {
+        let e: u64 = heap_pop(mut s.heap)
+        let pos: u64 = e & 4294967295
+        let nx: u64 = s.nxt[pos].to_u64()
+        if s.ids[pos] == 4294967295 || nx >= n || s.ids[nx] == 4294967295 { continue }
+        let p: u64 = v.pair(s.ids[pos], s.ids[nx])
+        if p == 18446744073709551615 || (p >> 32) != (e >> 32) { continue }
+        s.ids[pos] = (p & 4294967295).to_u32()
+        s.ids[nx] = 4294967295
+        let nn: u64 = s.nxt[nx].to_u64()
+        s.nxt[pos] = nn.to_u32()
+        if nn < n { s.prv[nn] = pos.to_u32() }
+        if nn < n {
+            let q: u64 = v.pair(s.ids[pos], s.ids[nn])
+            if q != 18446744073709551615 { heap_push(mut s.heap, ((q >> 32) << 32) | pos) }
+        }
+        let pv: u64 = s.prv[pos].to_u64()
+        if pv != 4294967295 {
+            let q: u64 = v.pair(s.ids[pv], s.ids[pos])
+            if q != 18446744073709551615 { heap_push(mut s.heap, ((q >> 32) << 32) | pv) }
+        }
+    }
+    for i in 0..n {
+        if s.ids[i] != 4294967295 { out.push(s.ids[i]) }
+    }
+}

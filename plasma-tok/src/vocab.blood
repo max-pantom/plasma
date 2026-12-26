@@ -1,0 +1,188 @@
+namespace plasma_tok
+
+// Vocabulary storage: flat byte arena + offset/length tables by token id, an open-addressing hash table
+// from token bytes to id, and an open-addressing table of merges keyed by (left id, right id).
+
+/// "No such token" id.
+pub const NONE: u32 = 4294967295
+/// Empty marker for the pair table and "no merge" value.
+pub const NO_PAIR: u64 = 18446744073709551615
+
+/// A failure to load a vocabulary or tokenizer definition. `msg` is user-facing.
+pub struct LoadError { pub msg: str }
+
+pub fn load_error(move msg: str) -> LoadError { LoadError { msg } }
+
+pub struct Vocab {
+    pub arena: Vec<u8>
+    pub tstart: Vec<u32>
+    pub tlen: Vec<u32>
+    pub hashed: Vec<bool>
+    pub slots: Vec<u32>
+    pub smask: u64
+    pub byte_id: Vec<u32>
+    pub pkeys: Vec<u64>
+    pub pvals: Vec<u64>
+    pub pmask: u64
+    pub pcount: u64
+    pub ntokens: u64
+}
+
+@overflow(wrap)
+pub fn hash_bytes(d: [u8]) -> u64 {
+    let h: u64 = 14695981039346656037 ^ d.len()
+    for i in 0..d.len() { h = (h ^ d[i].to_u64()) * 1099511628211 }
+    h = h ^ (h >> 32)
+    h * 11400714819323198485
+}
+
+pub fn Vocab.new(arena_hint: u64) -> Vocab {
+    Vocab {
+        arena: Vec.with_capacity<u8>(arena_hint)
+        tstart: []
+        tlen: []
+        hashed: []
+        slots: []
+        smask: 0
+        byte_id: Vec.filled<u32>(256, 4294967295)
+        pkeys: []
+        pvals: []
+        pmask: 0
+        pcount: 0
+        ntokens: 0
+    }
+}
+
+/// Appends token `id` with bytes `d` to the arena. `in_hash` tokens are findable by bytes (BPE vocabulary entries).
+pub fn Vocab.add(mut v: Vocab, id: u64, d: [u8], in_hash: bool) {
+    while v.tlen.len() <= id {
+        v.tstart.push(0)
+        v.tlen.push(4294967295)
+        v.hashed.push(false)
+    }
+    v.tstart[id] = v.arena.len().to_u32()
+    v.tlen[id] = d.len().to_u32()
+    v.hashed[id] = in_hash
+    for i in 0..d.len() { v.arena.push(d[i]) }
+    v.ntokens += 1
+}
+
+pub fn pow2_at_least(n: u64) -> u64 {
+    loop (p: u64 = 16) {
+        if p >= n { break p }
+        continue(p * 2)
+    }
+}
+
+/// Builds the bytes -> id hash table over all `in_hash` tokens, and the single-byte token table.
+pub fn Vocab.build_hash(mut v: Vocab) fails { LoadError } {
+    let n: u64 = v.tlen.len()
+    let count: u64 = 0
+    for id in 0..n { if v.hashed[id] { count += 1 } }
+    let size: u64 = pow2_at_least(count * 2 + 2)
+    v.slots = Vec.filled<u32>(size, 0)
+    v.smask = size - 1
+    for id in 0..n {
+        if v.hashed[id] {
+            let st: u64 = v.tstart[id].to_u64()
+            let ln: u64 = v.tlen[id].to_u64()
+            let i: u64 = hash_bytes(v.arena[st..st + ln]) & v.smask
+            loop (i: u64 = i) {
+                let s: u32 = v.slots[i]
+                if s == 0 { v.slots[i] = (id + 1).to_u32(); break () }
+                let o: u64 = (s - 1).to_u64()
+                let ost: u64 = v.tstart[o].to_u64()
+                let oln: u64 = v.tlen[o].to_u64()
+                // duplicate token bytes: first id wins (matches reference dictionaries built in id order)
+                if oln == ln && v.arena[ost..ost + oln].eq(v.arena[st..st + ln]) { break () }
+                continue((i + 1) & v.smask)
+            }
+        }
+    }
+    for b in 0..256 {
+        let one: [u8; 1] = [b.to_u8()]
+        let id: u32 = v.find(one)
+        if id == 4294967295 { fail load_error("not a byte-level vocabulary: no single-byte token for byte $b") }
+        v.byte_id[b] = id
+    }
+}
+
+@inline(always)
+pub fn Vocab.find(v: Vocab, d: [u8]) -> u32 {
+    loop (i: u64 = hash_bytes(d) & v.smask) {
+        let s: u32 = v.slots[i]
+        if s == 0 { break 4294967295 }
+        let id: u64 = (s - 1).to_u64()
+        let st: u64 = v.tstart[id].to_u64()
+        let ln: u64 = v.tlen[id].to_u64()
+        if ln == d.len() && v.arena[st..st + ln].eq(d) { break (s - 1) }
+        continue((i + 1) & v.smask)
+    }
+}
+
+/// Token bytes of `id` (a borrowed view). The id must exist.
+pub fn Vocab.token(v: Vocab, id: u32) -> [u8] {
+    let st: u64 = v.tstart[id].to_u64()
+    v.arena[st..st + v.tlen[id].to_u64()]
+}
+
+pub fn Vocab.has(v: Vocab, id: u64) -> bool {
+    id < v.tlen.len() && v.tlen[id] != 4294967295
+}
+
+@overflow(wrap)
+fn pair_slot(key: u64) -> u64 { (key * 11400714819323198485) >> 20 }
+
+pub fn Vocab.pair_reserve(mut v: Vocab, n: u64) {
+    let size: u64 = pow2_at_least(n * 2 + 2)
+    v.pkeys = Vec.filled<u64>(size, 18446744073709551615)
+    v.pvals = Vec.filled<u64>(size, 0)
+    v.pmask = size - 1
+    v.pcount = 0
+}
+
+fn Vocab.pair_grow(mut v: Vocab) {
+    let ok: Vec<u64> = v.pkeys.clone()
+    let ov: Vec<u64> = v.pvals.clone()
+    let size: u64 = (v.pmask + 1) * 2
+    v.pkeys = Vec.filled<u64>(size, 18446744073709551615)
+    v.pvals = Vec.filled<u64>(size, 0)
+    v.pmask = size - 1
+    for j in 0..ok.len() {
+        if ok[j] != 18446744073709551615 {
+            loop (i: u64 = pair_slot(ok[j]) & v.pmask) {
+                if v.pkeys[i] == 18446744073709551615 { v.pkeys[i] = ok[j]; v.pvals[i] = ov[j]; break () }
+                continue((i + 1) & v.pmask)
+            }
+        }
+    }
+}
+
+/// Registers the merge (a, b) -> `result` with priority `rank` (lower merges first). The first registration of a pair wins.
+pub fn Vocab.pair_add(mut v: Vocab, a: u32, b: u32, rank: u64, result: u32) {
+    if (v.pcount + 1) * 10 > (v.pmask + 1) * 6 { v.pair_grow() }
+    let key: u64 = (a.to_u64() << 32) | b.to_u64()
+    loop (i: u64 = pair_slot(key) & v.pmask) {
+        let k: u64 = v.pkeys[i]
+        if k == 18446744073709551615 {
+            v.pkeys[i] = key
+            v.pvals[i] = (rank << 32) | result.to_u64()
+            v.pcount += 1
+            break ()
+        }
+        if k == key { break () }
+        continue((i + 1) & v.pmask)
+    }
+}
+
+/// (rank << 32 | result id) of merging a and b, or NO_PAIR.
+@inline(always)
+pub fn Vocab.pair(v: Vocab, a: u32, b: u32) -> u64 {
+    let key: u64 = (a.to_u64() << 32) | b.to_u64()
+    loop (i: u64 = pair_slot(key) & v.pmask) {
+        let k: u64 = v.pkeys[i]
+        if k == key { break v.pvals[i] }
+        if k == 18446744073709551615 { break 18446744073709551615 }
+        continue((i + 1) & v.pmask)
+    }
+}
