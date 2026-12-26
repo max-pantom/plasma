@@ -62,7 +62,7 @@ pub fn Nfc.new() -> Nfc {
     t
 }
 
-fn find_u32(keys: Vec<u32>, x: u32) -> u64 {
+fn find_u32(keys: [u32], x: u32) -> u64 {
     let lo: u64 = 0
     let hi: u64 = keys.len()
     while lo < hi {
@@ -72,13 +72,13 @@ fn find_u32(keys: Vec<u32>, x: u32) -> u64 {
     if lo < keys.len() && keys[lo] == x { lo } else { 4294967295 }
 }
 
-fn Nfc.ccc(t: Nfc, cp: u32) -> u32 {
+fn NfcV.ccc(t: NfcV, cp: u32) -> u32 {
     if cp < 768 { return 0 }
     let i: u64 = find_u32(t.ccc_cp, cp)
     if i == 4294967295 { 0 } else { t.ccc_val[i] }
 }
 
-fn Nfc.compose(t: Nfc, a: u32, b: u32) -> u32 {
+fn NfcV.compose(t: NfcV, a: u32, b: u32) -> u32 {
     // Hangul: L + V -> LV, LV + T -> LVT
     if a >= 4352 && a < 4371 && b >= 4449 && b < 4470 { return 44032 + ((a - 4352) * 21 + (b - 4449)) * 28 }
     if a >= 44032 && a < 55204 && (a - 44032) % 28 == 0 && b > 4519 && b < 4547 { return a + (b - 4519) }
@@ -93,7 +93,7 @@ fn Nfc.compose(t: Nfc, a: u32, b: u32) -> u32 {
 }
 
 /// True when `d` (valid UTF-8) contains a code point that may change under NFC.
-fn Nfc.needs_work(t: Nfc, d: [u8]) -> bool {
+fn NfcV.needs_work(t: NfcV, d: [u8]) -> bool {
     let i: u64 = 0
     let n: u64 = d.len()
     while i < n {
@@ -116,7 +116,7 @@ fn push_cp(mut out: Vec<u8>, cp: u32) {
 }
 
 /// Appends the NFC form of valid UTF-8 `d` to `out`.
-pub fn Nfc.normalize(t: Nfc, d: [u8], mut out: Vec<u8>) {
+pub fn NfcV.normalize(t: NfcV, d: [u8], mut out: Vec<u8>) {
     let i: u64 = 0
     let n: u64 = d.len()
     let cps: Vec<u32> = Vec.with_capacity<u32>(n)

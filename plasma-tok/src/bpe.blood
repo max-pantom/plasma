@@ -67,7 +67,7 @@ fn heap_pop(mut h: Vec<u64>) -> u64 {
 }
 
 /// Appends the BPE encoding of `piece` (non-empty) to `out`.
-pub fn bpe_piece(v: Vocab, piece: [u8], mut out: Vec<u32>, mut s: Scratch) {
+pub fn bpe_piece(v: VocabV, piece: [u8], mut out: Vec<u32>, mut s: Scratch) {
     let n: u64 = piece.len()
     if n == 1 { out.push(v.byte_id[piece[0].to_u64()]); return }
     s.ids.clear()

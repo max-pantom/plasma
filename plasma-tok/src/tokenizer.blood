@@ -63,6 +63,7 @@ pub struct Tokenizer {
     pub nfc_tab: Nfc
     pub default_special: u8
     pub name: str
+    pub pattern: str
 }
 
 pub struct Options {
@@ -70,7 +71,7 @@ pub struct Options {
     pub add_special: bool
 }
 
-pub fn Options.default(t: Tokenizer) -> Options { Options { special: t.default_special, add_special: true } }
+pub fn Options.default(t: Tok) -> Options { Options { special: t.default_special, add_special: true } }
 
 pub fn compile_pattern(pat: str) -> regex.Scanner fails { LoadError } {
     try { regex.scanner(regex.pattern_unicode(pat)?) } catch {
@@ -104,6 +105,7 @@ pub fn Tokenizer.from_tiktoken(data: [u8], name: str) -> Tokenizer fails { LoadE
         nfc_tab: Nfc.empty()
         default_special: SPECIAL_DENY
         name: name.clone()
+        pattern: pat.clone()
         vocab: v
     }
 }
@@ -126,7 +128,7 @@ pub fn valid_prefix(d: [u8]) -> u64 {
     at
 }
 
-fn encode_plain(t: Tokenizer, d0: [u8], mut out: Vec<u32>, mut s: Scratch) {
+fn encode_plain(t: Tok, d0: [u8], mut out: Vec<u32>, mut s: Scratch) {
     if t.nfc && t.nfc_tab.needs_work(d0) {
         s.norm.clear()
         t.nfc_tab.normalize(d0, mut s.norm)
@@ -138,7 +140,7 @@ fn encode_plain(t: Tokenizer, d0: [u8], mut out: Vec<u32>, mut s: Scratch) {
 }
 
 @overflow(wrap)
-fn encode_pieces(t: Tokenizer, d: [u8], mut out: Vec<u32>, mut s: Scratch) {
+fn encode_pieces(t: Tok, d: [u8], mut out: Vec<u32>, mut s: Scratch) {
     let p: u64 = 0
     while p < d.len() {
         let e: u64 = regex.end(t.scanner, d, p)
@@ -183,14 +185,14 @@ fn encode_pieces(t: Tokenizer, d: [u8], mut out: Vec<u32>, mut s: Scratch) {
 }
 
 /// Encodes valid UTF-8 `d` with special-token matching according to `special` (SPECIAL_DENY fails on a match).
-fn encode_text(t: Tokenizer, d: [u8], special: u8, mut out: Vec<u32>, mut s: Scratch) fails { LoadError } {
-    let set: SpecialSet = if special == SPECIAL_TEXT { t.sp_text } else { t.sp_all }
+fn encode_text(t: Tok, d: [u8], special: u8, mut out: Vec<u32>, mut s: Scratch) fails { LoadError } {
+    let set: SpecialV = if special == SPECIAL_TEXT { t.sp_text } else { t.sp_all }
     if !set.any { encode_plain(t, d, mut out, mut s); return }
     let lenbox: Vec<u64> = [0]
     let start: u64 = 0
     let i: u64 = 0
     while i < d.len() {
-        if set.first[d[i].to_u64()] {
+        if set.first[d[i].to_u64()] != 0 {
             let id: u32 = set.match_at(t.vocab, d, i, mut lenbox)
             if id != 4294967295 {
                 if special == SPECIAL_DENY { fail load_error("plasma-tok: input contains the text of special token id $id; pass --special allow or --special text to encode it") }
@@ -208,7 +210,7 @@ fn encode_text(t: Tokenizer, d: [u8], special: u8, mut out: Vec<u32>, mut s: Scr
 
 /// Encodes arbitrary bytes. Each byte that is not part of a valid UTF-8 prefix becomes its own single-byte token;
 /// valid runs are encoded independently.
-pub fn Tokenizer.encode_into(t: Tokenizer, d: [u8], o: Options, mut out: Vec<u32>, mut s: Scratch) fails { LoadError } {
+pub fn Tok.encode_into(t: Tok, d: [u8], o: Options, mut out: Vec<u32>, mut s: Scratch) fails { LoadError } {
     if o.add_special { for i in 0..t.prefix.len() { out.push(t.prefix[i]) } }
     let at: u64 = 0
     loop {
@@ -221,7 +223,7 @@ pub fn Tokenizer.encode_into(t: Tokenizer, d: [u8], o: Options, mut out: Vec<u32
     }
 }
 
-pub fn Tokenizer.encode(t: Tokenizer, d: [u8], o: Options) -> Vec<u32> fails { LoadError } {
+pub fn Tok.encode(t: Tok, d: [u8], o: Options) -> Vec<u32> fails { LoadError } {
     let out: Vec<u32> = []
     let s: Scratch = Scratch.new()
     t.encode_into(d, o, mut out, mut s)?
@@ -229,7 +231,7 @@ pub fn Tokenizer.encode(t: Tokenizer, d: [u8], o: Options) -> Vec<u32> fails { L
 }
 
 /// Appends the bytes of `ids` to `out`. Unknown ids fail.
-pub fn Tokenizer.decode_into(t: Tokenizer, ids: [u32], mut out: Vec<u8>) fails { LoadError } {
+pub fn Tok.decode_into(t: Tok, ids: [u32], mut out: Vec<u8>) fails { LoadError } {
     for i in 0..ids.len() {
         let id: u32 = ids[i]
         if !t.vocab.has(id.to_u64()) { fail load_error("plasma-tok: unknown token id $id") }

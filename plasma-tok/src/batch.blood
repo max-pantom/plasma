@@ -9,7 +9,7 @@ pub struct Batch {
 }
 
 /// Result of one worker: [status, ndocs, len_0 .. len_{n-1}, ids ...]; status 0 = ok, 1 = a document failed (deny mode).
-fn encode_range(t: Tokenizer, data: [u8], ends: [u64], lo: u64, hi: u64, o: Options) -> Vec<u32> {
+fn encode_range(t: Tok, data: [u8], ends: [u64], lo: u64, hi: u64, o: Options) -> Vec<u32> {
     let body: Vec<u32> = Vec.with_capacity<u32>((if hi > lo { (if hi == 0 { 0 } else { ends[hi - 1] }) - (if lo == 0 { 0 } else { ends[lo - 1] }) } else { 0 }) / 3 + 16)
     let lens: Vec<u32> = Vec.with_capacity<u32>(hi - lo)
     let s: Scratch = Scratch.with_cache()
@@ -29,7 +29,7 @@ fn encode_range(t: Tokenizer, data: [u8], ends: [u64], lo: u64, hi: u64, o: Opti
 }
 
 /// Encodes document i = data[ends[i-1]..ends[i]] for every i. `threads` <= 1 (or a single-threaded target) encodes serially.
-pub fn Tokenizer.encode_batch(t: Tokenizer, data: [u8], ends: [u64], o: Options, threads: u64) -> Batch needs { std.tasks.Tasks } fails { LoadError } {
+pub fn Tok.encode_batch(t: Tok, data: [u8], ends: [u64], o: Options, threads: u64) -> Batch needs { std.tasks.Tasks } fails { LoadError } {
     let n: u64 = ends.len()
     let workers: u64 = if threads == 0 { std.tasks.Tasks.width() } else { threads }
     if workers > n { workers = n }

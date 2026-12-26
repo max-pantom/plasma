@@ -89,7 +89,7 @@ fn parse_frames(d: [u8], mut flat: Vec<u8>, mut ends: Vec<u64>) fails { LoadErro
     }
 }
 
-fn run_batch(t: Tokenizer, args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, LoadError } {
+fn run_batch(t: Tok, args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, LoadError } {
     let input: std.bytes.Bytes = std.sys.Stdio.read_all_bytes(std.u64.MAX)?
     let op: str = flag_value(args, "--op") ?? "encode"
     let threads: u64 = flag_u64(args, "--threads", 1)?
@@ -135,7 +135,7 @@ fn run_batch(t: Tokenizer, args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, st
     std.sys.Stdio.write_out(out.view_of())?
 }
 
-fn run_encode(t: Tokenizer, args: Vec<str>, count_only: bool) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, LoadError } {
+fn run_encode(t: Tok, args: Vec<str>, count_only: bool) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, LoadError } {
     let input: std.bytes.Bytes = read_input(args)?
     let o: Options = Options { special: parse_special(args, t.default_special)?, add_special: !has_flag(args, "--no-add-special") }
     let ids: Vec<u32> = t.encode(input.view_of(), o)?
@@ -150,7 +150,7 @@ fn run_encode(t: Tokenizer, args: Vec<str>, count_only: bool) needs { std.sys.Fs
     std.sys.Stdio.write_out(out.view_of())?
 }
 
-fn run_decode(t: Tokenizer, args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, LoadError } {
+fn run_decode(t: Tok, args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, LoadError } {
     let input: std.bytes.Bytes = read_input(args)?
     let d: [u8] = input.view_of()
     let ids: Vec<u32> = []
@@ -183,7 +183,7 @@ fn median(v: Vec<u64>) -> u64 {
 
 fn secs(ns: u64) -> f64 { ns.to_f64() / 1000000000.0 }
 
-fn run_bench(t: Tokenizer, vocab_path: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, LoadError } {
+fn run_bench(t: Tok, vocab_path: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, LoadError } {
     let mode: str = flag_value(args, "--mode") ?? "throughput"
     let repeat: u64 = flag_u64(args, "--repeat", 5)?
     let warmup: u64 = flag_u64(args, "--warmup", 1)?
@@ -314,12 +314,14 @@ pub fn run() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tas
     if !known { fail load_error("plasma-tok: unknown command '$cmd'\n$USAGE") }
     let vp: str = flag_value(args, "--vocab") ?? ""
     if vp == "" { fail load_error("plasma-tok: --vocab FILE is required (a tokenizer.json or a .tiktoken file)") }
-    let t: Tokenizer = load_vocab(vp)?
+    let owned: Tokenizer = load_vocab(vp)?
+    if cmd == "inspect" { run_inspect(owned, vp)?; return 0 }
+    let packed: Packed = owned.pack()
+    let t: Tok = Tok.from_packed(packed)?
     if cmd == "encode" { run_encode(t, args, false)? }
     else if cmd == "count" { run_encode(t, args, true)? }
     else if cmd == "decode" { run_decode(t, args)? }
     else if cmd == "batch" { run_batch(t, args)? }
-    else if cmd == "inspect" { run_inspect(t, vp)? }
     else { run_bench(t, vp, args)? }
     0
 }
