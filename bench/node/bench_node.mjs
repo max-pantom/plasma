@@ -11,8 +11,10 @@ const arg = (k, d) => { const i = process.argv.indexOf("--" + k); return i < 0 ?
 const tool = arg("tool"), vocab = arg("vocab");
 const limit = Number(arg("limit-bytes", "8000000")), repeat = Number(arg("repeat", "5")), warmup = Number(arg("warmup", "1"));
 const input = arg("input", path.join(root, "data", "corpus", "wikitext103-train-120MB.txt"));
-const FILES = { "gpt2-json": "gpt2.tokenizer.json", "gpt2-tt": "gpt2.tiktoken", cl100k: "cl100k_base.tiktoken", o200k: "o200k_base.tiktoken", llama3: "llama3.tokenizer.json", "qwen2.5": "qwen2.5.tokenizer.json" };
+const FILES = { "gpt2-json": "gpt2.tokenizer.json", "gpt2-tt": "gpt2.tiktoken", cl100k: "cl100k_base.tiktoken", o200k: "o200k_base.tiktoken", llama3: "llama3.tokenizer.json", "qwen2.5": "qwen2.5.tokenizer.json",
+  "cl100k-hf": "cl100k.xenova-gpt-4.tokenizer.json", "o200k-hf": "o200k.xenova-gpt-4o.tokenizer.json" };   // rival-only Hugging Face files, see bench/fetch_rival_vocabs.py
 const RANKS = { "gpt2-json": "gpt2", "gpt2-tt": "gpt2", cl100k: "cl100k_base", o200k: "o200k_base" };
+// hf-js takes a Hugging Face tokenizer.json: for cl100k/o200k pass --vocab cl100k-hf / o200k-hf (plasma-wasm and the tiktoken ports take cl100k / o200k).
 
 let data = fs.readFileSync(input);
 if (limit && data.length > limit) { data = data.subarray(0, limit); data = data.subarray(0, data.lastIndexOf(0x0a) + 1); }
