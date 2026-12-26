@@ -238,6 +238,7 @@ A single static page in `demo/`, built into `demo/dist/`:
 - Show encode time and throughput for the typed text, measured in the page.
 - Show the WASM module size.
 - Optional: compare with a reference only if it can run in the browser without a large download; otherwise leave it out.
+- Uses Icon Factory / P8 icons (https://factory.primitive8.cc/icons) and Primitive Systems. Minimal and clean. Works on phone and desktop.
 - Vocabulary files are loaded from the same site or chosen by the user as a local file; respect their licenses.
 - If WebAssembly is unavailable, show a clear message.
 
