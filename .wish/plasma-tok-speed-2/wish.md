@@ -20,8 +20,20 @@ Latency p50 1.55-2.07x HF; WASM 0.30-0.45x native; gpt2-json load 0.69x; Qwen 0.
 
 Ladder (per vocab, one core): 1.0x HF (milestone) -> 1.5x HF (target).
 
-## Wishes (in order)
-1 short-prompt overhead; 2 hand-written Unicode pre-tokenizer; 3 bounded exact word cache; 4 better merging; 5 SIMD ASCII fast path; 6 WASM; then profile-driven ideas; plus a cap on --threads.
+## Wishes (in order; accepted by Max, list replaces the earlier one)
+Goal: beat Hugging Face's engine with a different design, not by polishing the same one.
+Targets: one core and all cores >= 1.5x the best rival (first milestone 1.0x); latency p50 and p99 <= 0.67x; WASM >= 0.8x native and >= 2x JS rivals; memory <= 0.8x; load <= 0.67x; 0 allocations per call; WASM gzip <= 300 KB.
+Step A (done first, no tokenizer changes): profile + explain -> `bench/results/profile.md` (committed once; it is locked after commit).
+Step B, each its own wish:
+1. Whole-word table: top 100k-500k pre-tokenized pieces of a separate open corpus (no WikiText, no English Wikipedia, no benchmark/test data), exact IDs precomputed through the merge path, collision-free perfect hash, full-byte compare on hit, test of every entry against the merge path; hit rate on the benchmark and on held-out text; size per vocabulary.
+2. Vocabulary compiled at build time (perfect-hash tables + flat arrays), runtime-loaded path kept; compiled tables chosen only on a strong content hash of the whole file (counted in load time); WASM may load tables as a separate file.
+3. SIMD pre-tokenizer per pattern family (NEON; WASM SIMD128), differential-tested against the regex; regex stays as fallback. cl100k and o200k patterns differ (A1), so they are separate families.
+4. Linear-time backtracking BPE for table misses (Blood implementation), verified identical per vocabulary.
+5. Short-prompt path and threading: buffers built once, no pool under about 64 KB, fix the A3 findings (static ranges, serial concat), 0.005 allocations per call on qwen, cap on --threads.
+6. WASM pass: SIMD128 confirmed, tables in linear memory, typed-array view out, no per-call string conversion, validity documented; re-measure.
+Then profile-driven ideas only. Not this round: GPU batch tokenizing once Vein exists.
+Per wish: lock check, build, locked goldens + differential subset, before/after interleaved, log idea/before/after/equivalence/keep. Kept wish: full tests/locked/run.sh, tests/unit, `blood check`, `blood lint`, `blood test`; all six vocabularies byte-identical.
+Allowed new lock-dir files: bench/results/profile.md, report-fair.md, report-fair.json only (scripts/try.sh ignores pure additions, fails on modify/delete/rename).
 
 ## Measurement notes
 Machine is shared (load about 4-5). Before/after timings interleave the two binaries. Nothing runs alongside a timing run.

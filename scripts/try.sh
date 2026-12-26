@@ -3,7 +3,12 @@
 . "$(dirname "$0")/env.sh"
 cd "$(dirname "$0")/.."
 LOCK=$(cat .wish/plasma-tok-speed-2/lock-sha)
-git diff --exit-code "$LOCK" -- bench tests/locked >/dev/null || { echo "LOCK CHANGED"; exit 3; }
+# Lock check: no existing locked file may be modified, deleted, renamed or have its mode changed. Pure additions (A) are allowed
+# (the only new files this wish adds are bench/results/profile.md, report-fair.md and report-fair.json); anything else fails.
+BAD=$(git diff --name-status --no-renames "$LOCK" -- bench tests/locked | grep -v '^A' || true)
+BADW=$(git status --porcelain -- bench tests/locked | grep -v '^??' || true)
+[ -z "$BAD$BADW" ] || { echo "LOCK CHANGED:"; echo "$BAD$BADW"; exit 3; }
+sh scripts/wish-lock-check.sh --base "$LOCK" || { echo "LOCK CHECK FAILED"; exit 3; }
 blood build plasma_tok.main -o build/plasma-tok 2>&1 | grep -v "^ok" ; 
 PY=data/venv/bin/python
 $PY tests/locked/test_golden.py 2>&1 | tail -1
