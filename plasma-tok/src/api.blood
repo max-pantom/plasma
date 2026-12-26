@@ -1,0 +1,29 @@
+namespace plasma_tok
+
+/// Base name of a path (after the last '/').
+pub fn base_name(p: str) -> str {
+    let k: u64 = p.len()
+    while k > 0 && p.byte(k - 1) != '/' { k -= 1 }
+    p[k..p.len()].clone()
+}
+
+/// Loads a tokenizer from file bytes. A name ending in .json, or content starting with '{', is a Hugging Face
+/// tokenizer.json; anything else is a .tiktoken file (the pre-tokenizer is chosen from the name).
+pub fn load_tokenizer(data: [u8], name: str) -> Tokenizer fails { LoadError } {
+    let hf: bool = name.ends_with(".json")
+    if !hf {
+        for i in 0..data.len() {
+            let c: u8 = data[i]
+            if c == ' ' || c == '\n' || c == '\r' || c == '\t' { continue }
+            hf = c == '{'
+            break
+        }
+    }
+    let b: str = base_name(name)
+    if hf { Tokenizer.from_hf_json(data, b)? } else { Tokenizer.from_tiktoken(data, b)? }
+}
+
+pub fn load_bytes(data: [u8], name: str) -> Packed fails { LoadError } {
+    let t: Tokenizer = load_tokenizer(data, name)?
+    t.pack()
+}

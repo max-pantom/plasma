@@ -40,25 +40,9 @@ fn parse_special(args: Vec<str>, fallback: u8) -> u8 fails { LoadError } {
     fail load_error("plasma-tok: --special must be allow, text or deny, got '$s'")
 }
 
-fn base_name(p: str) -> str {
-    let k: u64 = p.len()
-    while k > 0 && p.byte(k - 1) != '/' { k -= 1 }
-    p[k..p.len()].clone()
-}
-
 fn load_vocab(path: str) -> Tokenizer needs { std.sys.Fs } fails { std.sys.IoError, LoadError } {
     let data: Vec<u8> = std.sys.Fs.read(path)?
-    let d: [u8] = data.view_of()
-    let hf: bool = path.ends_with(".json")
-    if !hf {
-        for i in 0..d.len() {
-            let c: u8 = d[i]
-            if c == ' ' || c == '\n' || c == '\r' || c == '\t' { continue }
-            hf = c == '{'
-            break
-        }
-    }
-    if hf { Tokenizer.from_hf_json(d, base_name(path))? } else { Tokenizer.from_tiktoken(d, base_name(path))? }
+    load_tokenizer(data.view_of(), path)?
 }
 
 fn read_input(args: Vec<str>) -> std.bytes.Bytes needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
