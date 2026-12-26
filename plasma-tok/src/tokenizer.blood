@@ -188,17 +188,17 @@ fn encode_pieces(t: Tok, d: [u8], mut out: Vec<u32>, mut s: Scratch) {
 fn encode_text(t: Tok, d: [u8], special: u8, mut out: Vec<u32>, mut s: Scratch) fails { LoadError } {
     let set: SpecialV = if special == SPECIAL_TEXT { t.sp_text } else { t.sp_all }
     if !set.any { encode_plain(t, d, mut out, mut s); return }
-    let lenbox: Vec<u64> = [0]
     let start: u64 = 0
     let i: u64 = 0
     while i < d.len() {
         if set.first[d[i].to_u64()] != 0 {
-            let id: u32 = set.match_at(t.vocab, d, i, mut lenbox)
+            let m: u64 = set.match_at(t.vocab, d, i)
+            let id: u32 = (m & 4294967295).to_u32()
             if id != 4294967295 {
                 if special == SPECIAL_DENY { fail load_error("plasma-tok: input contains the text of special token id $id; pass --special allow or --special text to encode it") }
                 if i > start { encode_plain(t, d[start..i], mut out, mut s) }
                 out.push(id)
-                i += lenbox[0]
+                i += m >> 32
                 start = i
                 continue
             }

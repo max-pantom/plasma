@@ -1,7 +1,7 @@
 namespace plasma_tok
 
 const VERSION: str = "plasma-tok 0.1.0 (Blood 0.0.23)"
-const USAGE: str = "usage: plasma-tok <encode|decode|count|bench|inspect|batch> --vocab FILE [options] [FILE|-]\n  encode  [--special allow|text|deny] [--no-add-special] [FILE|-]   print token ids\n  decode  [FILE|-]                                                  ids (text) -> bytes\n  count   [--special ..] [FILE|-]                                   print the token count\n  inspect                                                           describe the vocabulary\n  bench   --input FILE --mode throughput|latency|load|allocs [--threads N] [--repeat N] [--warmup N] [--limit-bytes N] --json\n  batch   [--op encode|decode] [--threads N] [--special ..]         length-framed docs on stdin/stdout"
+const USAGE: str = "usage: plasma-tok <encode|decode|count|bench|inspect|batch> --vocab FILE [options] [FILE|-]\n  encode  [--special allow|text|deny] [--no-add-special] [--json] [FILE|-]   print token ids\n  decode  [FILE|-]                                                  ids (text) -> bytes\n  count   [--special ..] [FILE|-]                                   print the token count\n  inspect                                                           describe the vocabulary\n  bench   --input FILE --mode throughput|latency|load|allocs [--threads N] [--repeat N] [--warmup N] [--limit-bytes N] --json\n  batch   [--op encode|decode] [--threads N] [--special ..]         length-framed docs on stdin/stdout"
 
 fn has_flag(args: Vec<str>, name: str) -> bool {
     for i in 0..args.len() { if args[i] == name { return true } }
@@ -25,7 +25,7 @@ fn operand(args: Vec<str>) -> Option<str> {
     let i: u64 = 1
     while i < args.len() {
         let a: str = args[i].clone()
-        if a == "--vocab" || a == "--special" || a == "--threads" || a == "--op" || a == "--input" || a == "--mode" || a == "--repeat" || a == "--warmup" || a == "--limit-bytes" { i += 2; continue }
+        if a == "--vocab" || a == "--special" || a == "--threads" || a == "--op" || a == "--input" || a == "--mode" || a == "--repeat" || a == "--warmup" || a == "--limit-bytes" || a == "--format" { i += 2; continue }
         if a.starts_with("--") { i += 1; continue }
         return .Some(a)
     }
@@ -124,7 +124,14 @@ fn run_encode(t: Tok, args: Vec<str>, count_only: bool) needs { std.sys.Fs, std.
     let o: Options = Options { special: parse_special(args, t.default_special)?, add_special: !has_flag(args, "--no-add-special") }
     let ids: Vec<u32> = t.encode(input.view_of(), o)?
     let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(ids.len() * 7 + 16)
-    if count_only { out.push_u64(ids.len()) } else {
+    if count_only { out.push_u64(ids.len()) } else if has_flag(args, "--json") {
+        out.push_byte('[')
+        for i in 0..ids.len() {
+            if i > 0 { out.push_byte(',') }
+            out.push_u64(ids[i].to_u64())
+        }
+        out.push_byte(']')
+    } else {
         for i in 0..ids.len() {
             if i > 0 { out.push_byte(' ') }
             out.push_u64(ids[i].to_u64())
@@ -298,6 +305,8 @@ pub fn run() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tas
     if !known { fail load_error("plasma-tok: unknown command '$cmd'\n$USAGE") }
     let vp: str = flag_value(args, "--vocab") ?? ""
     if vp == "" { fail load_error("plasma-tok: --vocab FILE is required (a tokenizer.json or a .tiktoken file)") }
+    let fmt: str = flag_value(args, "--format") ?? ""
+    if fmt != "" && fmt != "tokenizer.json" && fmt != "tiktoken" { fail load_error("plasma-tok: --format must be tokenizer.json or tiktoken, got '$fmt'") }
     let owned: Tokenizer = load_vocab(vp)?
     if cmd == "inspect" { run_inspect(owned, vp)?; return 0 }
     let packed: Packed = owned.pack()

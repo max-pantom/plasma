@@ -59,7 +59,8 @@ pub struct SpecialV {
     pub any: bool
 }
 
-pub fn SpecialV.match_at(s: SpecialV, v: VocabV, d: [u8], at: u64, mut len_out: Vec<u64>) -> u32 {
+/// Longest special token starting at `at`: (length << 32) | id, or 0xFFFFFFFF in the low half when there is none.
+pub fn SpecialV.match_at(s: SpecialV, v: VocabV, d: [u8], at: u64) -> u64 {
     let b: u64 = d[at].to_u64()
     let best: u32 = 4294967295
     let blen: u64 = 0
@@ -71,8 +72,7 @@ pub fn SpecialV.match_at(s: SpecialV, v: VocabV, d: [u8], at: u64, mut len_out: 
             blen = t.len()
         }
     }
-    len_out[0] = blen
-    best
+    (blen << 32) | best.to_u64()
 }
 
 pub struct NfcV {

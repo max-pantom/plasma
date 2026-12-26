@@ -1,0 +1,74 @@
+namespace plasma_tok
+
+// Unit tests on a tiny in-memory vocabulary (the real vocabularies are covered by tests/locked).
+
+fn b64_one(b: u8, mut out: Vec<u8>) {
+    let t: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    out.push(t.byte((b >> 2).to_u64()))
+    out.push(t.byte(((b & 3) << 4).to_u64()))
+    out.push('=')
+    out.push('=')
+}
+
+fn tiny_file() -> Vec<u8> {
+    let f: Vec<u8> = []
+    for b in 0..256 {
+        b64_one(b.to_u8(), mut f)
+        f.push(' ')
+        f.push_str(std.text.show(b))
+        f.push('\n')
+    }
+    // "ab" = YWI= rank 256, "abab" = YWJhYg== rank 257
+    f.push_str("YWI= 256\nYWJhYg== 257\n")
+    f
+}
+
+test "valid_prefix finds the start of an incomplete sequence" {
+    assert valid_prefix([97, 98, 99]) == 3
+    assert valid_prefix([97, 255, 98]) == 1
+    assert valid_prefix([97, 240, 159, 152, 97]) == 1
+    assert valid_prefix([97, 98, 240, 159, 152]) == 2
+    assert valid_prefix([226, 130, 172, 128]) == 3
+}
+
+test "nfc composes and reorders" {
+    let n: Nfc = Nfc.new()
+    let out: Vec<u8> = []
+    // e + U+0301 -> U+00E9
+    n_view_normalize(n, [101, 204, 129], mut out)
+    assert out.len() == 2 && out[0] == 195 && out[1] == 169
+}
+
+fn n_view_normalize(n: Nfc, d: [u8], mut out: Vec<u8>) {
+    let p: Packed = Packed { hdr: [], b8: [], b32: [], b64: [] }
+    let v: NfcV = NfcV { ccc_cp: n.ccc_cp.view_of(), ccc_val: n.ccc_val.view_of(), dec_cp: n.dec_cp.view_of(), dec_off: n.dec_off.view_of(), dec_data: n.dec_data.view_of(), comp_key: n.comp_key.view_of(), comp_val: n.comp_val.view_of(), bitmap: n.bitmap.view_of() }
+    v.normalize(d, mut out)
+}
+
+test "tiktoken loader merges and encodes" {
+    let f: Vec<u8> = tiny_file()
+    let t: Tokenizer = Tokenizer.from_tiktoken(f.view_of(), "gpt2-tiny.tiktoken")?
+    let p: Packed = t.pack()
+    let k: Tok = Tok.from_packed(p)?
+    let ids: Vec<u32> = k.encode([97, 98, 97, 98], Options.default(k))?
+    assert ids.len() == 1 && ids[0] == 257
+    let ids2: Vec<u32> = k.encode([97, 98, 97], Options.default(k))?
+    assert ids2.len() == 2 && ids2[0] == 256 && ids2[1] == 97
+    let bytes: Vec<u8> = []
+    k.decode_into(ids2.view_of(), mut bytes)?
+    assert bytes.len() == 3
+}
+
+test "special tokens: deny fails, text mode encodes as text" {
+    let f: Vec<u8> = tiny_file()
+    let t: Tokenizer = Tokenizer.from_tiktoken(f.view_of(), "gpt2-tiny.tiktoken")?
+    let p: Packed = t.pack()
+    let k: Tok = Tok.from_packed(p)?
+    let sp: [u8] = std.bytes.of_str("<|endoftext|>").view_of()
+    let r: Result<Vec<u32>, LoadError> = try k.encode(sp, Options { special: SPECIAL_DENY, add_special: true })
+    assert r.is_err()
+    let a: Vec<u32> = k.encode(sp, Options { special: SPECIAL_ALLOW, add_special: true })?
+    assert a.len() == 1 && a[0] == 50256
+    let tx: Vec<u32> = k.encode(sp, Options { special: SPECIAL_TEXT, add_special: true })?
+    assert tx.len() == 13
+}
