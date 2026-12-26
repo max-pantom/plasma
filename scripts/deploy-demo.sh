@@ -28,6 +28,6 @@ if echo "$LIST" | grep -q "$PROJECT"; then
   "$WRANGLER" pages deployment list --project-name "$PROJECT" 2>&1 | head -8
   [ "${FORCE_REUSE:-}" = "1" ] || { echo "deploy-demo: refusing to overwrite an existing project without FORCE_REUSE=1 (so unrelated content is never replaced)." >&2; exit 5; }
 else
-  "$WRANGLER" pages project create "$PROJECT" --production-branch main
+  "$WRANGLER" pages project create "$PROJECT" --production-branch main --force  # --force: wrangler >= 4.17x otherwise delegates project creation to Workers
 fi
 "$WRANGLER" pages deploy demo/dist --project-name "$PROJECT" --branch main --commit-dirty=true
