@@ -7,6 +7,23 @@
 // that this wrapper passes to every call. One boundary crossing per encode/decode call.
 
 const SPECIAL = { allow: 0, text: 1, deny: 2 };
+const FAILED = 0xFFFFFFFFFFFFFFFFn; // the exports return u64; wasm i64 results arrive as signed BigInts, so they are normalised first
+
+// Token ids are u32. `Uint32Array.from` would silently wrap -1 to 4294967295, truncate 1.5 to 1 and turn "65" or NaN into a valid id,
+// so arrays are checked element by element instead.
+function toIds(ids) {
+  if (ids instanceof Uint32Array) return ids;
+  if (ids == null || typeof ids[Symbol.iterator] !== "function") throw new TypeError("plasma-tok: decode needs an array of token ids");
+  if (!Array.isArray(ids) && !ArrayBuffer.isView(ids)) ids = Array.from(ids);
+  const out = new Uint32Array(ids.length);
+  let i = 0;
+  for (const x of ids) {
+    const ok = typeof x === "number" ? Number.isInteger(x) && x >= 0 && x <= 0xFFFFFFFF : typeof x === "bigint" && x >= 0n && x <= 0xFFFFFFFFn;
+    if (!ok) throw new RangeError(`plasma-tok: token id at index ${i} is not an integer in 0..4294967295: ${typeof x === "bigint" ? x + "n" : typeof x === "string" ? JSON.stringify(x) : String(x)}`);
+    out[i++] = Number(x);
+  }
+  return out;
+}
 
 export async function load(source) {
   let bytes = source;
@@ -50,20 +67,20 @@ export async function load(source) {
     loadVocab(vocabBytes, { name = "vocab" } = {}) {
       vocabBytes = vocabBytes instanceof Uint8Array ? vocabBytes : new Uint8Array(vocabBytes);
       const nameBytes = enc.encode(name);
-      const sp = alloc(vocabBytes.length), np = alloc(nameBytes.length), sz = alloc(5 * 8);
+      const sp = alloc(vocabBytes.length), np = alloc(nameBytes.length), sz = alloc(6 * 8);
       u8(sp, vocabBytes.length).set(vocabBytes); u8(np, nameBytes.length).set(nameBytes);
       try {
-        let r = e.plasma_pack(sp, vocabBytes.length, np, nameBytes.length, 0, 0, 0, 0, 0, 0, 0, 0, sz, 5, errp, ERR_CAP);
-        if (r === 2) throw new Error(errText(u64(sz, 5)[4]));
-        const s = Array.from(u64(sz, 5)).map(Number);
-        const [hn, n8, n32, n64] = s;
+        let r = e.plasma_pack(sp, vocabBytes.length, np, nameBytes.length, 0, 0, 0, 0, 0, 0, 0, 0, sz, 6, errp, ERR_CAP);
+        if (r === 2) throw new Error(errText(u64(sz, 6)[4]));
+        const s = Array.from(u64(sz, 6)).map(Number);
+        const [hn, n8, n32, n64] = s, prefix = s[5];
         const hdr = alloc(hn * 8), b8 = alloc(n8), b32 = alloc(n32 * 4), b64 = alloc(n64 * 8);
-        r = e.plasma_pack(sp, vocabBytes.length, np, nameBytes.length, hdr, hn, b8, n8, b32, n32, b64, n64, sz, 5, errp, ERR_CAP);
-        if (r !== 0) { free(hdr, hn * 8); free(b8, n8); free(b32, n32 * 4); free(b64, n64 * 8); throw new Error(r === 2 ? errText(u64(sz, 5)[4]) : "plasma-tok: load failed"); }
+        r = e.plasma_pack(sp, vocabBytes.length, np, nameBytes.length, hdr, hn, b8, n8, b32, n32, b64, n64, sz, 6, errp, ERR_CAP);
+        if (r !== 0) { free(hdr, hn * 8); free(b8, n8); free(b32, n32 * 4); free(b64, n64 * 8); throw new Error(r === 2 ? errText(u64(sz, 6)[4]) : "plasma-tok: load failed"); }
         release();
-        v = { hdr, hn, b8, n8, b32, n32, b64, n64 };
+        v = { hdr, hn, b8, n8, b32, n32, b64, n64, prefix };
         defaultSpecial = name.endsWith(".json") || (vocabBytes.length && vocabBytes[0] === 0x7b) ? "allow" : "deny";
-      } finally { free(sp, vocabBytes.length); free(np, nameBytes.length); free(sz, 40); }
+      } finally { free(sp, vocabBytes.length); free(np, nameBytes.length); free(sz, 48); }
       return api;
     },
     setOptions({ special, addSpecial } = {}) {
@@ -74,25 +91,25 @@ export async function load(source) {
     encodeBytes(data) {
       if (!v) throw new Error("plasma-tok: no vocabulary loaded");
       const n = data.length;
-      ensureIn(n); ensureOut(n + 16);
+      ensureIn(n); ensureOut(n + v.prefix + 16); // at most one id per byte, plus the ids every encoding starts with
       u8(inBuf, n).set(data);
       const mode = SPECIAL[opts.special ?? defaultSpecial] | ((opts.addSpecial ? 1 : 0) << 8);
-      const r = e.plasma_encode(v.hdr, v.hn, v.b8, v.n8, v.b32, v.n32, v.b64, v.n64, inBuf, n, mode, outBuf, outCap, errp, ERR_CAP, infop, 2);
-      if (r === 0xFFFFFFFFFFFFFFFFn) throw new Error(errText(u64(infop, 2)[0]));
+      const r = BigInt.asUintN(64, e.plasma_encode(v.hdr, v.hn, v.b8, v.n8, v.b32, v.n32, v.b64, v.n64, inBuf, n, mode, outBuf, outCap, errp, ERR_CAP, infop, 2));
+      if (r === FAILED) throw new Error(errText(u64(infop, 2)[0]));
       return u32(outBuf, Number(r)).slice();
     },
     encode(text) { return api.encodeBytes(enc.encode(text)); },
     decodeBytes(ids) {
       if (!v) throw new Error("plasma-tok: no vocabulary loaded");
-      ids = ids instanceof Uint32Array ? ids : Uint32Array.from(ids);
+      ids = toIds(ids);
       const ip = alloc(ids.length * 4); u32(ip, ids.length).set(ids);
       let cap = ids.length * 8 + 64, op = alloc(cap);
       try {
-        let r = e.plasma_decode(v.hdr, v.hn, v.b8, v.n8, v.b32, v.n32, v.b64, v.n64, ip, ids.length, op, cap, errp, ERR_CAP, infop, 2);
-        if (r === 0xFFFFFFFFFFFFFFFFn) throw new Error(errText(u64(infop, 2)[0]));
+        let r = BigInt.asUintN(64, e.plasma_decode(v.hdr, v.hn, v.b8, v.n8, v.b32, v.n32, v.b64, v.n64, ip, ids.length, op, cap, errp, ERR_CAP, infop, 2));
+        if (r === FAILED) throw new Error(errText(u64(infop, 2)[0]));
         if (Number(r) > cap) {
           free(op, cap); cap = Number(r); op = alloc(cap);
-          r = e.plasma_decode(v.hdr, v.hn, v.b8, v.n8, v.b32, v.n32, v.b64, v.n64, ip, ids.length, op, cap, errp, ERR_CAP, infop, 2);
+          r = BigInt.asUintN(64, e.plasma_decode(v.hdr, v.hn, v.b8, v.n8, v.b32, v.n32, v.b64, v.n64, ip, ids.length, op, cap, errp, ERR_CAP, infop, 2));
         }
         return u8(op, Number(r)).slice();
       } finally { free(ip, ids.length * 4); free(op, cap); }

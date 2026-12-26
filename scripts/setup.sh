@@ -1,12 +1,22 @@
 #!/bin/sh
 # Installs/checks everything Plasma step 1 needs and fetches vocabularies + corpus into the gitignored data/ folder.
-# Read before running: it installs Blood (official installer, SHA-256 verified) pinned to 0.0.23, `brew install lld` (for wasm-ld), a Python venv with
+# Read before running: it installs Blood 0.0.23 with the official installer, `brew install lld` (for wasm-ld), a Python venv with
 # pinned tokenizers/tiktoken, and downloads vocabularies and the wikitext-103 zip. Nothing is uploaded anywhere.
+# Blood installer trust chain: the installer script is fetched from the commit the v0.0.23 tag points to (not from HEAD) and its
+# SHA-256 must equal the value recorded below before it runs. The installer in turn verifies the release archive against the
+# release's SHA256SUMS.txt before extracting (that file comes from the same GitHub release, so this catches corruption and a
+# tampered archive, not a compromised release). To bump Blood, update BLOOD_VERSION, BLOOD_INSTALL_COMMIT and BLOOD_INSTALL_SHA256 together.
 set -eu
 cd "$(dirname "$0")/.."
 BLOOD_VERSION=0.0.23
+BLOOD_INSTALL_COMMIT=f3fc22cb0beab5bef698feaf274a7d472deb61af   # commit of tag v0.0.23 in anomalyco/blood
+BLOOD_INSTALL_SHA256=efcfc001edd1fe2ca77705a0efbed7b780ce7efc7516ed6d64ec13699e1c6fc3   # tools/install/install.sh at that commit
+sha256_of() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1; else sha256sum "$1" | cut -d' ' -f1; fi; }
 if ! command -v blood >/dev/null 2>&1 && [ ! -x "$HOME/.blood/bin/blood" ]; then
-  tmp=$(mktemp -d); curl -fsSL -o "$tmp/install.sh" https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
+  tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+  curl -fsSL -o "$tmp/install.sh" "https://github.com/anomalyco/blood/raw/$BLOOD_INSTALL_COMMIT/tools/install/install.sh"
+  got=$(sha256_of "$tmp/install.sh")
+  [ "$got" = "$BLOOD_INSTALL_SHA256" ] || { echo "setup: Blood installer hash mismatch (expected $BLOOD_INSTALL_SHA256, got $got); not running it" >&2; exit 3; }
   sh "$tmp/install.sh" --version "$BLOOD_VERSION"
 fi
 . scripts/env.sh

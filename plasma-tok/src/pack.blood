@@ -52,6 +52,7 @@ pub fn VocabV.pair(v: VocabV, a: u32, b: u32) -> u64 {
     }
 }
 
+@derive(Copy)
 pub struct SpecialV {
     pub ids: [u32]
     pub bstart: [u32]
@@ -195,6 +196,9 @@ pub fn Tokenizer.pack(t: Tokenizer) -> Packed {
 }
 
 /// Rebuilds a `Tok` that borrows the given arrays. Compiles the pre-tokenizer pattern (about a millisecond).
+/// Number of ids a tokenizer prepends to every encoding (the output of an encode never exceeds text bytes + this).
+pub fn Packed.prefix_len(p: Packed) -> u64 { p.hdr[4 + 2 * S_PREFIX] }
+
 pub fn Tok.from_parts(hdr: [u64], b8: [u8], b32: [u32], b64: [u64]) -> Tok from { hdr, b8, b32, b64 } fails { LoadError } {
     if hdr.len() != HDR_FIXED + 2 * NSECTIONS { fail load_error("plasma-tok: corrupt packed tokenizer") }
     let flags: u64 = hdr[2]

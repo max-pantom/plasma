@@ -3,6 +3,8 @@ namespace plasma_tok
 // Loader for Hugging Face `tokenizer.json` files. Supported: byte-level BPE models (optionally `ignore_merges`), an NFC
 // normalizer, a ByteLevel or Split(regex, Isolated)+ByteLevel pre-tokenizer, added tokens, and a TemplateProcessing
 // post-processor that only prepends special tokens. Anything else is rejected with an error that names the part.
+// Fields that do not change ids are ignored on purpose: `version`, `decoder`, `fuse_unk`, ByteLevel `trim_offsets`, the `pair` template,
+// and `type_id`s. Fields that would change ids (truncation, padding, normalized added tokens under a normalizer, ...) are rejected.
 
 fn hex4(raw: [u8], at: u64) -> u32 {
     let v: u32 = 0
@@ -137,8 +139,9 @@ fn parse_pre_tokenizer(c: std.json.Cursor) -> str fails { std.json.Bad, LoadErro
     fail load_error("plasma-tok: unsupported pre_tokenizer: $ty (only ByteLevel and Split(Regex)+ByteLevel are supported)")
 }
 
-/// Reads one post-processor; token contents of prepended specials are appended to `prefix_names`.
-fn parse_post_processor(c: std.json.Cursor, mut prefix_names: Vec<str>) fails { std.json.Bad, LoadError } {
+/// Reads one post-processor. For every special token a TemplateProcessing prepends, its name goes to `names` and the ids of its
+/// `special_tokens[name].ids` entry (as HF emits them) to `ids`; `counts` holds how many ids each name has (0: no entry, resolve by content).
+fn parse_post_processor(c: std.json.Cursor, mut names: Vec<str>, mut ids: Vec<u64>, mut counts: Vec<u64>) fails { std.json.Bad, LoadError } {
     if c.kind()? == std.json.Kind.Null { return }
     let ty: str = c.str_or("type", "")?
     if ty == "ByteLevel" { return }
@@ -146,7 +149,7 @@ fn parse_post_processor(c: std.json.Cursor, mut prefix_names: Vec<str>) fails { 
         let it: std.json.Cursor = c.field("processors")?
         loop {
             let .Some(e) = it.next_elem()? else { break () }
-            parse_post_processor(e, mut prefix_names)?
+            parse_post_processor(e, mut names, mut ids, mut counts)?
         }
         return
     }
@@ -157,7 +160,25 @@ fn parse_post_processor(c: std.json.Cursor, mut prefix_names: Vec<str>) fails { 
             let .Some(e) = it.next_elem()? else { break () }
             if e.opt_field("SpecialToken")? is .Some(st) {
                 if seen_seq { fail load_error("plasma-tok: unsupported post_processor: TemplateProcessing special tokens after the sequence") }
-                prefix_names.push(st.field("id")?.as_str()?)
+                let nm: str = st.field("id")?.as_str()?
+                names.push(nm.clone())
+                let cnt: u64 = 0
+                if c.opt_field("special_tokens")? is .Some(sts) {
+                    if sts.opt_field(nm)? is .Some(ent) {
+                        if ent.opt_field("ids")? is .Some(idc) {
+                            let idl: std.json.Cursor = idc
+                            loop {
+                                let .Some(x) = idl.next_elem()? else { break () }
+                                let n: u64 = x.as_u64()?
+                                if n > MAX_TOKEN_ID { fail load_error("plasma-tok: post_processor special token '$nm' has id $n, above the supported maximum of 4194303") }
+                                ids.push(n)
+                                cnt += 1
+                            }
+                            if cnt == 0 { fail load_error("plasma-tok: post_processor special token '$nm' has an empty ids list") }
+                        }
+                    }
+                }
+                counts.push(cnt)
             } else if e.opt_field("Sequence")? is .Some(sq) {
                 if seen_seq { fail load_error("plasma-tok: unsupported post_processor: TemplateProcessing with several sequences") }
                 seen_seq = true
@@ -180,12 +201,18 @@ fn load_hf_inner(data: [u8], name: str) -> Tokenizer fails { std.json.Bad, LoadE
     check_model_options(model)?
     let ignore_merges: bool = model.bool_or("ignore_merges", false)?
 
+    // `truncation` and `padding` change the ids a HF tokenizer returns (and its output shape); Plasma implements neither
+    if is_present(root, "truncation")? { fail load_error("plasma-tok: unsupported tokenizer.json feature: truncation (set \"truncation\" to null; Plasma never truncates)") }
+    if is_present(root, "padding")? { fail load_error("plasma-tok: unsupported tokenizer.json feature: padding (set \"padding\" to null; Plasma never pads)") }
+
     let nfc: Vec<bool> = [false]
     if root.opt_field("normalizer")? is .Some(nz) { parse_normalizer(nz, mut nfc)? }
     let pat: str = ""
     if root.opt_field("pre_tokenizer")? is .Some(pt) { pat = parse_pre_tokenizer(pt)? } else { fail load_error("plasma-tok: unsupported pre_tokenizer: none (a pre-tokenizer is required)") }
     let prefix_names: Vec<str> = []
-    if root.opt_field("post_processor")? is .Some(pp) { parse_post_processor(pp, mut prefix_names)? }
+    let prefix_ids: Vec<u64> = []
+    let prefix_counts: Vec<u64> = []
+    if root.opt_field("post_processor")? is .Some(pp) { parse_post_processor(pp, mut prefix_names, mut prefix_ids, mut prefix_counts)? }
 
     // vocabulary
     let u2b: Vec<u32> = u2b_table()
@@ -195,7 +222,7 @@ fn load_hf_inner(data: [u8], name: str) -> Tokenizer fails { std.json.Bad, LoadE
     loop {
         let .Some(f) = it.next_field()? else { break () }
         if !key_to_bytes(f.key_raw, u2b, mut tmp) { fail load_error("plasma-tok: model.vocab has a token that is not in the byte-level alphabet") }
-        v.add(f.value.as_u64()?, tmp.view_of(), true)
+        v.add(f.value.as_u64()?, tmp.view_of(), true)?
     }
     if v.ntokens == 0 { fail load_error("plasma-tok: model.vocab is empty") }
 
@@ -210,10 +237,20 @@ fn load_hf_inner(data: [u8], name: str) -> Tokenizer fails { std.json.Bad, LoadE
         if e.bool_or("single_word", false)? { fail load_error("plasma-tok: unsupported added_token option: single_word") }
         let id: u64 = e.field("id")?.as_u64()?
         let content: Vec<u8> = std.bytes.of_str(e.field("content")?.as_str()?)
+        if id > MAX_TOKEN_ID { fail load_error("plasma-tok: added_token id $id is above the supported maximum of 4194303") }
         if content.len() == 0 { fail load_error("plasma-tok: added_token with empty content") }
-        if !(v.has(id) && v.token(id.to_u32()).eq(content.view_of())) { v.add(id, content.view_of(), false) }
+        let special: bool = e.bool_or("special", false)?
+        // HF matches a `normalized` added token against the NFC-normalized text; Plasma matches added tokens in the raw text, so
+        // the two would disagree on decomposed input. HF's default for a missing flag is true.
+        if nfc[0] && e.bool_or("normalized", true)? { fail load_error("plasma-tok: unsupported added_token option: normalized=true while the normalizer is NFC (token id $id); set \"normalized\": false") }
+        if v.has(id) {
+            // an added token may repeat a vocabulary entry (GPT-2's <|endoftext|>), but only with the same content
+            if !v.token(id.to_u32()).eq(content.view_of()) { fail load_error("plasma-tok: added_token id $id is already assigned to a different token in model.vocab") }
+        } else {
+            v.add(id, content.view_of(), false)?
+        }
         all.push(id.to_u32())
-        if !e.bool_or("special", false)? { nonspecial.push(id.to_u32()) }
+        if !special { nonspecial.push(id.to_u32()) }
     }
     v.build_hash()?
 
@@ -251,13 +288,28 @@ fn load_hf_inner(data: [u8], name: str) -> Tokenizer fails { std.json.Bad, LoadE
         rank += 1
     }
 
+    // Prepended special tokens: HF emits the ids listed in special_tokens[name].ids, so those win. Without such an entry the
+    // name is looked up among the added tokens, and an ambiguous name is rejected.
     let prefix: Vec<u32> = []
+    let at_ids: u64 = 0
     for i in 0..prefix_names.len() {
-        let want: Vec<u8> = std.bytes.of_str(prefix_names[i])
-        let found: u32 = 4294967295
-        for k in 0..all.len() { if v.token(all[k]).eq(want.view_of()) { found = all[k] } }
-        if found == 4294967295 { fail load_error("plasma-tok: post_processor refers to an unknown special token '${prefix_names[i]}'") }
-        prefix.push(found)
+        let cnt: u64 = prefix_counts[i]
+        if cnt > 0 {
+            for q in 0..cnt {
+                let pid: u64 = prefix_ids[at_ids + q]
+                if !v.has(pid) { fail load_error("plasma-tok: post_processor special token '${prefix_names[i]}' has id $pid, which is not in the vocabulary") }
+                prefix.push(pid.to_u32())
+            }
+            at_ids += cnt
+        } else {
+            let want: Vec<u8> = std.bytes.of_str(prefix_names[i])
+            let found: u32 = 4294967295
+            let hits: u64 = 0
+            for k in 0..all.len() { if v.token(all[k]).eq(want.view_of()) { if all[k] != found { hits += 1 }; found = all[k] } }
+            if found == 4294967295 { fail load_error("plasma-tok: post_processor refers to an unknown special token '${prefix_names[i]}'") }
+            if hits > 1 { fail load_error("plasma-tok: post_processor special token '${prefix_names[i]}' matches several added tokens and has no special_tokens ids to choose between them") }
+            prefix.push(found)
+        }
     }
     let sc: regex.Scanner = compile_pattern(pat)?
     Tokenizer {

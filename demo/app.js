@@ -16,7 +16,7 @@ const setTheme = (t) => { root.dataset.theme = t; $("theme").innerHTML = ICONS[t
 setTheme(localStorage.getItem("theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
 $("theme").addEventListener("click", () => { const t = root.dataset.theme === "dark" ? "light" : "dark"; localStorage.setItem("theme", t); setTheme(t); });
 
-let tok = null, busy = false, localVocab = null;
+let tok = null, busy = false, localVocab = null, loadErr = "";
 const showError = (m) => { const e = $("error"); e.textContent = m || ""; e.hidden = !m; };
 
 async function loadVocab() {
@@ -34,7 +34,16 @@ async function loadVocab() {
   }
   $("note").textContent = "loading vocabulary…";
   await new Promise((r) => setTimeout(r, 20));
-  tok.loadVocab(bytes, { name });
+  try {
+    tok.loadVocab(bytes, { name });
+  } catch (e) {
+    // a failed load leaves the previously loaded vocabulary in place; say so, and keep the message visible while the user types
+    $("note").textContent = "";
+    loadErr = `Could not load "${name}": ${e.message || e}. The previously loaded vocabulary is still in use.`;
+    throw new Error(loadErr);
+  }
+  loadErr = "";
+  $("note").textContent = "";
   tok.setOptions({ special: $("special").value, addSpecial: false });
 }
 
@@ -42,7 +51,7 @@ const enc = new TextEncoder(), dec = new TextDecoder(), strict = new TextDecoder
 const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join(" ");
 function render() {
   if (!tok) return;
-  showError("");
+  showError(loadErr);
   const text = $("text").value;
   const data = enc.encode(text);
   let ids, ms;
@@ -88,7 +97,7 @@ $("copy").addEventListener("click", async () => {
 });
 $("bench").addEventListener("click", async () => {
   if (!tok || busy) return;
-  busy = true; $("bench").disabled = true; showError("");
+  busy = true; $("bench").disabled = true; showError(loadErr);
   await new Promise((r) => setTimeout(r, 30));
   const base = enc.encode($("text").value || SAMPLES.prose);
   const size = 256 * 1024; const buf = new Uint8Array(size); let off = 0;

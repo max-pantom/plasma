@@ -1,14 +1,14 @@
 # plasma-tok
 
-A byte-level BPE tokenizer written in [Blood](https://github.com/anomalyco/blood) (Anomaly's systems language, v0.0.23). It reads Hugging Face `tokenizer.json` and tiktoken `.tiktoken` vocabularies and produces exactly the same ids as `tokenizers` 1.0.1 and `tiktoken` 0.14.0. It is a CLI, a Blood library, and a ~217 KB (gzip) WebAssembly module with a JS wrapper.
+A byte-level BPE tokenizer written in [Blood](https://github.com/anomalyco/blood) (Anomaly's systems language, v0.0.23). It reads Hugging Face `tokenizer.json` and tiktoken `.tiktoken` vocabularies and produces the same ids as `tokenizers` 1.0.1 and `tiktoken` 0.14.0 on every locked test, and rejects (instead of ignoring) vocabulary features it does not implement. It is a CLI, a Blood library, and a ~222 KB (gzip) WebAssembly module with a JS wrapper.
 
 **Demo:** https://plasma-tok-demo.pages.dev (runs in your browser; GPT-2 and Qwen 2.5 vocabularies, or your own file).
 
-Status: step 1 of `ROADMAP.md`. Correct on every locked test; faster than the rivals in multi-thread and on the tiktoken vocabularies, **slower than Hugging Face `tokenizers` single-threaded** (see [Benchmarks](#benchmarks)).
+Status: step 1 of `ROADMAP.md`. Correct on every locked test. With all cores it is faster than the rivals on every vocabulary measured (2.0-14.5x). On one thread it is faster than `tiktoken` (cl100k 7.2x, o200k 3.1x) but **slower than Hugging Face `tokenizers` on every vocabulary HF can load (0.56-0.76x), including GPT-2 in tiktoken format** (see [Benchmarks](#benchmarks)).
 
 ## Build
 
-Needs Blood 0.0.23, and `wasm-ld` for the WebAssembly build. `scripts/setup.sh` installs/checks everything (reads the official Blood installer first, fetches vocabularies, verifies hashes, builds the Python venv with the reference libraries).
+Needs Blood 0.0.23, and `wasm-ld` for the WebAssembly build. `scripts/setup.sh` installs/checks everything: it fetches the Blood installer from the commit the `v0.0.23` tag points to and refuses to run it unless its SHA-256 matches the value recorded in the script (the installer then verifies the release archive against the release's `SHA256SUMS.txt`), fetches vocabularies and verifies their hashes, and builds the Python venv with the reference libraries.
 
 ```sh
 . scripts/env.sh                          # PATH, BLOOD_WASM_LD, SDKROOT (see below)
@@ -54,7 +54,9 @@ const ids = tok.encode("Hello, world!");      // Uint32Array
 tok.decode(ids);                               // "Hello, world!"
 ```
 
-Blood has no process-wide state, so the WASM exports are stateless: the loaded tokenizer lives in four flat arrays in linear memory that the wrapper passes to every call (one boundary crossing per call). Each call re-creates the regex scanner (about 1 ms), which is the main reason WASM reaches about a third of native speed. WASM is single-threaded.
+Blood has no process-wide state, so the WASM exports are stateless: the loaded tokenizer lives in four flat arrays in linear memory that the wrapper passes to every call (one boundary crossing per call). Each call re-creates the regex scanner. WASM reaches 0.28-0.35x of native speed in the benchmark report; how much of that gap is the per-call scanner setup has not been measured. WASM is single-threaded.
+
+The wrapper validates what it is given: `decode` accepts only integers in 0..4294967295 (numbers or BigInts) and throws on anything else instead of letting typed-array coercion wrap or truncate it, and load/encode/decode failures throw an `Error` carrying Plasma's message.
 
 ## Tests
 
@@ -62,10 +64,13 @@ Locked acceptance tests (never edited after the lock commit `5bae2a8`; they comp
 
 ```sh
 tests/locked/run.sh      # goldens (6 vocabularies x 92 cases + 120 MB hashes), error cases, batch parity, 1.2M differential comparisons, WASM parity
-blood test               # unit tests (plasma-tok/src/tokenizer_tests.blood)
+blood test               # Blood unit tests (plasma-tok/src/tokenizer_tests.blood)
+python3 -I tests/unit/test_loader.py     # loader / CLI regressions on synthetic vocabularies (id bounds, decode ids, ignored HF fields, duplicate ids, template ids)
+node tests/unit/test_wasm_wrapper.mjs    # WASM wrapper: decode id validation, output capacity, load errors reaching JS
+blood check && blood lint                # both must pass
 ```
 
-Latest run: goldens 14,632 checks / 0 mismatches (1 large case skipped because tiktoken itself fails on o200k with 1 MB of spaces: "Max stack size exceeded"; Plasma's ids for it decode back to the input), errors 16 cases / 0 failures, batch parity 0 mismatches, differential 1,200,000 comparisons / 0 mismatches, WASM parity 8,916 comparisons / 0 mismatches, 4 unit tests pass.
+Latest run: goldens 14,632 checks / 0 mismatches (1 large case skipped because tiktoken itself fails on o200k with 1 MB of spaces: "Max stack size exceeded"; Plasma's ids for it decode back to the input), errors 16 cases / 0 failures, batch parity 0 mismatches, differential 1,200,000 comparisons / 0 mismatches, WASM parity 8,916 comparisons / 0 mismatches, 9 Blood unit tests pass, plus 48 loader cases (tests/unit/test_loader.py) and 31 WASM wrapper cases (tests/unit/test_wasm_wrapper.mjs).
 
 ## Benchmarks
 
@@ -74,7 +79,9 @@ Latest run: goldens 14,632 checks / 0 mismatches (1 large case skipped because t
 | | Plasma | best rival | ratio |
 |---|---|---|---|
 | GPT-2 (tokenizer.json), 1 thread | 75 MB/s | HF 128 MB/s | **0.58x (target 1.5x: missed)** |
-| GPT-2, 10 threads | 553 MB/s | HF 253 MB/s | 2.19x (met) |
+| GPT-2 (tokenizer.json), 10 threads | 553 MB/s | HF 253 MB/s | 2.19x (met) |
+| GPT-2 (.tiktoken), 1 thread | 95 MB/s | HF 126 MB/s (tiktoken 15) | **0.76x (missed)**; 6.4x over tiktoken |
+| GPT-2 (.tiktoken), 10 threads | 678 MB/s | HF 246 MB/s | 2.75x (met) |
 | cl100k, 1 / 10 threads | 88 / 626 MB/s | tiktoken 12 / 43 | 7.2x / 14.5x |
 | o200k, 1 / 10 threads | 56 / 395 MB/s | tiktoken 18 / 63 | 3.1x / 6.3x |
 | Llama 3, 1 / 10 threads | 81 / 582 MB/s | HF 119 / 218 | 0.68x (missed) / 2.66x |
@@ -84,7 +91,9 @@ Latest run: goldens 14,632 checks / 0 mismatches (1 large case skipped because t
 | WASM size | 217 KB gzip | | met (<= 300 KB) |
 | WASM vs best JS/WASM rival (Node) | 20-31 MB/s | 1.2-6.6 MB/s | 3.6-17x (met); vs native 0.28-0.35x (target 0.8x: missed) |
 
-Misses, plainly: single-thread throughput on the HF-style vocabularies (GPT-2, Llama 3, Qwen), short-input latency on those vocabularies (14-15 us vs 7-8 us for HF), WASM vs native, and 0.005 allocations per call for Qwen (NFC normalization of non-ASCII prompts allocates). 34 of 51 target checks are met. The speed work is logged in `.wish/plasma-tok-speed/log.md`. What is left in the profile is BPE merging of rare words (pair-table lookups) and the pre-tokenizer.
+The benchmark report header says `Blood: None`: the harness could not read the compiler version. The compiler used was Blood 0.0.23 (see the `Plasma` row of the same header and `workspace.blood`).
+
+Misses, plainly: single-thread throughput against HF on GPT-2 (both formats), Llama 3 and Qwen 2.5 (0.56-0.76x), short-input latency on the same four vocabularies (10.6-15.2 us p50 vs 7.3-8.2 us for HF), WASM vs native, and 0.005 allocations per call for Qwen (NFC normalization of non-ASCII prompts allocates). 34 of 51 target checks are met. The speed work is logged in `.wish/plasma-tok-speed/log.md`. What is left in the profile is BPE merging of rare words (pair-table lookups) and the pre-tokenizer.
 
 ## Layout
 

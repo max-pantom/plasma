@@ -5,6 +5,10 @@ namespace plasma_tok
 
 /// "No such token" id.
 pub const NONE: u32 = 4294967295
+/// Largest accepted token id (2^22 - 1 = 4194303). Tables are indexed by id (about 9 bytes per id), so a bound is needed to keep a
+/// hostile or corrupt file from forcing a multi-gigabyte allocation; real vocabularies stay below 300,000 ids, so this leaves more than
+/// 10x headroom for sparse ids. It also keeps every id clear of the 4294967295 `NONE` sentinel and of the `id + 1` slot encoding.
+pub const MAX_TOKEN_ID: u64 = 4194303
 /// Empty marker for the pair table and "no merge" value.
 pub const NO_PAIR: u64 = 18446744073709551615
 
@@ -54,7 +58,11 @@ pub fn Vocab.new(arena_hint: u64) -> Vocab {
 }
 
 /// Appends token `id` with bytes `d` to the arena. `in_hash` tokens are findable by bytes (BPE vocabulary entries).
-pub fn Vocab.add(mut v: Vocab, id: u64, d: [u8], in_hash: bool) {
+/// Fails, before any table grows, when `id` is above MAX_TOKEN_ID, when `id` is already taken, or when the arena would pass 4 GiB.
+pub fn Vocab.add(mut v: Vocab, id: u64, d: [u8], in_hash: bool) fails { LoadError } {
+    if id > MAX_TOKEN_ID { fail load_error("plasma-tok: token id $id is above the supported maximum of 4194303") }
+    if v.has(id) { fail load_error("plasma-tok: duplicate token id $id (it is assigned to two different tokens)") }
+    if v.arena.len() + d.len() > 4294967295 { fail load_error("plasma-tok: vocabulary is too large (more than 4 GiB of token bytes)") }
     while v.tlen.len() <= id {
         v.tstart.push(0)
         v.tlen.push(4294967295)

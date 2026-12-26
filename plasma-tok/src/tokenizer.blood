@@ -67,6 +67,7 @@ pub struct Tokenizer {
     pub fast: u8
 }
 
+@derive(Copy)
 pub struct Options {
     pub special: u8
     pub add_special: bool
@@ -93,7 +94,8 @@ pub fn Tokenizer.from_tiktoken(data: [u8], name: str) -> Tokenizer fails { LoadE
     let v: Vocab = load_tiktoken(data)?
     let all: Vec<u32> = []
     for i in 0..spn.len() {
-        v.add(spi[i].to_u64(), std.bytes.of_str(spn[i]).view_of(), false)
+        if v.has(spi[i].to_u64()) { fail load_error("plasma-tok: tiktoken file '$name' already uses rank ${spi[i]}, which is reserved for special token ${spn[i]}") }
+        v.add(spi[i].to_u64(), std.bytes.of_str(spn[i]).view_of(), false)?
         all.push(spi[i])
     }
     Tokenizer {
