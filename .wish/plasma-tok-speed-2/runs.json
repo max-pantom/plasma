@@ -1,3 +1,51 @@
-{ "title": "Plasma tokenizer speed round 2 (fair benchmark, one core)", "slug": "plasma-tok-speed-2", "metric": "encode throughput, GPT-2 tokenizer.json, 1 thread", "unit": "MB/s", "lowerIsBetter": false,
-  "baseline": 72.6, "final": 72.6, "lockSha": "039c397990c3a5e03b5c07bcc99ba64f3ef7b92e", "scale": "linear", "status": "running", "startedAt": "2026-12-26T21:20:00Z", "budget": "wish list accepted by Max",
-  "rungs": [{ "label": "1.0x HF", "value": 227.0 }, { "label": "1.5x HF", "value": 340.5 }], "tries": [], "extra": [] }
+{
+ "title": "Plasma tokenizer speed round 2 (fair benchmark, one core)",
+ "slug": "plasma-tok-speed-2",
+ "metric": "encode throughput, GPT-2 tokenizer.json, 1 thread",
+ "unit": "MB/s",
+ "lowerIsBetter": false,
+ "baseline": 72.6,
+ "final": 72.6,
+ "lockSha": "039c397990c3a5e03b5c07bcc99ba64f3ef7b92e",
+ "scale": "linear",
+ "status": "running",
+ "startedAt": "2026-12-26T21:20:00Z",
+ "budget": "wish list accepted by Max",
+ "rungs": [
+  {
+   "label": "1.0x HF",
+   "value": 227.0
+  },
+  {
+   "label": "1.5x HF",
+   "value": 340.5
+  }
+ ],
+ "tries": [
+  {
+   "n": 1,
+   "idea": "whole-word table (500k pieces from open corpus, CHD perfect hash, full-key compare), runtime-loaded .wwt matched by SHA-256 of the vocabulary file",
+   "kind": "rethink",
+   "before": {
+    "gpt2-json": 72.9,
+    "gpt2-tt": 88.8,
+    "cl100k": 73.1,
+    "o200k": 70.0,
+    "llama3": 70.9,
+    "qwen2.5": 54.0
+   },
+   "after": {
+    "gpt2-json": 113.9,
+    "gpt2-tt": 118.4,
+    "cl100k": 98.1,
+    "o200k": 87.3,
+    "llama3": 86.1,
+    "qwen2.5": 87.0
+   },
+   "unit": "MB/s, 1 thread, 30 MB wikitext prefix, interleaved, median of 3 (shared machine, load 3-4)",
+   "equivalence": "PASS",
+   "kept": true
+  }
+ ],
+ "extra": []
+}

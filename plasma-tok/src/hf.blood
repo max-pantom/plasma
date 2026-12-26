@@ -324,6 +324,10 @@ fn load_hf_inner(data: [u8], name: str) -> Tokenizer fails { std.json.Bad, LoadE
         name: name.clone()
         pattern: pat.clone()
         fast: fast_kind(pat)
+        wt_ents: []
+        wt_disp: []
+        wt_nb: 1
+        wt_m: 0
         vocab: v
     }
 }

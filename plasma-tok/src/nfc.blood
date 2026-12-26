@@ -93,7 +93,7 @@ fn NfcV.compose(t: NfcV, a: u32, b: u32) -> u32 {
 }
 
 /// True when `d` (valid UTF-8) contains a code point that may change under NFC.
-fn NfcV.needs_work(t: NfcV, d: [u8]) -> bool {
+pub fn NfcV.needs_work(t: NfcV, d: [u8]) -> bool {
     let i: u64 = 0
     let n: u64 = d.len()
     while i < n {

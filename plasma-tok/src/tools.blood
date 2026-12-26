@@ -1,0 +1,146 @@
+namespace plasma_tok
+
+// Build-time and verification tools around the whole-word table: `mktable` (corpus pieces -> .wwt file), `verify-table` (every entry against the
+// merge path), `tablestats` (hit rate on a text file). The engine never calls these.
+
+pub struct Loaded {
+    pub t: Tokenizer
+    pub sha: Vec<u8>
+}
+
+pub fn hex_of(d: [u8]) -> str {
+    let digits: str = "0123456789abcdef"
+    let out: Vec<u8> = []
+    for i in 0..d.len() {
+        out.push(digits.byte((d[i] >> 4).to_u64()))
+        out.push(digits.byte((d[i] & 15).to_u64()))
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// Reads a vocabulary file and hashes its full content (SHA-256).
+pub fn read_vocab(path: str) -> Loaded needs { std.sys.Fs } fails { std.sys.IoError, LoadError } {
+    let data: Vec<u8> = std.sys.Fs.read(path)?
+    let h: [u8; 32] = std.crypto.sha256(data.view_of())
+    let sha: Vec<u8> = []
+    for i in 0..32 { sha.push(h[i]) }
+    Loaded { t: load_tokenizer(data.view_of(), path)?, sha }
+}
+
+/// Attaches `<dir>/<sha256 of the vocabulary file>.wwt` when it exists (dir: $PLASMA_TABLES or data/tables). A missing file means "no table";
+/// a present but corrupt or mismatching file is an error.
+pub fn attach_table(mut t: Tokenizer, sha: [u8]) needs { std.sys.Fs, std.sys.Env } fails { LoadError } {
+    let dir: str = (std.sys.Env.var_non_empty("PLASMA_TABLES")) ?? "data/tables"
+    let path: str = "$dir/${hex_of(sha)}.wwt"
+    let bytes: Vec<u8> = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { path, kind } => { return } }
+    let b: WtBuilt = wt_parse(bytes.view_of(), sha)?
+    t.wt_ents = b.ents
+    t.wt_disp = b.disp
+    t.wt_nb = b.nb
+    t.wt_m = b.m
+}
+
+pub fn run_mktable(l: Loaded, pieces_path: str, out_path: str, top: u64, load_pct: u64, lam10: u64) -> str needs { std.sys.Fs } fails { std.sys.IoError, LoadError } {
+    let packed: Packed = l.t.pack()
+    let t: Tok = Tok.from_packed(packed)?
+    let pf: Vec<u8> = std.sys.Fs.read(pieces_path)?
+    let d: [u8] = pf.view_of()
+    let words: Vec<u64> = []
+    let s: Scratch = Scratch.new()
+    let out: Vec<u32> = []
+    let at: u64 = 0
+    let kept: u64 = 0
+    let skipped_ids: u64 = 0
+    let skipped_len: u64 = 0
+    while at + 5 <= d.len() && kept < top {
+        let n: u64 = d[at + 4].to_u64()
+        let piece: [u8] = d[at + 5..at + 5 + n]
+        at += 5 + n
+        if n < 1 || n > WT_MAX_LEN { skipped_len += 1; continue }
+        out.clear()
+        encode_piece_merge(t.vocab, t.shortcut, piece, mut out, mut s)
+        if out.len() > WT_MAX_IDS { skipped_ids += 1; continue }
+        wt_pack_entry(piece, out.view_of(), mut words)
+        kept += 1
+    }
+    let load: u64 = load_pct
+    let built: Option<WtBuilt> = .None
+    while load >= 50 {
+        let r: Option<WtBuilt> = try { .Some(wt_build(words.view_of(), load, lam10)?) } catch { LoadError { msg } => { .None } }
+        if r is .Some(b) { built = .Some(b); break }
+        load -= 5
+    }
+    let .Some(b) = built else { fail load_error("plasma-tok: could not build a perfect hash for the whole-word table") }
+    let bytes: Vec<u8> = Vec.with_capacity<u8>(b.m * 32 + b.nb * 4 + 64)
+    wt_serialize(b, l.sha.view_of(), mut bytes)
+    std.sys.Fs.write_atomic(out_path, bytes.view_of())?
+    "{\"entries\": ${b.n}, \"slots\": ${b.m}, \"buckets\": ${b.nb}, \"load_pct\": $load, \"skipped_too_many_ids\": $skipped_ids, \"skipped_too_long\": $skipped_len, \"file_bytes\": ${bytes.len()}, \"vocab_sha256\": \"${hex_of(l.sha.view_of())}\"}"
+}
+
+/// Checks every table entry against the merge path and against its own lookup.
+pub fn run_verify(t: Tok) -> str fails { LoadError } {
+    let w: WtV = t.wt
+    if w.m == 0 { fail load_error("plasma-tok: no whole-word table attached to this vocabulary") }
+    let s: Scratch = Scratch.new()
+    let ids: Vec<u32> = []
+    let got: Vec<u32> = []
+    let key: Vec<u8> = []
+    let bytes: Vec<u8> = []
+    let entries: u64 = 0
+    let bad_lookup: u64 = 0
+    let bad_ids: u64 = 0
+    let bad_roundtrip: u64 = 0
+    for slot in 0..w.m {
+        if w.ents[slot * 4 + 1] == 0 { continue }
+        entries += 1
+        key.clear()
+        w.key_bytes(slot, mut key)
+        let k: PKey = piece_key(key.view_of(), 0, key.len())
+        if w.find(k) != slot { bad_lookup += 1 }
+        ids.clear()
+        encode_piece_merge(t.vocab, t.shortcut, key.view_of(), mut ids, mut s)
+        got.clear()
+        w.push_ids(slot, mut got)
+        let same: bool = ids.len() == got.len()
+        if same { for i in 0..ids.len() { if ids[i] != got[i] { same = false } } }
+        if !same { bad_ids += 1 }
+        bytes.clear()
+        for i in 0..got.len() { let tk: [u8] = t.vocab.token(got[i]); for j in 0..tk.len() { bytes.push(tk[j]) } }
+        if !bytes.view_of().eq(key.view_of()) { bad_roundtrip += 1 }
+    }
+    "{\"entries\": $entries, \"slots\": ${w.m}, \"lookup_mismatches\": $bad_lookup, \"id_mismatches\": $bad_ids, \"roundtrip_mismatches\": $bad_roundtrip}"
+}
+
+/// Table hit rate on a text file cut into 64 KiB documents at newlines, like the benchmark does (pieces from the same splitter as the encoder).
+pub fn run_stats(t: Tok, data: [u8]) -> str {
+    let pieces: u64 = 0
+    let hits: u64 = 0
+    let bytes_hit: u64 = 0
+    let long: u64 = 0
+    let nbuf: Vec<u8> = []
+    let i: u64 = 0
+    while i < data.len() {
+        let j: u64 = if i + 65536 >= data.len() { data.len() } else { data.find_byte(i + 65536, data.len(), '\n') + 1 }
+        if j > data.len() { j = data.len() }
+        let doc: [u8] = data[i..j]
+        i = j
+        let d: [u8] = doc
+        if t.nfc {
+            nbuf.clear()
+            t.nfc_tab.normalize(doc, mut nbuf)
+            d = nbuf.view_of()
+        }
+        let p: u64 = 0
+        while p < d.len() {
+            let fe: u64 = if t.fast != 0 { fast_end(t.fast, d, p) } else { 0 }
+            let e: u64 = if fe != 0 { fe } else { regex.end(t.scanner, d, p) }
+            let n: u64 = e - p
+            pieces += 1
+            if n > WT_MAX_LEN { long += 1 } else if t.wt.m != 0 {
+                if t.wt.find(piece_key(d, p, n)) != WT_MISS { hits += 1; bytes_hit += n }
+            }
+            p = e
+        }
+    }
+    "{\"pieces\": $pieces, \"table_hits\": $hits, \"hit_rate\": ${hits.to_f64() / pieces.to_f64()}, \"bytes\": ${data.len()}, \"bytes_in_hits\": $bytes_hit, \"pieces_longer_than_15\": $long}"
+}

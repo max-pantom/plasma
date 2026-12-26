@@ -181,3 +181,46 @@ test "hf loader: TemplateProcessing prepends special_tokens ids, not whatever th
     let bad: str = "\"post_processor\":{\"type\":\"TemplateProcessing\",\"single\":[{\"SpecialToken\":{\"id\":\"<s>\",\"type_id\":0}},{\"Sequence\":{\"id\":\"A\",\"type_id\":0}}],\"pair\":[],\"special_tokens\":{\"<s>\":{\"id\":\"<s>\",\"ids\":[999],\"tokens\":[\"<s>\"]}}},"
     assert hf_error(hf_json("", added, bad)).contains("999")
 }
+
+test "whole-word table: hit, near misses, serialization and equivalence with the merge path" {
+    let f: Vec<u8> = tiny_file()
+    let t: Tokenizer = Tokenizer.from_tiktoken(f.view_of(), "gpt2-tiny.tiktoken")?
+    let p: Packed = t.pack()
+    let k: Tok = Tok.from_packed(p)?
+    let words: Vec<u64> = []
+    let s: Scratch = Scratch.new()
+    let keys: Vec<Vec<u8>> = [[97, 98], [97, 98, 97, 98], [97], [97, 98, 97], [98, 97, 98, 97, 98, 97, 98, 97, 98]]
+    for i in 0..keys.len() {
+        let ids: Vec<u32> = []
+        encode_piece_merge(k.vocab, k.shortcut, keys[i].view_of(), mut ids, mut s)
+        wt_pack_entry(keys[i].view_of(), ids.view_of(), mut words)
+    }
+    let b: WtBuilt = wt_build(words.view_of(), 70, 20)?
+    let w: WtV = WtV { ents: b.ents.view_of(), disp: b.disp.view_of(), nb: b.nb, m: b.m }
+    // every key is found, with the merge path's ids
+    for i in 0..keys.len() {
+        let slot: u64 = w.find(piece_key(keys[i].view_of(), 0, keys[i].len()))
+        assert slot != WT_MISS
+        let got: Vec<u32> = []
+        w.push_ids(slot, mut got)
+        let want: Vec<u32> = []
+        encode_piece_merge(k.vocab, k.shortcut, keys[i].view_of(), mut want, mut s)
+        assert got.len() == want.len()
+        for j in 0..got.len() { assert got[j] == want[j] }
+    }
+    // keys that are not in the table can land on any slot: they must still miss
+    let miss: Vec<Vec<u8>> = [[98, 97], [97, 97], [98], [97, 98, 98], [97, 98, 97, 98, 97], [99, 99, 99, 99, 99, 99, 99, 99, 99], [98, 97, 98, 97, 98, 97, 98, 97, 97]]
+    for i in 0..miss.len() { assert w.find(piece_key(miss[i].view_of(), 0, miss[i].len())) == WT_MISS }
+    // a key read out of a longer buffer (the 16-byte load path) equals the same key packed byte by byte
+    let long: Vec<u8> = [97, 98, 97, 98, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120]
+    assert w.find(piece_key(long.view_of(), 0, 4)) != WT_MISS
+    // serialization round trip, and a different vocabulary hash is refused
+    let sha: Vec<u8> = Vec.filled<u8>(32, 7)
+    let bytes: Vec<u8> = []
+    wt_serialize(b, sha.view_of(), mut bytes)
+    let b2: WtBuilt = wt_parse(bytes.view_of(), sha.view_of())?
+    assert b2.m == b.m && b2.n == b.n && b2.ents.len() == b.ents.len()
+    let other: Vec<u8> = Vec.filled<u8>(32, 8)
+    let refused: bool = try { wt_parse(bytes.view_of(), other.view_of())?; false } catch { LoadError { msg } => { true } }
+    assert refused
+}

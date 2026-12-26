@@ -99,6 +99,7 @@ pub struct Tok {
     pub nfc_tab: NfcV
     pub default_special: u8
     pub fast: u8
+    pub wt: WtV
 }
 
 /// A flattened tokenizer: header `hdr`, byte tables `b8`, u32 tables `b32`, u64 tables `b64`.
@@ -109,7 +110,7 @@ pub struct Packed {
     pub b64: Vec<u64>
 }
 
-const HDR_FIXED: u64 = 3
+const HDR_FIXED: u64 = 5
 // section numbers (each occupies two header words: start, length, in its own array)
 const S_ARENA: u64 = 0
 const S_PATTERN: u64 = 1
@@ -134,7 +135,9 @@ const S_COMP_VAL: u64 = 19
 const S_PKEYS: u64 = 20
 const S_PVALS: u64 = 21
 const S_COMP_KEY: u64 = 22
-const NSECTIONS: u64 = 23
+const S_WT_DISP: u64 = 23
+const S_WT_ENTS: u64 = 24
+const NSECTIONS: u64 = 25
 
 fn put8(mut p: Packed, src: [u8]) {
     p.hdr.push(p.b8.len())
@@ -169,6 +172,8 @@ pub fn Tokenizer.pack(t: Tokenizer) -> Packed {
     p.hdr.push(v.pmask)
     let flags: u64 = (if t.shortcut { 1 } else { 0 }) | (if t.nfc { 2 } else { 0 }) | (t.default_special.to_u64() << 8) | (t.fast.to_u64() << 16)
     p.hdr.push(flags)
+    p.hdr.push(t.wt_nb)
+    p.hdr.push(t.wt_m)
     put8(mut p, v.arena.view_of())
     put8(mut p, std.bytes.of_str(t.pattern).view_of())
     put8(mut p, bools_to_bytes(t.sp_all.first).view_of())
@@ -192,41 +197,43 @@ pub fn Tokenizer.pack(t: Tokenizer) -> Packed {
     put64(mut p, v.pkeys.view_of())
     put64(mut p, v.pvals.view_of())
     put64(mut p, t.nfc_tab.comp_key.view_of())
+    put32(mut p, t.wt_disp.view_of())
+    put64(mut p, t.wt_ents.view_of())
     p
 }
 
 /// Rebuilds a `Tok` that borrows the given arrays. Compiles the pre-tokenizer pattern (about a millisecond).
 /// Number of ids a tokenizer prepends to every encoding (the output of an encode never exceeds text bytes + this).
-pub fn Packed.prefix_len(p: Packed) -> u64 { p.hdr[4 + 2 * S_PREFIX] }
+pub fn Packed.prefix_len(p: Packed) -> u64 { p.hdr[HDR_FIXED + 1 + 2 * S_PREFIX] }
 
 pub fn Tok.from_parts(hdr: [u64], b8: [u8], b32: [u32], b64: [u64]) -> Tok from { hdr, b8, b32, b64 } fails { LoadError } {
     if hdr.len() != HDR_FIXED + 2 * NSECTIONS { fail load_error("plasma-tok: corrupt packed tokenizer") }
     let flags: u64 = hdr[2]
-    let sa: [u8] = b8[hdr[3 + 2 * S_ARENA]..hdr[3 + 2 * S_ARENA] + hdr[4 + 2 * S_ARENA]]
-    let sp: [u8] = b8[hdr[3 + 2 * S_PATTERN]..hdr[3 + 2 * S_PATTERN] + hdr[4 + 2 * S_PATTERN]]
+    let sa: [u8] = b8[hdr[HDR_FIXED + 2 * S_ARENA]..hdr[HDR_FIXED + 2 * S_ARENA] + hdr[HDR_FIXED + 1 + 2 * S_ARENA]]
+    let sp: [u8] = b8[hdr[HDR_FIXED + 2 * S_PATTERN]..hdr[HDR_FIXED + 2 * S_PATTERN] + hdr[HDR_FIXED + 1 + 2 * S_PATTERN]]
     let pat: str = try { std.text.from_utf8_slice(sp)? } catch { _ => { fail load_error("plasma-tok: corrupt packed tokenizer pattern") } }
-    let ts: [u32] = b32[hdr[3 + 2 * S_TSTART]..hdr[3 + 2 * S_TSTART] + hdr[4 + 2 * S_TSTART]]
-    let tl: [u32] = b32[hdr[3 + 2 * S_TLEN]..hdr[3 + 2 * S_TLEN] + hdr[4 + 2 * S_TLEN]]
-    let sl: [u32] = b32[hdr[3 + 2 * S_SLOTS]..hdr[3 + 2 * S_SLOTS] + hdr[4 + 2 * S_SLOTS]]
-    let bi: [u32] = b32[hdr[3 + 2 * S_BYTE_ID]..hdr[3 + 2 * S_BYTE_ID] + hdr[4 + 2 * S_BYTE_ID]]
-    let pk: [u64] = b64[hdr[3 + 2 * S_PKEYS]..hdr[3 + 2 * S_PKEYS] + hdr[4 + 2 * S_PKEYS]]
-    let pv: [u64] = b64[hdr[3 + 2 * S_PVALS]..hdr[3 + 2 * S_PVALS] + hdr[4 + 2 * S_PVALS]]
+    let ts: [u32] = b32[hdr[HDR_FIXED + 2 * S_TSTART]..hdr[HDR_FIXED + 2 * S_TSTART] + hdr[HDR_FIXED + 1 + 2 * S_TSTART]]
+    let tl: [u32] = b32[hdr[HDR_FIXED + 2 * S_TLEN]..hdr[HDR_FIXED + 2 * S_TLEN] + hdr[HDR_FIXED + 1 + 2 * S_TLEN]]
+    let sl: [u32] = b32[hdr[HDR_FIXED + 2 * S_SLOTS]..hdr[HDR_FIXED + 2 * S_SLOTS] + hdr[HDR_FIXED + 1 + 2 * S_SLOTS]]
+    let bi: [u32] = b32[hdr[HDR_FIXED + 2 * S_BYTE_ID]..hdr[HDR_FIXED + 2 * S_BYTE_ID] + hdr[HDR_FIXED + 1 + 2 * S_BYTE_ID]]
+    let pk: [u64] = b64[hdr[HDR_FIXED + 2 * S_PKEYS]..hdr[HDR_FIXED + 2 * S_PKEYS] + hdr[HDR_FIXED + 1 + 2 * S_PKEYS]]
+    let pv: [u64] = b64[hdr[HDR_FIXED + 2 * S_PVALS]..hdr[HDR_FIXED + 2 * S_PVALS] + hdr[HDR_FIXED + 1 + 2 * S_PVALS]]
     let vocab: VocabV = VocabV { arena: sa, tstart: ts, tlen: tl, slots: sl, smask: hdr[0], byte_id: bi, pkeys: pk, pvals: pv, pmask: hdr[1] }
-    let all_ids: [u32] = b32[hdr[3 + 2 * S_SPALL_IDS]..hdr[3 + 2 * S_SPALL_IDS] + hdr[4 + 2 * S_SPALL_IDS]]
-    let all_bs: [u32] = b32[hdr[3 + 2 * S_SPALL_BSTART]..hdr[3 + 2 * S_SPALL_BSTART] + hdr[4 + 2 * S_SPALL_BSTART]]
-    let all_fi: [u8] = b8[hdr[3 + 2 * S_SPALL_FIRST]..hdr[3 + 2 * S_SPALL_FIRST] + hdr[4 + 2 * S_SPALL_FIRST]]
-    let txt_ids: [u32] = b32[hdr[3 + 2 * S_SPTEXT_IDS]..hdr[3 + 2 * S_SPTEXT_IDS] + hdr[4 + 2 * S_SPTEXT_IDS]]
-    let txt_bs: [u32] = b32[hdr[3 + 2 * S_SPTEXT_BSTART]..hdr[3 + 2 * S_SPTEXT_BSTART] + hdr[4 + 2 * S_SPTEXT_BSTART]]
-    let txt_fi: [u8] = b8[hdr[3 + 2 * S_SPTEXT_FIRST]..hdr[3 + 2 * S_SPTEXT_FIRST] + hdr[4 + 2 * S_SPTEXT_FIRST]]
+    let all_ids: [u32] = b32[hdr[HDR_FIXED + 2 * S_SPALL_IDS]..hdr[HDR_FIXED + 2 * S_SPALL_IDS] + hdr[HDR_FIXED + 1 + 2 * S_SPALL_IDS]]
+    let all_bs: [u32] = b32[hdr[HDR_FIXED + 2 * S_SPALL_BSTART]..hdr[HDR_FIXED + 2 * S_SPALL_BSTART] + hdr[HDR_FIXED + 1 + 2 * S_SPALL_BSTART]]
+    let all_fi: [u8] = b8[hdr[HDR_FIXED + 2 * S_SPALL_FIRST]..hdr[HDR_FIXED + 2 * S_SPALL_FIRST] + hdr[HDR_FIXED + 1 + 2 * S_SPALL_FIRST]]
+    let txt_ids: [u32] = b32[hdr[HDR_FIXED + 2 * S_SPTEXT_IDS]..hdr[HDR_FIXED + 2 * S_SPTEXT_IDS] + hdr[HDR_FIXED + 1 + 2 * S_SPTEXT_IDS]]
+    let txt_bs: [u32] = b32[hdr[HDR_FIXED + 2 * S_SPTEXT_BSTART]..hdr[HDR_FIXED + 2 * S_SPTEXT_BSTART] + hdr[HDR_FIXED + 1 + 2 * S_SPTEXT_BSTART]]
+    let txt_fi: [u8] = b8[hdr[HDR_FIXED + 2 * S_SPTEXT_FIRST]..hdr[HDR_FIXED + 2 * S_SPTEXT_FIRST] + hdr[HDR_FIXED + 1 + 2 * S_SPTEXT_FIRST]]
     let nfc: NfcV = NfcV {
-        ccc_cp: b32[hdr[3 + 2 * S_CCC_CP]..hdr[3 + 2 * S_CCC_CP] + hdr[4 + 2 * S_CCC_CP]]
-        ccc_val: b32[hdr[3 + 2 * S_CCC_VAL]..hdr[3 + 2 * S_CCC_VAL] + hdr[4 + 2 * S_CCC_VAL]]
-        dec_cp: b32[hdr[3 + 2 * S_DEC_CP]..hdr[3 + 2 * S_DEC_CP] + hdr[4 + 2 * S_DEC_CP]]
-        dec_off: b32[hdr[3 + 2 * S_DEC_OFF]..hdr[3 + 2 * S_DEC_OFF] + hdr[4 + 2 * S_DEC_OFF]]
-        dec_data: b32[hdr[3 + 2 * S_DEC_DATA]..hdr[3 + 2 * S_DEC_DATA] + hdr[4 + 2 * S_DEC_DATA]]
-        comp_key: b64[hdr[3 + 2 * S_COMP_KEY]..hdr[3 + 2 * S_COMP_KEY] + hdr[4 + 2 * S_COMP_KEY]]
-        comp_val: b32[hdr[3 + 2 * S_COMP_VAL]..hdr[3 + 2 * S_COMP_VAL] + hdr[4 + 2 * S_COMP_VAL]]
-        bitmap: b8[hdr[3 + 2 * S_BITMAP]..hdr[3 + 2 * S_BITMAP] + hdr[4 + 2 * S_BITMAP]]
+        ccc_cp: b32[hdr[HDR_FIXED + 2 * S_CCC_CP]..hdr[HDR_FIXED + 2 * S_CCC_CP] + hdr[HDR_FIXED + 1 + 2 * S_CCC_CP]]
+        ccc_val: b32[hdr[HDR_FIXED + 2 * S_CCC_VAL]..hdr[HDR_FIXED + 2 * S_CCC_VAL] + hdr[HDR_FIXED + 1 + 2 * S_CCC_VAL]]
+        dec_cp: b32[hdr[HDR_FIXED + 2 * S_DEC_CP]..hdr[HDR_FIXED + 2 * S_DEC_CP] + hdr[HDR_FIXED + 1 + 2 * S_DEC_CP]]
+        dec_off: b32[hdr[HDR_FIXED + 2 * S_DEC_OFF]..hdr[HDR_FIXED + 2 * S_DEC_OFF] + hdr[HDR_FIXED + 1 + 2 * S_DEC_OFF]]
+        dec_data: b32[hdr[HDR_FIXED + 2 * S_DEC_DATA]..hdr[HDR_FIXED + 2 * S_DEC_DATA] + hdr[HDR_FIXED + 1 + 2 * S_DEC_DATA]]
+        comp_key: b64[hdr[HDR_FIXED + 2 * S_COMP_KEY]..hdr[HDR_FIXED + 2 * S_COMP_KEY] + hdr[HDR_FIXED + 1 + 2 * S_COMP_KEY]]
+        comp_val: b32[hdr[HDR_FIXED + 2 * S_COMP_VAL]..hdr[HDR_FIXED + 2 * S_COMP_VAL] + hdr[HDR_FIXED + 1 + 2 * S_COMP_VAL]]
+        bitmap: b8[hdr[HDR_FIXED + 2 * S_BITMAP]..hdr[HDR_FIXED + 2 * S_BITMAP] + hdr[HDR_FIXED + 1 + 2 * S_BITMAP]]
     }
     Tok {
         vocab
@@ -234,11 +241,17 @@ pub fn Tok.from_parts(hdr: [u64], b8: [u8], b32: [u32], b64: [u64]) -> Tok from 
         shortcut: (flags & 1) != 0
         sp_all: SpecialV { ids: all_ids, bstart: all_bs, first: all_fi, any: all_ids.len() > 0 }
         sp_text: SpecialV { ids: txt_ids, bstart: txt_bs, first: txt_fi, any: txt_ids.len() > 0 }
-        prefix: b32[hdr[3 + 2 * S_PREFIX]..hdr[3 + 2 * S_PREFIX] + hdr[4 + 2 * S_PREFIX]]
+        prefix: b32[hdr[HDR_FIXED + 2 * S_PREFIX]..hdr[HDR_FIXED + 2 * S_PREFIX] + hdr[HDR_FIXED + 1 + 2 * S_PREFIX]]
         nfc: (flags & 2) != 0
         nfc_tab: nfc
         default_special: ((flags >> 8) & 255).to_u8()
         fast: ((flags >> 16) & 255).to_u8()
+        wt: WtV {
+            ents: b64[hdr[HDR_FIXED + 2 * S_WT_ENTS]..hdr[HDR_FIXED + 2 * S_WT_ENTS] + hdr[HDR_FIXED + 1 + 2 * S_WT_ENTS]]
+            disp: b32[hdr[HDR_FIXED + 2 * S_WT_DISP]..hdr[HDR_FIXED + 2 * S_WT_DISP] + hdr[HDR_FIXED + 1 + 2 * S_WT_DISP]]
+            nb: hdr[3]
+            m: hdr[4]
+        }
     }
 }
 
