@@ -38,12 +38,30 @@ def encode(v, data, tables):
     r = run(["encode", "--vocab", os.path.join("data/vocab", v), "--special", "text", "--json", "-"], data, {"PLASMA_TABLES": tables} if tables else None)
     return r.returncode, r.stdout
 
+import shutil
+RTDIR = tempfile.mkdtemp(prefix="plasma-runtime-tables-")      # only the .wwt files: the runtime-loaded path (vocabulary parsed, table attached)
+for v in VOCABS:
+    p0 = os.path.join(ROOT, "data/vocab", v)
+    if os.path.exists(p0):
+        h0 = hashlib.sha256(open(p0, "rb").read()).hexdigest()
+        if os.path.exists(os.path.join(ROOT, "data/tables", h0 + ".wwt")): shutil.copy(os.path.join(ROOT, "data/tables", h0 + ".wwt"), RTDIR)
 for v in VOCABS:
     vp = os.path.join(ROOT, "data/vocab", v)
     if not os.path.exists(vp): print("SKIP", v); continue
     sha = hashlib.sha256(open(vp, "rb").read()).hexdigest()
     tp = os.path.join(ROOT, "data/tables", sha + ".wwt")
     if not os.path.exists(tp): check(v + ": table present", False, tp); continue
+    if os.path.exists(os.path.join(ROOT, "data/tables", sha + ".pcv")):
+        probe = open(os.path.join(ROOT, "data/table-corpus/heldout-en.txt"), "rb").read(1_500_000) if os.path.exists(os.path.join(ROOT, "data/table-corpus/heldout-en.txt")) else b"Hello, world! 12345"
+        probe = probe[:probe.rfind(b"\n") + 1] or probe
+        c = encode(v, probe, os.path.join(ROOT, "data/tables")); r2 = encode(v, probe, RTDIR); n = encode(v, probe, EMPTY)
+        check(v + ": compiled image == runtime-loaded path == no table (%d bytes)" % len(probe), c[0] == 0 and c == r2 == n)
+        bad = tempfile.mkdtemp(prefix="plasma-bad-image-")
+        other = [x for x in VOCABS if x != v][0]; po = os.path.join(ROOT, "data/vocab", other)
+        if os.path.exists(po):
+            shutil.copy(os.path.join(ROOT, "data/tables", sha + ".pcv"), os.path.join(bad, hashlib.sha256(open(po, "rb").read()).hexdigest() + ".pcv"))
+            rr = run(["count", "--vocab", po, "-"], b"hello", {"PLASMA_TABLES": bad})
+            check(v + ": image built for another vocabulary file is refused", rr.returncode != 0 and b"different vocabulary" in rr.stderr, rr.stderr.decode()[:200])
     r = run(["verify-table", "--vocab", os.path.join("data/vocab", v)])
     check(v + ": every entry equals the merge path (" + r.stdout.decode().strip() + ")", r.returncode == 0)
     keys = table_keys(tp)
@@ -60,6 +78,8 @@ for v in VOCABS:
     try: txt.decode("utf-8")
     except UnicodeDecodeError: txt = txt.decode("utf-8", errors="ignore").encode()
     a = encode(v, txt, None); b = encode(v, txt, EMPTY)
+    a2 = encode(v, txt, RTDIR)
+    check(v + ": runtime-loaded table path encodes near-miss text identically", a2 == b)
     check(v + ": table keys and near-miss keys encode identically with and without the table (%d bytes)" % len(txt), a[0] == 0 and a == b)
     for name, path in (("wikitext", "data/corpus/wikitext103-train-120MB.txt"), ("heldout-multilingual", "data/table-corpus/heldout-multilingual.txt"),
                        ("heldout-code", "data/table-corpus/heldout-code.txt"), ("heldout-en", "data/table-corpus/heldout-en.txt")):

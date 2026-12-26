@@ -45,6 +45,33 @@
    "unit": "MB/s, 1 thread, 30 MB wikitext prefix, interleaved, median of 3 (shared machine, load 3-4)",
    "equivalence": "PASS",
    "kept": true
+  },
+  {
+   "n": 2,
+   "idea": "compiled vocabulary image (.pcv): packed flat arrays + whole-word table, selected by SHA-256 of the whole vocabulary file; runtime-loaded path kept",
+   "kind": "rethink",
+   "before": {
+    "load_s": {
+     "gpt2-json": 0.0297,
+     "gpt2-tt": 0.0209,
+     "cl100k": 0.0436,
+     "o200k": 0.0977,
+     "llama3": 0.082,
+     "qwen2.5": 0.0726
+    }
+   },
+   "after": {
+    "load_s": {
+     "gpt2-json": 0.0083,
+     "gpt2-tt": 0.0078,
+     "cl100k": 0.0081,
+     "o200k": 0.0129,
+     "llama3": 0.0192,
+     "qwen2.5": 0.0193
+    }
+   },
+   "equivalence": "PASS",
+   "kept": true
   }
  ],
  "extra": []
