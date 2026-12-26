@@ -1,0 +1,13 @@
+.blood/
+data/
+demo/dist/
+bench/results/*.tmp
+.env
+.env.*
+*.local
+node_modules/
+__pycache__/
+build/
+*.exe
+*.o
+.DS_Store

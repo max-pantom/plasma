@@ -1,0 +1,88 @@
+namespace spike_1a
+
+// Spike 1a: pre-tokenize hex-encoded inputs (one per stdin line) with the `regex` package's
+// splitter and print the pieces (hex, comma separated), one output line per input.
+// usage: spike-1a PATTERN_FILE < inputs.hex
+
+fn hexval(c: u8) -> u8 {
+    if c >= '0' && c <= '9' { c - '0' } else { c - 'a' + 10 }
+}
+
+fn decode_hex(line: [u8], mut out: std.bytes.Bytes) {
+    out.clear()
+    let i: u64 = 0
+    while i + 1 < line.len() {
+        out.push_byte(hexval(line[i]) * 16 + hexval(line[i + 1]))
+        i += 2
+    }
+}
+
+fn push_hex(mut out: std.bytes.Bytes, d: [u8]) {
+    for i in 0..d.len() {
+        let b: u8 = d[i]
+        let hi: u8 = b >> 4
+        let lo: u8 = b & 15
+        out.push_byte(if hi < 10 { '0' + hi } else { 'a' + hi - 10 })
+        out.push_byte(if lo < 10 { '0' + lo } else { 'a' + lo - 10 })
+    }
+}
+
+pub fn run() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, regex.Refused } {
+    let args: Vec<str> = std.os.args()
+    if args.len() < 1 {
+        std.sys.Stdio.eprintln("usage: spike-1a PATTERN_FILE < inputs.hex")
+        return 2
+    }
+    let pat: str = std.sys.Fs.read_text(args[0])?
+    let sc: regex.Scanner = regex.scanner(regex.pattern_unicode(pat)?)
+    if args.len() >= 2 {
+        // bench mode: spike-1a PATTERN_FILE TEXT_FILE  -> pieces, bytes, seconds, MB/s
+        let big: Vec<u8> = std.sys.Fs.read(args[1])?
+        let d: [u8] = big.view_of()
+        let t0: u64 = std.perf.now_ns()
+        let n: u64 = 0
+        let p: u64 = 0
+        while p < d.len() {
+            p = regex.end(sc, d, p)
+            n += 1
+        }
+        let t1: u64 = std.perf.now_ns()
+        let secs: f64 = (t1 - t0).to_f64() / 1000000000.0
+        let mbs: f64 = d.len().to_f64() / 1000000.0 / secs
+        std.sys.Stdio.eprintln("pieces=$n bytes=${d.len()} seconds=$secs MB/s=$mbs")
+        return 0
+    }
+    let input: std.bytes.Bytes = std.sys.Stdio.read_all_bytes(std.u64.MAX)?
+    let data: [u8] = input.view_of()
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    let text: std.bytes.Bytes = std.bytes.Bytes.new()
+    let at: u64 = 0
+    while at < data.len() {
+        let nl: u64 = data.find_byte(at, data.len(), '\n')
+        decode_hex(data[at..nl], mut text)
+        let t: [u8] = text.view_of()
+        let p: u64 = 0
+        let first: bool = true
+        while p < t.len() {
+            let e: u64 = regex.end(sc, t, p)
+            if !first { out.push_byte(',') }
+            first = false
+            push_hex(mut out, t[p..e])
+            p = e
+        }
+        out.push_byte('\n')
+        at = nl + 1
+    }
+    std.sys.Stdio.write_out(out)?
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try { run()? } catch {
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("io error: $path"); 1 }
+            regex.Refused { from, to, why } => { std.sys.Stdio.eprintln("regex refused the pattern: $why"); 1 }
+            _ => { std.sys.Stdio.eprintln("error"); 1 }
+        }
+    }
+}

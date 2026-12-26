@@ -1,0 +1,29 @@
+{
+  "cases": 375,
+  "families": {
+    "gpt2 (HF)": {
+      "split_mismatches_vs_python_regex": 0,
+      "id_mismatches_vs_reference_library": 0
+    },
+    "gpt2 (tiktoken)": {
+      "split_mismatches_vs_python_regex": 0,
+      "id_mismatches_vs_reference_library": 0
+    },
+    "cl100k_base (tiktoken)": {
+      "split_mismatches_vs_python_regex": 0,
+      "id_mismatches_vs_reference_library": 0
+    },
+    "o200k_base (tiktoken)": {
+      "split_mismatches_vs_python_regex": 0,
+      "id_mismatches_vs_reference_library": 0
+    },
+    "llama3 (HF)": {
+      "split_mismatches_vs_python_regex": 0,
+      "id_mismatches_vs_reference_library": 0
+    },
+    "qwen2.5 (HF)": {
+      "split_mismatches_vs_python_regex": 0,
+      "id_mismatches_vs_reference_library": 8
+    }
+  }
+}
