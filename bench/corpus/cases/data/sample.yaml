@@ -1,0 +1,9 @@
+name: plasma
+version: 0.1.0
+steps:
+  - tokenizer
+  - engine
+limits: {cpu: 4, mem: 16Gi}
+note: |
+  multi-line
+  text with: colons

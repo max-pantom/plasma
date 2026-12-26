@@ -1,0 +1,4 @@
+id,name,amount,note
+1,"Smith, Anna",12.50,ok
+2,Ben,0,"said ""hi"""
+3,Zoë,1e3,

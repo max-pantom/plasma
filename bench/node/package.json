@@ -1,0 +1,1 @@
+{"name":"plasma-bench-node","private":true,"type":"module","description":"Rival tokenizers that run in the browser/Node, for the WASM benchmark.","dependencies":{"@huggingface/tokenizers":"^0.3.0","js-tiktoken":"^1.0.21","tiktoken":"^1.0.22"}}

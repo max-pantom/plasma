@@ -1,0 +1,1 @@
+camelCase PascalCase snake_case SCREAMING_SNAKE kebab-case HTTPServer parseURLFromHTML XMLHttpRequest getHTTPResponseCode iPhone iOS macOS eBay McDonald O'Brien ABCdef abcDEF aBc ÀÉÎõü ǅungla ǈubavǇ ʰello hellʷ

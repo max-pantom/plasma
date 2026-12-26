@@ -1,0 +1,10 @@
+https://example.com/path/to/page?x=1&y=two#section
+http://127.0.0.1:8080/api/v1/items/42?limit=10&offset=20
+ftp://user:pass@ftp.example.org/files/readme.txt
+mailto:first.last+tag@sub.example.co.uk
+user@example.com, other_user@mail.example.org; "quoted name"@example.com
+#hashtag #Plasma_AI #日本語タグ #emoji😀tag @mention @max_pantom @user.name
+www.example.com/~user/%20spaced%20path/index.html
+git@github.com:max-pantom/plasma.git  C:\Users\max\Desktop\file.txt  /usr/local/bin/blood  ../relative/./path
+2001:0db8:85a3:0000:0000:8a2e:0370:7334 192.168.0.1/24 AA:BB:CC:DD:EE:FF
+$HOME/${VAR:-default} %PATH% \\server\share

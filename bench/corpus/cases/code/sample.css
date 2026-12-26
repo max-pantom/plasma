@@ -1,0 +1,6 @@
+:root { --ink: #111; --paper: #fafaf7; --gap: clamp(8px, 2vw, 24px); }
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; color: var(--ink); background: var(--paper); font: 400 1rem/1.6 "Geist", system-ui, sans-serif; }
+.card { display: grid; gap: var(--gap); padding: calc(var(--gap) * 1.5); border: 1px solid #0002; border-radius: 12px; }
+.card:hover { transform: translateY(-2px); transition: transform .15s ease-out; }
+@media (max-width: 600px) { .card { padding: 12px; } }
