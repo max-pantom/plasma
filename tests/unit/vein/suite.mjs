@@ -136,7 +136,8 @@ export async function run(file, { timing }) {
         }
         const common = `matmul_q${bits}_${mode}`;
         const params = { width: w, rows, tokens, input_token: inputToken, output_width: outputWidth, row_base: rowBase, epilogue };
-        const groups = [div(rows, 4), div(tokens, tile)];
+        const tiled = mode === 'prefill' && bits === 4;
+        const groups = [div(rows, tiled ? 32 : 4), div(tokens, tiled ? 16 : tile)];
         const buffers = [...payloads, input, addend, output];
         const label = `matmul Q${bits} ${mode} ${w}x${rows}`;
         await check(common, buffers, params, groups, [[4, expected, matrix]], label, realCase);

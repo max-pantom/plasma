@@ -42,6 +42,7 @@ async function run({ full, subgroup, split }) {
     } catch (error) {
       if (!/context limit/.test(error.message)) throw error;
     }
+    await checkContextBoundary(load, options, promptIds);
     for (const topK of [20, 40, 0]) {
       const params = { promptIds, maxTokens: 3, temperature: 0.7, topP: 0.85, topK, seed: 123, ignoreEos: true };
       const first = await engine.generate(params);
@@ -78,6 +79,21 @@ async function run({ full, subgroup, split }) {
       if (error !== loss) throw error;
     }
     return performance;
+  } finally { engine.unload(); }
+}
+
+async function checkContextBoundary(load, options, ids) {
+  const contextLength = 193;
+  const engine = await load({ ...options, contextLength, onProgress: undefined, onDeviceLost: undefined });
+  try {
+    const promptIds = Uint32Array.from({ length: contextLength }, (_, i) => ids[i % ids.length]);
+    const full = await engine.generate({ promptIds, maxTokens: 1, ignoreEos: true });
+    const logits = await engine.debugLogits(promptIds, { batchSize: 19 });
+    const best = logits.indexOf(logits.reduce((max, logit) => Math.max(max, logit), -Infinity));
+    if (full.ids[0] !== best) throw Error("First token disagrees at the context limit");
+    const single = await engine.generate({ promptIds: ids.subarray(0, 1), maxTokens: 1, ignoreEos: true });
+    if (single.ids.length !== 1) throw Error("Single-token prompt failed");
+    console.log("Context-limit, partial-batch and single-token prompts passed");
   } finally { engine.unload(); }
 }
 
