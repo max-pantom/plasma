@@ -1,0 +1,5 @@
+Package {
+    name: "pulse"
+    version: "0.1.0"
+    deps: [Dep { name: "gguf", source: .Blood }]
+}

@@ -1,0 +1,103 @@
+namespace pulse
+
+// Streaming tensor data: the caller pushes file bytes in order (from any start position), and gets back converted pieces
+// addressed by tensor and byte offset in that tensor's GPU buffers, ready for writeBuffer.
+
+/// A converted piece of one tensor.
+pub struct Piece {
+    pub tensor: u64
+    pub scales_offset: u64
+    pub data_offset: u64
+    pub scales: std.bytes.Bytes
+    pub data: std.bytes.Bytes
+    /// true on the final piece of this tensor
+    pub last: bool
+}
+
+@derive(Copy)
+struct Item {
+    tensor: u64
+    offset: u64
+    len: u64
+    src_type: u32
+    store: Store
+    elems: u64
+}
+
+pub struct TensorStream {
+    priv items: Vec<Item>
+    priv cur: u64
+    priv pos: u64
+    priv split: Splitter
+    priv fed: u64
+    priv scales_off: u64
+    priv data_off: u64
+}
+
+fn splitter_of(i: Item) -> Splitter {
+    Splitter.new(i.src_type, i.store, i.elems)
+}
+
+/// Starts a stream over all tensors of `g`; the first push must begin at file position `start` (0 or g.data_offset, or anything
+/// not after the first tensor).
+pub fn TensorStream.new(g: Gguf, start: u64) -> TensorStream fails { PulseError } {
+    let items: Vec<Item> = []
+    for i in 0..g.tensors.len() {
+        let t: view TensorDesc = g.tensors[i]
+        items.push(Item { tensor: i, offset: t.offset, len: t.byte_len, src_type: t.ggml_type, store: store_of(t), elems: t.ne0 * t.ne1 })
+    }
+    items.sort_by(|a: Item, b: Item| -> Ordering {
+        if a.offset < b.offset { .Less } else if a.offset > b.offset { .Greater } else { .Equal }
+    })
+    if items.len() == 0 { fail PulseError { msg: "no tensors" } }
+    if start > items[0].offset { fail PulseError { msg: "the stream starts after the first tensor" } }
+    for i in 1..items.len() {
+        if items[i - 1].offset + items[i - 1].len > items[i].offset { fail PulseError { msg: "GGUF: tensor data overlaps" } }
+    }
+    let split: Splitter = splitter_of(items[0])
+    TensorStream { items, cur: 0, pos: start, split, fed: 0, scales_off: 0, data_off: 0 }
+}
+
+/// true once every tensor has been emitted.
+pub fn TensorStream.complete(s: TensorStream) -> bool {
+    s.cur == s.items.len()
+}
+
+/// Consumes the next bytes of the file and appends the pieces they complete to `out`.
+pub fn TensorStream.push(mut s: TensorStream, chunk: [u8], mut out: Vec<Piece>) fails { PulseError } {
+    let at: u64 = 0
+    while at < chunk.len() && s.cur < s.items.len() {
+        let it: Item = s.items[s.cur]
+        if s.pos < it.offset {
+            let skip: u64 = if it.offset - s.pos < chunk.len() - at { it.offset - s.pos } else { chunk.len() - at }
+            at += skip
+            s.pos += skip
+            continue
+        }
+        let left: u64 = it.len - s.fed
+        let n: u64 = if chunk.len() - at < left { chunk.len() - at } else { left }
+        let scales: std.bytes.Bytes = std.bytes.Bytes.new()
+        let data: std.bytes.Bytes = std.bytes.Bytes.new()
+        s.split.feed(chunk[at..at + n], mut scales, mut data)?
+        at += n
+        s.pos += n
+        s.fed += n
+        let last: bool = s.fed == it.len
+        if last && !s.split.complete() { fail PulseError { msg: "tensor ${it.tensor}: byte length does not match its shape" } }
+        let sl: u64 = scales.len()
+        let dl: u64 = data.len()
+        if sl > 0 || dl > 0 {
+            out.push(Piece { tensor: it.tensor, scales_offset: s.scales_off, data_offset: s.data_off, scales, data, last })
+        }
+        s.scales_off += sl
+        s.data_off += dl
+        if last {
+            s.cur += 1
+            s.fed = 0
+            s.scales_off = 0
+            s.data_off = 0
+            if s.cur < s.items.len() { s.split = splitter_of(s.items[s.cur]) }
+        }
+    }
+    s.pos += chunk.len() - at
+}

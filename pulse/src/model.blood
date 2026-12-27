@@ -1,0 +1,296 @@
+namespace pulse
+
+// GGUF loading. Everything here works on a *prefix* of the file (header, metadata, tensor table), so in WASM the file never has
+// to sit in linear memory: call parse_gguf with a growing prefix until it returns Some, then stream the tensor data (stream.blood).
+
+/// Marks "no tensor" (a layer op without a bias, for example).
+pub const NO_TENSOR: u64 = 18446744073709551615
+
+const T_F32: u32 = 0
+const T_F16: u32 = 1
+const T_Q4_0: u32 = 2
+const T_Q8_0: u32 = 8
+const T_BF16: u32 = 30
+
+const MAX_LAYERS: u64 = 256
+const MAX_EMBD: u64 = 65536
+const MAX_VOCAB: u64 = 1048576
+const MAX_CONTEXT: u64 = 1048576
+const MAX_TENSOR_ELEMS: u64 = 1099511627776
+
+/// Model hyperparameters, all read from the GGUF metadata.
+pub struct Hparams {
+    pub arch: str
+    pub name: str
+    pub n_layers: u64
+    pub n_embd: u64
+    pub n_ff: u64
+    pub n_heads: u64
+    pub n_kv_heads: u64
+    pub head_dim: u64
+    pub context_length: u64
+    pub n_vocab: u64
+    pub rope_base: f32
+    pub rms_eps: f32
+}
+
+/// Tokenizer and chat template metadata. The token strings stay in the file; see gguf_strings.
+pub struct TokenizerMeta {
+    pub model: str
+    pub pre: str
+    pub n_tokens: u64
+    pub eos: Option<u64>
+    pub bos: Option<u64>
+    pub pad: Option<u64>
+    pub add_bos: bool
+    pub chat_template: str
+}
+
+/// One tensor of the file. `offset` is absolute in the file. `ne0` is the input feature count (contiguous), `ne1` the row count.
+pub struct TensorDesc {
+    pub name: str
+    pub ggml_type: u32
+    pub n_dims: u32
+    pub ne0: u64
+    pub ne1: u64
+    pub offset: u64
+    pub byte_len: u64
+}
+
+/// Indices into Gguf.tensors for one transformer block.
+pub struct LayerTensors {
+    pub attn_norm: u64
+    pub q: u64
+    pub q_bias: u64
+    pub k: u64
+    pub k_bias: u64
+    pub v: u64
+    pub v_bias: u64
+    pub attn_out: u64
+    pub ffn_norm: u64
+    pub ffn_gate: u64
+    pub ffn_up: u64
+    pub ffn_down: u64
+}
+
+/// A parsed Qwen2 GGUF header.
+pub struct Gguf {
+    pub hp: Hparams
+    pub tok: TokenizerMeta
+    pub tensors: Vec<TensorDesc>
+    pub token_embd: u64
+    /// The output projection; equals token_embd when the weights are tied.
+    pub output: u64
+    pub output_norm: u64
+    pub layers: Vec<LayerTensors>
+    pub data_offset: u64
+}
+
+fn bad(msg: str) -> PulseError {
+    PulseError { msg: msg.clone() }
+}
+
+struct Meta {
+    pub u: Map<str, u64>
+    pub f: Map<str, f64>
+    pub s: Map<str, str>
+    pub arr_len: Map<str, u64>
+}
+
+fn collect_meta(buf: [u8], info: gguf.Info) -> Meta fails { PulseError } {
+    let m: Meta = Meta { u: Map.new(), f: Map.new(), s: Map.new(), arr_len: Map.new() }
+    let it: gguf.KvIter = gguf.KvIter.new(info)
+    let seen: Set<str> = Set.new()
+    while it.next(buf) is .Some(e) {
+        let .Some(key) = e.key.to_str(buf) else { fail bad("GGUF: a metadata key is not valid UTF-8") }
+        if !seen.insert(key.clone()) { fail bad("GGUF: duplicate metadata key $key") }
+        match e.value_type {
+            .Uint8 => { if e.as_u8(buf) is .Some(v) { m.u.insert(key, v.to_u64()) } },
+            .Uint16 => { if e.as_u16(buf) is .Some(v) { m.u.insert(key, v.to_u64()) } },
+            .Uint32 | .Int32 => { if e.as_u32(buf) is .Some(v) { m.u.insert(key, v.to_u64()) } },
+            .Uint64 | .Int64 => { if e.as_u64(buf) is .Some(v) { m.u.insert(key, v) } },
+            .Bool => { if e.as_bool(buf) is .Some(v) { m.u.insert(key, if v { 1 } else { 0 }) } },
+            .Float32 => { if e.as_f32(buf) is .Some(v) { m.f.insert(key, v.to_f64()) } },
+            .Float64 => { if e.as_f64(buf) is .Some(v) { m.f.insert(key, v) } },
+            .String => {
+                let .Some(v) = e.to_str(buf) else { fail bad("GGUF: metadata string $key is not valid UTF-8") }
+                m.s.insert(key, v)
+            },
+            .Array => {
+                let .Some(a) = e.as_array_info(buf) else { fail bad("GGUF: metadata array $key is malformed") }
+                m.arr_len.insert(key, a.count)
+            },
+            .Int8 | .Int16 => {},
+        }
+    }
+    m
+}
+
+fn need_u(m: Meta, key: str, max: u64) -> u64 fails { PulseError } {
+    let .Some(v) = m.u.lookup(key.clone()) else { fail bad("GGUF: missing integer metadata $key") }
+    if v == 0 || v > max { fail bad("GGUF: metadata $key = $v is out of range 1..$max") }
+    v
+}
+
+fn need_f(m: Meta, key: str) -> f32 fails { PulseError } {
+    let .Some(v) = m.f.lookup(key.clone()) else { fail bad("GGUF: missing float metadata $key") }
+    let x: f32 = v.to_f32()
+    if !x.is_finite() || x <= 0.0 { fail bad("GGUF: metadata $key must be a positive number") }
+    x
+}
+
+fn str_or_empty(m: Meta, key: str) -> str {
+    m.s.lookup(key) ?? ""
+}
+
+/// The `key` string array (tokenizer.ggml.tokens, tokenizer.ggml.merges) as byte strings.
+pub fn gguf_strings(prefix: [u8], key: str) -> Vec<Vec<u8>> fails { PulseError } {
+    let .Some(a) = gguf.get_array_info(prefix, key) else { fail bad("GGUF: no string array $key in the header prefix") }
+    if a.elem_type != .String { fail bad("GGUF: $key is not a string array") }
+    let out: Vec<Vec<u8>> = []
+    let pos: u64 = a.data_offset
+    for i in 0..a.count {
+        let .Some(r) = gguf.read_str_span(prefix, pos, gguf.MAX_STR_LEN) else { fail bad("GGUF: $key is truncated at item $i") }
+        let .Some(bytes) = r.span.slice(prefix) else { fail bad("GGUF: $key is truncated at item $i") }
+        let s: Vec<u8> = Vec.with_capacity<u8>(bytes.len())
+        for j in 0..bytes.len() { s.push(bytes[j]) }
+        out.push(s)
+        pos = r.next
+    }
+    out
+}
+
+fn tensor_index(by_name: Map<str, u64>, name: str) -> u64 fails { PulseError } {
+    let .Some(i) = by_name.lookup(name.clone()) else { fail bad("GGUF: missing tensor $name") }
+    i
+}
+
+/// Checks name, shape and element type of one tensor and marks it used.
+fn expect_tensor(ts: Vec<TensorDesc>, by_name: Map<str, u64>, mut used: Vec<bool>, name: str, ne0: u64, ne1: u64, dims: u32) -> u64 fails { PulseError } {
+    let i: u64 = tensor_index(by_name, name)?
+    if ts[i].n_dims != dims || ts[i].ne0 != ne0 || ts[i].ne1 != ne1 {
+        fail bad("GGUF: tensor $name has shape [${ts[i].ne0}, ${ts[i].ne1}] (${ts[i].n_dims}D), expected [$ne0, $ne1] (${dims}D)")
+    }
+    if dims == 1 && (ts[i].ggml_type == T_Q4_0 || ts[i].ggml_type == T_Q8_0) { fail bad("GGUF: 1D tensor $name is quantized; expected F32, F16 or BF16") }
+    used[i] = true
+    i
+}
+
+fn collect_tensors(buf: [u8], info: gguf.Info) -> Vec<TensorDesc> fails { PulseError } {
+    let out: Vec<TensorDesc> = []
+    let it: gguf.TensorIter = gguf.TensorIter.new(info)
+    while it.next(buf) is .Some(t) {
+        let .Some(name) = t.name.to_str(buf) else { fail bad("GGUF: a tensor name is not valid UTF-8") }
+        let ty: u32 = t.elem_type
+        if ty != T_F32 && ty != T_F16 && ty != T_Q4_0 && ty != T_Q8_0 && ty != T_BF16 {
+            fail bad("GGUF: tensor $name has unsupported ggml type $ty (supported: F32, F16, BF16, Q4_0, Q8_0)")
+        }
+        if t.n_dims > 2 { fail bad("GGUF: tensor $name has ${t.n_dims} dimensions; only 1D and 2D are supported") }
+        if t.dims[0] > MAX_TENSOR_ELEMS || t.dims[1] > MAX_TENSOR_ELEMS / t.dims[0] { fail bad("GGUF: tensor $name is too large") }
+        out.push(TensorDesc { name, ggml_type: ty, n_dims: t.n_dims, ne0: t.dims[0], ne1: t.dims[1], offset: info.data_offset + t.offset, byte_len: t.byte_len })
+    }
+    if out.len() != info.tensor_count { fail bad("GGUF: the tensor table is malformed") }
+    out
+}
+
+/// Parses the header of a GGUF file from a prefix of it. `file_size` is the full file length (0 = unknown).
+/// Returns None when the prefix ends before the tensor table does: pass a longer prefix.
+pub fn parse_gguf(prefix: [u8], file_size: u64) -> Option<Gguf> fails { PulseError } {
+    let info: gguf.Info = gguf.inspect(prefix, file_size)
+    match info.status {
+        .Ok => {},
+        .NeedMoreBytes => {
+            if file_size > 0 && prefix.len() >= file_size { fail bad("GGUF: the file ends inside its header (truncated)") }
+            return .None
+        },
+        .BadMagic => fail bad("GGUF: not a GGUF file (bad magic)"),
+        .BadVersion => fail bad("GGUF: unsupported version ${info.version} (v2 or v3 little-endian only)"),
+        .LimitExceeded => fail bad("GGUF: header exceeds the size limits"),
+        .BadType => fail bad("GGUF: malformed metadata value"),
+        .BadAlignment => fail bad("GGUF: bad general.alignment"),
+        .BadTensor => fail bad("GGUF: malformed or unsupported tensor descriptor"),
+        .TruncatedFile => fail bad("GGUF: tensor data extends past the end of the file (truncated)"),
+    }
+    let m: Meta = collect_meta(prefix, info)?
+    let arch: str = str_or_empty(m, "general.architecture")
+    if arch != "qwen2" { fail bad("GGUF: unsupported architecture \"$arch\" (only qwen2)") }
+    let n_embd: u64 = need_u(m, "qwen2.embedding_length", MAX_EMBD)?
+    let n_layers: u64 = need_u(m, "qwen2.block_count", MAX_LAYERS)?
+    let n_ff: u64 = need_u(m, "qwen2.feed_forward_length", MAX_EMBD * 16)?
+    let n_heads: u64 = need_u(m, "qwen2.attention.head_count", MAX_EMBD)?
+    let n_kv: u64 = need_u(m, "qwen2.attention.head_count_kv", MAX_EMBD)?
+    let ctx: u64 = need_u(m, "qwen2.context_length", MAX_CONTEXT)?
+    if n_embd % n_heads != 0 { fail bad("GGUF: embedding length $n_embd is not divisible by $n_heads heads") }
+    let head_dim: u64 = n_embd / n_heads
+    if head_dim % 2 != 0 { fail bad("GGUF: head dimension $head_dim must be even for RoPE") }
+    if n_heads % n_kv != 0 { fail bad("GGUF: $n_heads heads are not divisible by $n_kv key/value heads") }
+    if m.u.lookup("qwen2.rope.dimension_count") is .Some(d) {
+        if d != head_dim { fail bad("GGUF: partial RoPE (dimension_count $d, head_dim $head_dim) is unsupported") }
+    }
+    let scaling: str = str_or_empty(m, "qwen2.rope.scaling.type")
+    if scaling != "" && scaling != "none" { fail bad("GGUF: RoPE scaling \"$scaling\" is unsupported") }
+
+    let ts: Vec<TensorDesc> = collect_tensors(prefix, info)?
+    let by_name: Map<str, u64> = Map.new()
+    for i in 0..ts.len() {
+        let name: str = ts[i].name.clone()
+        if by_name.contains(name.clone()) { fail bad("GGUF: duplicate tensor $name") }
+        by_name.insert(name, i)
+    }
+    let embd_i: u64 = tensor_index(by_name, "token_embd.weight")?
+    let n_vocab: u64 = ts[embd_i].ne1
+    if n_vocab > MAX_VOCAB { fail bad("GGUF: vocabulary of $n_vocab is too large") }
+    let used: Vec<bool> = Vec.filled(ts.len(), false)
+    let embd: u64 = expect_tensor(ts, by_name, mut used, "token_embd.weight", n_embd, n_vocab, 2)?
+    let output: u64 = embd
+    if by_name.contains("output.weight") { output = expect_tensor(ts, by_name, mut used, "output.weight", n_embd, n_vocab, 2)? }
+    let out_norm: u64 = expect_tensor(ts, by_name, mut used, "output_norm.weight", n_embd, 1, 1)?
+    let kv_dim: u64 = n_kv * head_dim
+    let layers: Vec<LayerTensors> = []
+    for l in 0..n_layers {
+        let p: str = "blk.$l."
+        layers.push(LayerTensors {
+            attn_norm: expect_tensor(ts, by_name, mut used, "${p}attn_norm.weight", n_embd, 1, 1)?,
+            q: expect_tensor(ts, by_name, mut used, "${p}attn_q.weight", n_embd, n_embd, 2)?,
+            q_bias: expect_tensor(ts, by_name, mut used, "${p}attn_q.bias", n_embd, 1, 1)?,
+            k: expect_tensor(ts, by_name, mut used, "${p}attn_k.weight", n_embd, kv_dim, 2)?,
+            k_bias: expect_tensor(ts, by_name, mut used, "${p}attn_k.bias", kv_dim, 1, 1)?,
+            v: expect_tensor(ts, by_name, mut used, "${p}attn_v.weight", n_embd, kv_dim, 2)?,
+            v_bias: expect_tensor(ts, by_name, mut used, "${p}attn_v.bias", kv_dim, 1, 1)?,
+            attn_out: expect_tensor(ts, by_name, mut used, "${p}attn_output.weight", n_embd, n_embd, 2)?,
+            ffn_norm: expect_tensor(ts, by_name, mut used, "${p}ffn_norm.weight", n_embd, 1, 1)?,
+            ffn_gate: expect_tensor(ts, by_name, mut used, "${p}ffn_gate.weight", n_embd, n_ff, 2)?,
+            ffn_up: expect_tensor(ts, by_name, mut used, "${p}ffn_up.weight", n_embd, n_ff, 2)?,
+            ffn_down: expect_tensor(ts, by_name, mut used, "${p}ffn_down.weight", n_ff, n_embd, 2)?,
+        })
+    }
+    for i in 0..ts.len() {
+        if !used[i] { fail bad("GGUF: unexpected tensor ${ts[i].name} (this is not a plain Qwen2 model)") }
+    }
+
+    let tok: TokenizerMeta = TokenizerMeta {
+        model: str_or_empty(m, "tokenizer.ggml.model"),
+        pre: str_or_empty(m, "tokenizer.ggml.pre"),
+        n_tokens: m.arr_len.lookup("tokenizer.ggml.tokens") ?? 0,
+        eos: m.u.lookup("tokenizer.ggml.eos_token_id"),
+        bos: m.u.lookup("tokenizer.ggml.bos_token_id"),
+        pad: m.u.lookup("tokenizer.ggml.padding_token_id"),
+        add_bos: (m.u.lookup("tokenizer.ggml.add_bos_token") ?? 0) == 1,
+        chat_template: str_or_empty(m, "tokenizer.chat_template"),
+    }
+    if tok.eos is .Some(e) {
+        if e >= n_vocab { fail bad("GGUF: end-of-sequence token $e is outside the vocabulary") }
+    }
+    let hp: Hparams = Hparams {
+        arch,
+        name: str_or_empty(m, "general.name"),
+        n_layers, n_embd, n_ff, n_heads,
+        n_kv_heads: n_kv,
+        head_dim,
+        context_length: ctx,
+        n_vocab,
+        rope_base: need_f(m, "qwen2.rope.freq_base")?,
+        rms_eps: need_f(m, "qwen2.attention.layer_norm_rms_epsilon")?,
+    }
+    .Some(Gguf { hp, tok, tensors: ts, token_embd: embd, output, output_norm: out_norm, layers, data_offset: info.data_offset })
+}
