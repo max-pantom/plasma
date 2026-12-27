@@ -442,6 +442,10 @@ async function streamModel(wasm, io, gpu, options, progress, err) {
   }
 }
 
+// pulse_patch mask. Auto uses each verified path, false disables all,
+// true requires decode and prefill matmul. Attention is always optional.
+const DECODE = 1, MATMUL = 2, ATTENTION = 4;
+
 export async function load({
   wasmUrl, modelUrl, tokenizerUrl, kernelsUrl, onProgress, onDeviceLost,
   contextLength = 4096, prefillBatchSize = Math.min(128, contextLength),
@@ -470,10 +474,12 @@ export async function load({
   // Kernel 17 is the shader-f16 form of the Q4 prefill matmul (kernel 5), and
   // kernel 19 is the shader-f16 form of its subgroup variant (kernel 18); kernels
   // 22 and 23 are the shader-f16 forms of the fused gate+up+SwiGLU kernels 20 and 21.
-  if (gpu.kernels.has(17)) gpu.kernels.set(5, gpu.kernels.get(17));
-  if (gpu.kernels.has(19)) gpu.kernels.set(18, gpu.kernels.get(19));
-  if (gpu.kernels.has(22)) gpu.kernels.set(20, gpu.kernels.get(22));
-  if (gpu.kernels.has(23)) gpu.kernels.set(21, gpu.kernels.get(23));
+  for (const [plain, fast, half, halfFast] of [[5, 18, 17, 19], [20, 21, 22, 23]]) {
+    if (!gpu.kernels.has(half)) continue;
+    if (gpu.kernels.has(fast) && !gpu.kernels.has(halfFast)) continue;
+    gpu.kernels.set(plain, gpu.kernels.get(half));
+    if (gpu.kernels.has(halfFast)) gpu.kernels.set(fast, gpu.kernels.get(halfFast));
+  }
   try {
     const err = io.alloc(1024);
     const graph = await streamModel(wasm, io, gpu, {
@@ -482,10 +488,7 @@ export async function load({
     progress("tokenizer");
     const tokenizer = await loadText(wasm, io, tokenizerUrl, err, graph.context);
     const engine = makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile);
-    if (subgroups !== false && gpu.kernels.has(15) && gpu.kernels.has(16) && gpu.kernels.has(18) && gpu.kernels.has(21) && gpu.kernels.has(32)) {
-      try { await engine.verifySubgroups(); }
-      catch (error) { gpu.ready(); if (subgroups === true) throw error; }
-    } else if (subgroups === true) throw Error("Pulse subgroup kernels are unavailable");
+    if (subgroups !== false) await engine.verifySubgroups(subgroups === true);
     engine.loadMs = performance.now() - loadedAt;
     engine.wasmBytes = binary.byteLength;
     progress("ready", graph.downloadBytes, graph.downloadBytes);
@@ -559,7 +562,7 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile) {
   const input = io.alloc(batch * 4);
   const output = io.alloc(vocab * 4 + 16);
   let inputView, outputWords, memory;
-  let busy = false, subgroup = false;
+  let busy = false, subgroup = 0;
   const cands = io.alloc(vocab * 8);
   const prob = io.alloc(vocab * 8);
   const rng = io.alloc(8);
@@ -630,7 +633,9 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile) {
         features: [...gpu.device.features], limits, gpuBytes: gpu.gpuBytes,
         wasmBytes: engine.wasmBytes, wasmMemoryBytes: wasm?.memory.buffer.byteLength ?? wasmMemoryBytes,
         loadMs: engine.loadMs, downloadBytes: graph.downloadBytes, cached: graph.cached,
-        cacheAvailable: graph.cacheAvailable, subgroup, contextLength: context, prefillBatchSize: batch,
+        cacheAvailable: graph.cacheAvailable, subgroup: Boolean(subgroup),
+        decodeSubgroups: Boolean(subgroup & DECODE), prefillSubgroups: Boolean(subgroup & MATMUL),
+        attentionSubgroups: Boolean(subgroup & ATTENTION), contextLength: context, prefillBatchSize: batch,
       };
     },
     unload() {
@@ -691,27 +696,45 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile) {
     logits(promptIds) {
       return engine.debugLogits(promptIds);
     },
-    async verifySubgroups() {
-      const check = Uint32Array.of(785, 6722, 315, 9625, 374, 12095).slice(0, context);
-      if (check.length < 2) return;
-      subgroup = false;
-      const reference = await engine.debugLogits(check);
-      // Compare a decode step after prefill as well as the full prefill.
-      const baseline = await engine.debugLogits(check, { decodeLast: true });
-      subgroup = true;
-      try {
-        const variant = await engine.debugLogits(check, { decodeLast: true });
-        let peak = 0, a = 0, b = 0;
-        for (let i = 0; i < vocab; i++) {
-          if (baseline[i] > baseline[a]) a = i;
-          if (variant[i] > variant[b]) b = i;
-          peak = Math.max(peak, Math.abs(baseline[i] - variant[i]), Math.abs(reference[i] - variant[i]));
+    async verifySubgroups(required = false) {
+      const has = id => gpu.kernels.has(id);
+      const ids = Uint32Array.from({ length: Math.min(context, 81) }, (_, i) => (785 + i * 997) % vocab);
+      subgroup = 0;
+      async function verify(mask, prompt, options) {
+        const previous = subgroup;
+        try {
+          const baseline = await engine.debugLogits(prompt, options);
+          subgroup |= mask;
+          const variant = await engine.debugLogits(prompt, options);
+          let peak = 0, a = 0, b = 0;
+          for (let i = 0; i < vocab; i++) {
+            if (baseline[i] > baseline[a]) a = i;
+            if (variant[i] > variant[b]) b = i;
+            peak = Math.max(peak, Math.abs(baseline[i] - variant[i]));
+          }
+          if (!(peak < 0.02) || a !== b) throw Error(`Pulse subgroup verification failed (max difference ${peak}, ids ${a}/${b})`);
+          return true;
+        } catch (error) {
+          subgroup = previous;
+          gpu.ready();
+          if (required && !(mask & ATTENTION)) throw error;
+          return false;
         }
-        if (!(peak < 0.02) || a !== b) throw Error(`Pulse subgroup verification failed (max difference ${peak}, ids ${a}/${b})`);
-      } catch (error) {
-        subgroup = false;
-        throw error;
       }
+      if (context >= 2 && has(15) && has(16))
+        await verify(DECODE, ids.subarray(0, 6), { decodeLast: true });
+      // WGSL does not guarantee linear lane mapping. Exercise the matmul
+      // four-lane transposes and attention's 16-wide XOR rows across tiles,
+      // including a final batch at a nonzero position when context permits.
+      const matmul = has(18) && has(21) ? MATMUL : 0;
+      const attention = gpu.adapter?.subgroupMinSize >= 16 && has(32) ? ATTENTION : 0;
+      const options = { batchSize: Math.min(batch, 80) };
+      if (matmul || attention) {
+        if (!await verify(matmul | attention, ids, options) && attention && matmul)
+          await verify(matmul, ids, options);
+      }
+      if (required && (subgroup & (DECODE | MATMUL)) !== (DECODE | MATMUL))
+        throw Error("Pulse subgroup kernels are unavailable");
     },
     async generate({
       messages, promptIds, maxTokens = 128, temperature = 0, topP = 1, topK = 0,

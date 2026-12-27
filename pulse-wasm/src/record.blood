@@ -243,15 +243,15 @@ pub fn patch(mut words: [u32], pos: u32, tokens: u32, core: u32, k: u32, subgrou
             },
             3 | 4 | 15 | 16 => {
                 let q8 = if id == 4 || id == 16 { 1 } else { 0 }
-                words[p] = (if subgroup != 0 { 15 } else { 3 }) + q8
+                words[p] = (if (subgroup & 1) != 0 { 15 } else { 3 }) + q8
             },
             5 | 18 => {
-                words[p] = if subgroup != 0 { 18 } else { 5 }
+                words[p] = if (subgroup & 2) != 0 { 18 } else { 5 }
                 words[p + 2] = ceil(tokens, 64)
                 words[args + 2] = tokens
             },
             20 | 21 => {
-                words[p] = if subgroup != 0 { 21 } else { 20 }
+                words[p] = if (subgroup & 2) != 0 { 21 } else { 20 }
                 words[p + 2] = ceil(tokens, 32)
                 words[args + 2] = tokens
             },
@@ -274,7 +274,7 @@ pub fn patch(mut words: [u32], pos: u32, tokens: u32, core: u32, k: u32, subgrou
             },
             31 | 32 => {
                 let gqa = words[args] / words[args + 1]
-                words[p] = if subgroup != 0 { 32 } else { 31 }
+                words[p] = if (subgroup & 4) != 0 { 32 } else { 31 }
                 words[p + 2] = ceil(tokens * gqa, 16)
                 words[args + 3] = pos
                 words[args + 5] = tokens
