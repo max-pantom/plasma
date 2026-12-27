@@ -1,0 +1,123 @@
+namespace pulse_text
+
+// Stop handling for generation loops: end-of-turn token ids, max tokens, and caller abort.
+// All hot-path operations are zero-allocation.
+
+/// Why a generation stopped (or None to keep generating).
+@derive(Copy, Eq)
+pub enum StopReason {
+    None
+    Eos
+    Length
+    Abort
+}
+
+/// Maps a stop reason to the contract's `finishReason` string (`"stop"`, `"length"`, `"abort"`, or `""`).
+pub fn StopReason.as_str(r: StopReason) -> str {
+    match r {
+        .None => ""
+        .Eos => "stop"
+        .Length => "length"
+        .Abort => "abort"
+    }
+}
+
+/// Result of inspecting one sampled token against the stop rules.
+/// `emit` is true when the token should be decoded and forwarded to the caller;
+/// `stop` is non-None when the generation loop should terminate after handling this step.
+@derive(Copy, Eq)
+pub struct StepOutcome {
+    pub emit: bool
+    pub stop: StopReason
+}
+
+/// Immutable stop configuration for one generation call.
+pub struct StopConfig {
+    pub eos_ids: Vec<u32>
+    pub max_tokens: u64
+    pub ignore_eos: bool
+}
+
+/// Default Qwen2.5 stop configuration (`<|im_end|>` = 151645, `<|endoftext|>` = 151643).
+pub fn StopConfig.qwen25(max_tokens: u64, ignore_eos: bool) -> StopConfig {
+    StopConfig {
+        eos_ids: [QWEN25_IM_END, QWEN25_ENDOFTEXT]
+        max_tokens: max_tokens
+        ignore_eos: ignore_eos
+    }
+}
+
+/// Builds a stop configuration from a resolved chat template's stop ids.
+pub fn StopConfig.from_template(tpl: ChatTemplate, max_tokens: u64, ignore_eos: bool) -> StopConfig {
+    StopConfig {
+        eos_ids: tpl.stop_ids()
+        max_tokens: max_tokens
+        ignore_eos: ignore_eos
+    }
+}
+
+/// True when `id` is in `cfg.eos_ids`.
+pub fn StopConfig.is_eos(cfg: StopConfig, id: u32) -> bool {
+    for i in 0..cfg.eos_ids.len() {
+        if cfg.eos_ids[i] == id { return true }
+    }
+    false
+}
+
+/// Mutable per-generation stop tracker. Reused across generations via `reset`.
+@derive(Copy)
+pub struct StopState {
+    pub generated: u64
+    pub aborted: bool
+    pub reason: StopReason
+}
+
+pub fn StopState.new() -> StopState {
+    StopState { generated: 0, aborted: false, reason: .None }
+}
+
+pub fn StopState.reset(mut s: StopState) {
+    s.generated = 0
+    s.aborted = false
+    s.reason = .None
+}
+
+/// Signals an external abort (for example from an AbortSignal or stop button).
+pub fn StopState.abort(mut s: StopState) {
+    s.aborted = true
+}
+
+/// Checks whether generation should stop before running the next forward step.
+/// Handles `aborted == true` and `max_tokens == 0` (or already reached).
+pub fn StopState.check_before_step(mut s: StopState, cfg: StopConfig) -> StopReason {
+    if s.aborted {
+        s.reason = .Abort
+        return .Abort
+    }
+    if s.generated >= cfg.max_tokens {
+        s.reason = .Length
+        return .Length
+    }
+    .None
+}
+
+/// Applies stop rules to a newly sampled token id.
+/// - If aborted, does not emit and stops with `.Abort`.
+/// - If `id` is an EOS/end-of-turn token and `!cfg.ignore_eos`, does not emit and stops with `.Eos`.
+/// - Otherwise counts the token, emits it, and stops with `.Length` if `max_tokens` is reached.
+pub fn StopState.on_token(mut s: StopState, cfg: StopConfig, id: u32) -> StepOutcome {
+    if s.aborted {
+        s.reason = .Abort
+        return StepOutcome { emit: false, stop: .Abort }
+    }
+    if !cfg.ignore_eos && cfg.is_eos(id) {
+        s.reason = .Eos
+        return StepOutcome { emit: false, stop: .Eos }
+    }
+    s.generated += 1
+    if s.generated >= cfg.max_tokens {
+        s.reason = .Length
+        return StepOutcome { emit: true, stop: .Length }
+    }
+    StepOutcome { emit: true, stop: .None }
+}

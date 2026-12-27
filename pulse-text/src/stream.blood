@@ -1,0 +1,167 @@
+namespace pulse_text
+
+// Streaming UTF-8 decoder for token-by-token LLM output.
+// Holds back an incomplete trailing UTF-8 sequence (1 to 3 bytes) in a fixed inline buffer
+// until subsequent tokens complete it, replaces malformed byte sequences using the Unicode /
+// WHATWG maximal-subpart rule (U+FFFD), and flushes any remaining incomplete bytes as U+FFFD
+// at end-of-stream. Zero heap allocations per token.
+
+/// Streaming UTF-8 decoder state. Holds at most 3 pending bytes inline.
+@derive(Copy)
+pub struct StreamDecoder {
+    pub pending: [u8; 4]
+    pub plen: u64
+}
+
+pub fn StreamDecoder.new() -> StreamDecoder {
+    StreamDecoder { pending: [0, 0, 0, 0], plen: 0 }
+}
+
+pub fn StreamDecoder.reset(mut d: StreamDecoder) {
+    d.plen = 0
+}
+
+pub fn StreamDecoder.pending_len(d: StreamDecoder) -> u64 {
+    d.plen
+}
+
+@inline(always)
+priv fn push_fffd(mut out: Vec<u8>) {
+    out.push(239)
+    out.push(191)
+    out.push(189)
+}
+
+@inline(always)
+priv fn vbyte(prev: [u8; 4], plen: u64, inc: [u8], idx: u64) -> u8 {
+    if idx < plen { prev[idx] } else { inc[idx - plen] }
+}
+
+/// Feeds raw token bytes into the decoder and appends valid UTF-8 bytes to `out`.
+/// Any incomplete multi-byte UTF-8 sequence at the end is buffered until the next push or `flush_into`.
+/// Output appended to `out` is always valid UTF-8. Zero heap allocations once `out` has capacity.
+pub fn StreamDecoder.push_bytes_into(mut d: StreamDecoder, incoming: [u8], mut out: Vec<u8>) {
+    if incoming.len() == 0 { return }
+    let prev: [u8; 4] = d.pending
+    let plen: u64 = d.plen
+    let total: u64 = plen + incoming.len()
+    let i: u64 = 0
+
+    // Fast path for pure ASCII prefix when no bytes are pending.
+    if plen == 0 {
+        while i < incoming.len() && incoming[i] < 128 {
+            out.push(incoming[i])
+            i += 1
+        }
+        if i == incoming.len() { return }
+    }
+
+    while i < total {
+        let b0: u8 = vbyte(prev, plen, incoming, i)
+        if b0 < 128 {
+            out.push(b0)
+            i += 1
+            continue
+        }
+        if b0 >= 194 && b0 <= 223 {
+            // 2-byte sequence: C2..DF 80..BF
+            if i + 1 >= total { break }
+            let b1: u8 = vbyte(prev, plen, incoming, i + 1)
+            if b1 >= 128 && b1 <= 191 {
+                out.push(b0)
+                out.push(b1)
+                i += 2
+            } else {
+                push_fffd(mut out)
+                i += 1
+            }
+            continue
+        }
+        if b0 >= 224 && b0 <= 239 {
+            // 3-byte sequence: E0 A0..BF 80..BF | E1..EC/EE..EF 80..BF 80..BF | ED 80..9F 80..BF
+            let lo1: u8 = if b0 == 224 { 160 } else { 128 }
+            let hi1: u8 = if b0 == 237 { 159 } else { 191 }
+            if i + 1 >= total { break }
+            let b1: u8 = vbyte(prev, plen, incoming, i + 1)
+            if b1 < lo1 || b1 > hi1 {
+                push_fffd(mut out)
+                i += 1
+                continue
+            }
+            if i + 2 >= total { break }
+            let b2: u8 = vbyte(prev, plen, incoming, i + 2)
+            if b2 >= 128 && b2 <= 191 {
+                out.push(b0)
+                out.push(b1)
+                out.push(b2)
+                i += 3
+            } else {
+                push_fffd(mut out)
+                i += 2
+            }
+            continue
+        }
+        if b0 >= 240 && b0 <= 244 {
+            // 4-byte sequence: F0 90..BF 80..BF 80..BF | F1..F3 80..BF^3 | F4 80..8F 80..BF^2
+            let lo1: u8 = if b0 == 240 { 144 } else { 128 }
+            let hi1: u8 = if b0 == 244 { 143 } else { 191 }
+            if i + 1 >= total { break }
+            let b1: u8 = vbyte(prev, plen, incoming, i + 1)
+            if b1 < lo1 || b1 > hi1 {
+                push_fffd(mut out)
+                i += 1
+                continue
+            }
+            if i + 2 >= total { break }
+            let b2: u8 = vbyte(prev, plen, incoming, i + 2)
+            if b2 < 128 || b2 > 191 {
+                push_fffd(mut out)
+                i += 2
+                continue
+            }
+            if i + 3 >= total { break }
+            let b3: u8 = vbyte(prev, plen, incoming, i + 3)
+            if b3 >= 128 && b3 <= 191 {
+                out.push(b0)
+                out.push(b1)
+                out.push(b2)
+                out.push(b3)
+                i += 4
+            } else {
+                push_fffd(mut out)
+                i += 3
+            }
+            continue
+        }
+        // Stray continuation byte (80..BF), overlong lead (C0..C1), or > U+10FFFF lead (F5..FF).
+        push_fffd(mut out)
+        i += 1
+    }
+
+    let rem: u64 = total - i
+    let next: [u8; 4] = [0, 0, 0, 0]
+    for k in 0..rem {
+        next[k] = vbyte(prev, plen, incoming, i + k)
+    }
+    d.pending = next
+    d.plen = rem
+}
+
+/// Decodes one token id from `t` and appends any newly completed UTF-8 bytes to `out`.
+/// Fails if `id` is not present in `t.vocab`. Zero heap allocations once `out` has capacity.
+pub fn StreamDecoder.push_token_into(mut d: StreamDecoder, t: plasma_tok.Tok, id: u32, mut out: Vec<u8>) fails { TextError } {
+    if !t.vocab.has(id.to_u64()) {
+        fail text_error("pulse-text: unknown token id $id")
+    }
+    let tk: [u8] = t.vocab.token(id)
+    d.push_bytes_into(tk, mut out)
+}
+
+/// Flushes any trailing incomplete UTF-8 sequence at end-of-stream as a single U+FFFD replacement character.
+/// Zero heap allocations once `out` has capacity.
+pub fn StreamDecoder.flush_into(mut d: StreamDecoder, mut out: Vec<u8>) {
+    if d.plen > 0 {
+        push_fffd(mut out)
+        d.plen = 0
+    }
+}

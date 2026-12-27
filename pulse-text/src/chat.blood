@@ -1,0 +1,207 @@
+namespace pulse_text
+
+// Qwen2.5 chat template rendered directly to token ids through `plasma_tok`.
+// Special tokens (`<|im_start|>`, `<|im_end|>`) are emitted only by the template itself;
+// message content is always encoded with `plasma_tok.SPECIAL_TEXT` and `add_special: false`,
+// so user text containing `<|im_end|>`, `<|im_start|>`, `<|endoftext|>`, etc. can never
+// forge a control token or end a turn.
+
+/// Qwen2.5 special token ids (also resolved dynamically from the tokenizer in `ChatTemplate.qwen25`).
+pub const QWEN25_ENDOFTEXT: u32 = 151643
+pub const QWEN25_IM_START: u32 = 151644
+pub const QWEN25_IM_END: u32 = 151645
+
+/// Qwen2.5 official default system prompt (from Qwen2.5-0.5B-Instruct `tokenizer_config.json`).
+pub const QWEN25_DEFAULT_SYSTEM: str = "You are Qwen, created by Alibaba Cloud. You are a helpful assistant."
+
+/// Conversation role for a chat message.
+@derive(Copy, Eq)
+pub enum Role {
+    System
+    User
+    Assistant
+}
+
+pub fn Role.as_str(r: Role) -> str {
+    match r {
+        .System => "system"
+        .User => "user"
+        .Assistant => "assistant"
+    }
+}
+
+/// Parses a role name (`"system"`, `"user"`, `"assistant"`).
+pub fn Role.from_str(s: str) -> Role fails { TextError } {
+    if s == "system" { return .System }
+    if s == "user" { return .User }
+    if s == "assistant" { return .Assistant }
+    fail text_error("pulse-text: unsupported chat role '$s' (expected system, user, or assistant)")
+}
+
+/// One message in a chat conversation.
+pub struct Message {
+    pub role: Role
+    pub content: str
+}
+
+/// Reusable scratch buffers for zero-allocation chat rendering after warm-up.
+pub struct ChatScratch {
+    pub buf: Vec<u8>
+    pub tok: plasma_tok.Scratch
+}
+
+pub fn ChatScratch.new() -> ChatScratch {
+    ChatScratch {
+        buf: Vec.with_capacity<u8>(1024)
+        tok: plasma_tok.Scratch.new()
+    }
+}
+
+pub fn ChatScratch.with_capacity(byte_cap: u64) -> ChatScratch {
+    ChatScratch {
+        buf: Vec.with_capacity<u8>(byte_cap)
+        tok: plasma_tok.Scratch.with_cache_for(byte_cap)
+    }
+}
+
+/// Resolved Qwen2.5 chat template bound to a vocabulary's token ids.
+pub struct ChatTemplate {
+    pub im_start: u32
+    pub im_end: u32
+    pub endoftext: u32
+    pub newline_ids: Vec<u32>
+    pub gen_prompt_ids: Vec<u32>
+    pub default_system_ids: Vec<u32>
+    pub default_system: str
+}
+
+priv fn push_str_bytes(mut out: Vec<u8>, s: str) {
+    for i in 0..s.len() {
+        out.push(s.byte(i))
+    }
+}
+
+/// Looks up an exact special token in `t.sp_all` by its literal byte string.
+priv fn find_special_id(t: plasma_tok.Tok, lit: str) -> u32 {
+    if lit.len() == 0 || !t.sp_all.any { return plasma_tok.NONE }
+    let b: Vec<u8> = Vec.with_capacity<u8>(lit.len())
+    push_str_bytes(mut b, lit)
+    if t.sp_all.first[b[0].to_u64()] == 0 { return plasma_tok.NONE }
+    let m: u64 = t.sp_all.match_at(t.vocab, b.view_of(), 0)
+    let id: u32 = (m & 4294967295).to_u32()
+    let mlen: u64 = m >> 32
+    if id != plasma_tok.NONE && mlen == b.len() { id } else { plasma_tok.NONE }
+}
+
+/// Encodes `role + "\n" + content` as plain text (no special tokens recognized) surrounded by
+/// the template's `<|im_start|>` and `<|im_end|>` + newline token ids.
+/// Concatenating `role + "\n"` with `content` before BPE ensures leading newlines in `content`
+/// merge with the header newline exactly as in Hugging Face's `apply_chat_template`.
+priv fn encode_turn(tpl: ChatTemplate, t: plasma_tok.Tok, role: Role, content: str, mut out: Vec<u32>, mut scratch: ChatScratch) fails { TextError } {
+    out.push(tpl.im_start)
+    scratch.buf.clear()
+    push_str_bytes(mut scratch.buf, role.as_str())
+    scratch.buf.push('\n')
+    push_str_bytes(mut scratch.buf, content)
+    let opts: plasma_tok.Options = plasma_tok.Options { special: plasma_tok.SPECIAL_TEXT, add_special: false }
+    try {
+        t.encode_into(scratch.buf.view_of(), opts, mut out, mut scratch.tok)?
+    } catch {
+        plasma_tok.LoadError { msg } => { fail text_error(msg) }
+    }
+    out.push(tpl.im_end)
+    for i in 0..tpl.newline_ids.len() {
+        out.push(tpl.newline_ids[i])
+    }
+}
+
+/// Builds the Qwen2.5 chat template using the official default system prompt.
+pub fn ChatTemplate.qwen25(t: plasma_tok.Tok) -> ChatTemplate fails { TextError } {
+    ChatTemplate.qwen25_with_system(t, QWEN25_DEFAULT_SYSTEM)?
+}
+
+/// Builds the Qwen2.5 chat template with a custom default system prompt (used when `messages` does
+/// not start with a `System` message).
+pub fn ChatTemplate.qwen25_with_system(t: plasma_tok.Tok, default_system: str) -> ChatTemplate fails { TextError } {
+    let im_start: u32 = find_special_id(t, "<|im_start|>")
+    if im_start == plasma_tok.NONE {
+        fail text_error("pulse-text: vocabulary is missing special token <|im_start|>")
+    }
+    let im_end: u32 = find_special_id(t, "<|im_end|>")
+    if im_end == plasma_tok.NONE {
+        fail text_error("pulse-text: vocabulary is missing special token <|im_end|>")
+    }
+    let endoftext: u32 = find_special_id(t, "<|endoftext|>")
+    let opts: plasma_tok.Options = plasma_tok.Options { special: plasma_tok.SPECIAL_TEXT, add_special: false }
+    let scratch: ChatScratch = ChatScratch.new()
+
+    let newline_ids: Vec<u32> = []
+    let nl: [u8; 1] = ['\n']
+    try {
+        t.encode_into(nl, opts, mut newline_ids, mut scratch.tok)?
+    } catch {
+        plasma_tok.LoadError { msg } => { fail text_error(msg) }
+    }
+
+    let gen_prompt_ids: Vec<u32> = [im_start]
+    scratch.buf.clear()
+    push_str_bytes(mut scratch.buf, "assistant\n")
+    try {
+        t.encode_into(scratch.buf.view_of(), opts, mut gen_prompt_ids, mut scratch.tok)?
+    } catch {
+        plasma_tok.LoadError { msg } => { fail text_error(msg) }
+    }
+
+    let tpl: ChatTemplate = ChatTemplate {
+        im_start: im_start
+        im_end: im_end
+        endoftext: endoftext
+        newline_ids: newline_ids
+        gen_prompt_ids: gen_prompt_ids
+        default_system_ids: []
+        default_system: default_system.clone()
+    }
+    let def_sys: Vec<u32> = []
+    encode_turn(tpl, t, .System, default_system, mut def_sys, mut scratch)?
+    tpl.default_system_ids = def_sys
+    tpl
+}
+
+/// Returns the end-of-turn / EOS stop token ids for this template (`<|im_end|>`, plus `<|endoftext|>` if present).
+pub fn ChatTemplate.stop_ids(tpl: ChatTemplate) -> Vec<u32> {
+    let ids: Vec<u32> = [tpl.im_end]
+    if tpl.endoftext != plasma_tok.NONE && tpl.endoftext != tpl.im_end {
+        ids.push(tpl.endoftext)
+    }
+    ids
+}
+
+/// Appends the rendered Qwen2.5 chat token ids for `messages` into `out`.
+/// Zero heap allocations once `out` and `scratch` have sufficient capacity.
+pub fn ChatTemplate.render_into(tpl: ChatTemplate, t: plasma_tok.Tok, messages: [Message], add_generation_prompt: bool, mut out: Vec<u32>, mut scratch: ChatScratch) fails { TextError } {
+    let has_leading_system: bool = messages.len() > 0 && messages[0].role == .System
+    if has_leading_system {
+        encode_turn(tpl, t, .System, messages[0].content, mut out, mut scratch)?
+    } else {
+        for i in 0..tpl.default_system_ids.len() {
+            out.push(tpl.default_system_ids[i])
+        }
+    }
+    let start: u64 = if has_leading_system { 1 } else { 0 }
+    for i in start..messages.len() {
+        encode_turn(tpl, t, messages[i].role, messages[i].content, mut out, mut scratch)?
+    }
+    if add_generation_prompt {
+        for i in 0..tpl.gen_prompt_ids.len() {
+            out.push(tpl.gen_prompt_ids[i])
+        }
+    }
+}
+
+/// Convenience allocating wrapper around `render_into`.
+pub fn ChatTemplate.render(tpl: ChatTemplate, t: plasma_tok.Tok, messages: [Message], add_generation_prompt: bool) -> Vec<u32> fails { TextError } {
+    let out: Vec<u32> = Vec.with_capacity<u32>(128)
+    let scratch: ChatScratch = ChatScratch.new()
+    tpl.render_into(t, messages, add_generation_prompt, mut out, mut scratch)?
+    out
+}
