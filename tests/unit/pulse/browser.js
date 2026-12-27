@@ -1,0 +1,140 @@
+async function run({ full, subgroup, split }) {
+  const { load } = await import("/pulse-wasm/js/pulse.js");
+  let device, loss;
+  let previousStage;
+  const requestDevice = GPUAdapter.prototype.requestDevice;
+  GPUAdapter.prototype.requestDevice = async function (...args) {
+    device = await requestDevice.apply(this, args);
+    return device;
+  };
+  const options = {
+    wasmUrl: "/pulse.wasm", tokenizerUrl: "/vocab/qwen2.5.tokenizer.json", modelUrl: "/model.gguf",
+    subgroups: subgroup, bindingLimit: split ? 128 * 1024 ** 2 : undefined,
+    cacheWeights: false, profile: true,
+    onProgress({ stage, loaded }) {
+      if (stage !== previousStage && stage !== "upload" && stage !== "download") console.log(stage, loaded);
+      previousStage = stage;
+    },
+    onDeviceLost(error) { loss = error; },
+  };
+  let engine;
+  try { engine = await load(options); }
+  finally { GPUAdapter.prototype.requestDevice = requestDevice; }
+  try {
+    const info = engine.info();
+    console.log(JSON.stringify({ ...info, limit: info.limits.maxStorageBufferBindingSize }));
+    if (!/apple/i.test(info.adapter)) throw Error("Physical Apple GPU required");
+    if (subgroup !== info.subgroup) throw Error("Unexpected subgroup path");
+    const limit = info.limits.maxStorageBufferBindingSize;
+    if (split ? limit !== 128 * 1024 ** 2 : limit < 136134656) throw Error("Wrong device binding limit for this test");
+    const promptIds = Uint32Array.of(785, 6722, 315, 9625, 374);
+    const start = await engine.generate({ promptIds, maxTokens: 4 });
+    if (start.ids[0] !== 12095) throw Error(`Expected Paris (12095), got ${start.ids[0]}`);
+    console.log(JSON.stringify(start));
+    const controller = new AbortController();
+    const stopped = await engine.generate({ promptIds, maxTokens: 10, signal: controller.signal,
+      onToken: () => controller.abort() });
+    if (stopped.finishReason !== "abort" || stopped.ids.length !== 1 || stopped.stats.decodeTokensPerSec !== 0)
+      throw Error("Abort or single-token speed contract failed");
+    try {
+      await engine.generate({ promptIds: new Uint32Array(info.contextLength + 1), maxTokens: 1 });
+      throw Error("Oversized context accepted");
+    } catch (error) {
+      if (!/context limit/.test(error.message)) throw error;
+    }
+    for (const topK of [20, 40, 0]) {
+      const params = { promptIds, maxTokens: 3, temperature: 0.7, topP: 0.85, topK, seed: 123, ignoreEos: true };
+      const first = await engine.generate(params);
+      const second = await engine.generate(params);
+      if (first.ids.length !== 3 || !first.ids.every((id, i) => id === second.ids[i]))
+        throw Error(`Pulse sampling is not deterministic for topK=${topK}`);
+    }
+    if (full) await compare(engine);
+    const timing = { promptIds: Uint32Array.from({ length: 128 }, (_, i) => promptIds[i % promptIds.length]),
+      maxTokens: 24, ignoreEos: true };
+    await engine.generate(timing);
+    const samples = [];
+    for (let i = 0; i < 5; i++) samples.push((await engine.generate(timing)).stats);
+    const median = values => values.sort((a, b) => a - b)[Math.floor(values.length / 2)];
+    const allSteps = samples.flatMap(sample => sample.steps);
+    const mean = Object.fromEntries(Object.keys(allSteps[0]).map(key =>
+      [key, allSteps[0][key] === null ? null : allSteps.reduce((sum, step) => sum + step[key], 0) / allSteps.length]));
+    const tps = samples.map(s => s.decodeTokensPerSec);
+    const ttft = samples.map(s => s.ttftMs);
+    const prefill = samples.map(s => 128000 / s.prefillMs);
+    const performance = {
+      decodeTokensPerSec: median(tps), tpsRange: [Math.min(...tps), Math.max(...tps)],
+      ttftMs: median(ttft), ttftRange: [Math.min(...ttft), Math.max(...ttft)],
+      prefillTokensPerSec: median(prefill), prefillRange: [Math.min(...prefill), Math.max(...prefill)],
+      gpuBytes: engine.info().gpuBytes, mean,
+    };
+    device.destroy();
+    const error = await engine.lost;
+    if (error !== loss || !/device lost/i.test(error.message)) throw Error("Device loss was not reported through both APIs");
+    try {
+      await engine.generate({ promptIds, maxTokens: 1 });
+      throw Error("Device loss allowed generation");
+    } catch (error) {
+      if (error !== loss) throw error;
+    }
+    return performance;
+  } finally { engine.unload(); }
+}
+
+async function compare(engine) {
+  const reference = await (await fetch("/reference/cases.json")).json();
+  const floats = async path => new Float32Array(await (await fetch("/reference/" + path)).arrayBuffer());
+  const ids = Uint32Array.from(reference[0].ids);
+  const prefillTrace = await engine.debugLogits(ids, { trace: true });
+  const decodeTrace = await engine.debugLogits(ids, { trace: true, decodeLast: true });
+  const discrepancy = (a, b) => {
+    if (a.length !== b.length) throw Error(`Array size mismatch ${a.length}/${b.length}`);
+    let peak = 0, relative = 0;
+    for (let i = 0; i < a.length; i++) {
+      const delta = Math.abs(a[i] - b[i]);
+      peak = Math.max(peak, delta);
+      relative = Math.max(relative, delta / Math.max(1, Math.abs(b[i])));
+    }
+    return { peak, relative };
+  };
+  for (let i = 0; i < prefillTrace.activations.length; i++) {
+    const { name, values } = prefillTrace.activations[i];
+    const target = await floats(`trace/${i}_${name}.f32`);
+    const prefill = discrepancy(values, target);
+    const decode = discrepancy(decodeTrace.activations[i].values,
+      target.subarray(-decodeTrace.activations[i].values.length));
+    console.log(name, JSON.stringify({ prefill, decode }));
+    if (!(prefill.relative < 0.003 && decode.relative < 0.003)) throw Error(`Activation mismatch at ${name}`);
+  }
+  const decodeLogits = discrepancy(decodeTrace.logits, await floats("logits-0.f32"));
+  console.log("decode logits", JSON.stringify(decodeLogits));
+  if (!(decodeLogits.peak < 0.04)) throw Error("Decode logit mismatch");
+  const failures = [];
+  for (let i = 0; i < reference.length; i++) {
+    const { name, ids, greedy, top } = reference[i];
+    const promptIds = Uint32Array.from(ids);
+    const expected = await floats(`logits-${i}.f32`);
+    const errors = [];
+    for (const batchSize of [1, 7, 19, 32]) {
+      const logits = await engine.debugLogits(promptIds, { batchSize });
+      const error = discrepancy(logits, expected);
+      errors.push(error.peak);
+      let best = 0;
+      for (let j = 1; j < logits.length; j++) if (logits[j] > logits[best]) best = j;
+      if (best !== greedy[0]) failures.push(`${name}: first token at batch ${batchSize} was ${best}, expected ${greedy[0]}, GPU logits ${logits[best]}/${logits[greedy[0]]}`);
+      if (!(error.peak < 0.04)) failures.push(`${name}: batch ${batchSize}, logit error ${error.peak}`);
+    }
+    const result = await engine.generate({ promptIds, maxTokens: greedy.length });
+    const got = Array.from(result.ids);
+    const wanted = greedy.at(-1) === 151645 ? greedy.slice(0, -1) : greedy;
+    let difference = wanted.findIndex((id, index) => got[index] !== id);
+    if (difference < 0 && got.length !== wanted.length) difference = wanted.length;
+    if (difference >= 0) {
+      const logits = await engine.debugLogits(Uint32Array.from([...ids, ...wanted.slice(0, difference)]));
+      const a = wanted[difference], b = got[difference];
+      failures.push(`${name} token ${difference}: CPU ${a} GPU ${b}, GPU logits ${logits[a]}/${logits[b]}, CPU top ${JSON.stringify(top[difference])}`);
+    }
+    console.log(name, `${difference < 0 ? got.length + "/" + wanted.length : "mismatch at " + difference}; max logits error by batch [1,7,19,32]: ${errors.map(e => e.toFixed(6)).join(", ")}`);
+  }
+  if (failures.length) throw Error(failures.join("\n"));
+}

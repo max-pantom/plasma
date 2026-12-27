@@ -153,3 +153,11 @@ The page was meant to use Primitive Systems (P8); that library's hosted API and 
 * tiktoken encodings (gpt2, cl100k_base, o200k_base): MIT.
 * Benchmark corpus: wikitext-103 (CC BY-SA 3.0), downloaded into the gitignored `data/` by `scripts/setup.sh`.
 * Regex engine: Blood's `regex` package (Unicode 16.0.0 tables). NFC tables: Python `unicodedata`, Unicode 17.0.0.
+
+## Pulse browser inference
+
+Pulse runs Qwen2.5-0.5B-Instruct Q4_0 with Blood compiled to WASM and Vein kernels on WebGPU. The engine streams GGUF weights through Blood to the GPU and uses Cell for chat tokenization.
+
+Run `scripts/deploy-pulse-demo.sh --build-only` to assemble `demo-pulse/dist`, then serve that directory on localhost or a secure origin. The demo fetches the model on demand and uses Cache Storage for later loads when available. Open `?mock=1` to exercise the interface with the mock engine.
+
+See the [Pulse engine guide](pulse-wasm/README.md) for the API, staging layout, and integration tests against the native CPU reference.

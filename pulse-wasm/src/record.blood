@@ -1,0 +1,211 @@
+namespace pulse_wasm
+
+fn binding(handle: u32, size: u32) -> vein.Binding {
+    vein.Binding { handle, offset: 0, size }
+}
+
+fn buf(handles: [u32], index: u32) -> vein.Binding {
+    let p = index.to_u64() * 2
+    binding(handles[p], handles[p + 1])
+}
+
+fn ceil(n: u32, d: u32) -> u32 { (n + d - 1) / d }
+
+@derive(Copy)
+struct Recorder {
+    pub cursor: vein.Device
+    pub commands: u32
+}
+
+fn Recorder.emit(mut r: Recorder, mut words: [u32], id: u32, binds: [vein.Binding], params: [u32], x: u32, y: u32, z: u32) fails { pulse.PulseError } {
+    if !r.cursor.dispatch(mut words, id, binds, params, x, y, z) {
+        fail pulse.PulseError { msg: "Pulse command list exceeded its capacity" }
+    }
+    r.commands += 1
+}
+
+// Weight entries: tensor, row base/count, data handle/size, scale handle/size.
+// Trace entries: command count and the buffer holding that checkpoint.
+@export("pulse_record")
+pub fn record(prefix: [u8], context: u32, batch: u32, decode: u32, handles: [u32], weights: [u32], mut words: [u32], mut trace: [u32], mut err: [u8]) -> u32 {
+    try {
+        let .Some(g) = pulse.parse_gguf(prefix, 0)? else { return 0 }
+        let plan = pulse.Plan.new(g, context.to_u64(), batch.to_u64())?
+        write_plan(plan, decode != 0, handles, weights, mut words, mut trace)?
+    } catch {
+        pulse.PulseError { msg } => { put_error(msg, mut err); 0 }
+    }
+}
+
+fn write_plan(plan: pulse.Plan, decode: bool, handles: [u32], weights: [u32], mut words: [u32], mut trace: [u32]) -> u32 fails { pulse.PulseError } {
+    let r = Recorder { cursor: vein.Device {}, commands: 0 }
+    let t: u32 = if decode { 1 } else { plan.max_batch.to_u32() }
+    let ops: [pulse.Op] = if decode { plan.decode.view_of() } else { plan.prefill.view_of() }
+    let qh = plan.n_heads.to_u32()
+    let kh = plan.n_kv_heads.to_u32()
+    let hd = plan.head_dim.to_u32()
+    let head_input: u32 = 0
+    let current = pulse.B_X
+    let point: u64 = 2
+    let residual: u32 = 0
+    for i in 0..ops.len() {
+        let op: pulse.Op = ops[i]
+        if op.head && trace[0] == 0 {
+            trace[0] = r.cursor.used.to_u32()
+        }
+        let a = buf(handles, if op.a == pulse.B_X { current } else { op.a })
+        let out = buf(handles, if op.out == pulse.B_X { current } else { op.out })
+        let width = op.n_in.to_u32()
+        let dst = op.n_out.to_u32()
+        match op.kind {
+            .Embed | .MatMul => {
+                let add = if op.kind == .MatMul && !op.head && ops[i + 1].kind == .Add { 2 } else if op.bias != pulse.NO_TENSOR { 1 } else { 0 }
+                let add_buf = if add == 2 { buf(handles, current) } else { buf(handles, pulse.B_LAST) }
+                let target = if add == 2 { buf(handles, if current == pulse.B_X { pulse.B_PROJ } else { pulse.B_X }) } else { out }
+                for s in 0..weights.len() / 7 {
+                    let p = s * 7
+                    let tensor = weights[p].to_u64()
+                    if tensor != op.weight { continue }
+                    let base = weights[p + 1]
+                    let rows = weights[p + 2]
+                    let data = binding(weights[p + 3], weights[p + 4])
+                    let scales = binding(weights[p + 5], weights[p + 6])
+                    // Quant payload is 16 or 32 bytes per block.
+                    let q8: u32 = if data.size.to_u64() == rows.to_u64() * width.to_u64() { 1 } else { 0 }
+                    if op.kind == .Embed {
+                        r.emit(mut words, 1 + q8, [scales, data, a, target], [width, t, base, rows], ceil(width, 128), t, 1)?
+                    } else {
+                        let b = if add == 1 { weight_data(weights, op.bias) } else { add_buf }
+                        let single = decode || op.one_row
+                        let n = if op.one_row { 1 } else { t }
+                        let id = if single { 3 } else { 5 }
+                        r.emit(mut words, id + q8, [scales, data, a, b, target], [width, rows, n, 0, dst, base, add], ceil(rows, 4), if single { 1 } else { ceil(t, 4) }, 1)?
+                    }
+                }
+                if add == 2 {
+                    current = if current == pulse.B_X { pulse.B_PROJ } else { pulse.B_X }
+                    residual += 1
+                }
+                if op.kind == .Embed || (add == 2 && residual % 2 == 0) {
+                    trace[point] = r.commands
+                    trace[point + 1] = target.handle
+                    point += 2
+                }
+            },
+            .RmsNorm => {
+                let input = if op.head { buf(handles, current) } else { a }
+                r.emit(mut words, 7, [input, weight_data(weights, op.weight), out], [width, head_input, plan.rms_eps.to_bits()], if op.head { 1 } else { t }, 1, 1)?
+                if op.head {
+                    trace[point] = r.commands
+                    trace[point + 1] = out.handle
+                    point += 2
+                }
+            },
+            .Rope => {
+                if op.a == pulse.B_Q {
+                    let layer = op.layer.to_u64()
+                    r.emit(mut words, 8, [a, buf(handles, pulse.B_K), buf(handles, pulse.B_V), buf(handles, pulse.k_cache(layer)), buf(handles, pulse.v_cache(layer))], [qh, kh, hd, hd, 0, t, plan.rope_base.to_bits()], ceil(hd, 128), qh, t)?
+                }
+            },
+            .Attention => {
+                let scale: f32 = 1.0 / hd.to_f32().sqrt()
+                r.emit(mut words, 9, [a, buf(handles, op.b), buf(handles, op.c), out], [qh, kh, hd, 0, scale.to_bits()], qh, t, 1)?
+            },
+            .SiluMul => {
+                r.emit(mut words, 11, [a, buf(handles, op.b), out], [width, t], ceil(width * t, 128), 1, 1)?
+            },
+            .SelectLast => { head_input = t - 1 },
+            .KvWrite | .Add => {},
+        }
+    }
+    trace[1] = ((point - 2) / 2).to_u32()
+    r.cursor.used.to_u32()
+}
+
+fn weight_data(weights: [u32], tensor: u64) -> vein.Binding {
+    for i in 0..weights.len() / 7 {
+        let p = i * 7
+        if weights[p].to_u64() == tensor { return binding(weights[p + 3], weights[p + 4]) }
+    }
+    binding(0, 0)
+}
+
+@export("pulse_select")
+pub fn select(mut words: [u32], vocab: u32, logits: u32, tiles: u32, token: u32, k: u32) -> u32 {
+    let r = Recorder { cursor: vein.Device {}, commands: 0 }
+    let count = ceil(vocab, 1024)
+    let tile = binding(tiles, count * k * 8)
+    try {
+        r.emit(mut words, 13, [binding(logits, vocab * 4), tile], [vocab, k], count, 1, 1)?
+        r.emit(mut words, 14, [tile, binding(token, k * 8)], [count, k], 1, 1, 1)?
+        r.cursor.used.to_u32()
+    } catch {
+        pulse.PulseError { msg } => { 0 }
+    }
+}
+
+// The structural fields and binding windows stay fixed. Patch only the
+// position and active row counts, plus the selector width for this generation.
+@export("pulse_patch")
+pub fn patch(mut words: [u32], pos: u32, tokens: u32, core: u32, k: u32, subgroup: u32) {
+    let p: u64 = 0
+    while p < words.len() {
+        let id = words[p]
+        let args = p + 6 + words[p + 4].to_u64() * 3
+        match id {
+            1 | 2 => {
+                words[p + 2] = tokens
+                words[args + 1] = tokens
+            },
+            3 | 4 | 15 | 16 => {
+                let q8 = if id == 4 || id == 16 { 1 } else { 0 }
+                words[p] = (if subgroup != 0 { 15 } else { 3 }) + q8
+            },
+            5 | 6 => {
+                words[p + 2] = ceil(tokens, 4)
+                words[args + 2] = tokens
+            },
+            7 => {
+                if p < core.to_u64() { words[p + 1] = tokens }
+                else { words[args + 1] = tokens - 1 }
+            },
+            8 => {
+                words[p + 3] = tokens
+                words[args + 4] = pos
+                words[args + 5] = tokens
+            },
+            9 => {
+                words[p + 2] = tokens
+                words[args + 3] = pos
+            },
+            11 => {
+                words[p + 1] = ceil(words[args] * tokens, 128)
+                words[args + 1] = tokens
+            },
+            13 | 14 => { words[args + 1] = k },
+            _ => {},
+        }
+        p = args + words[p + 5].to_u64()
+    }
+}
+
+@export("pulse_position_offsets")
+pub fn position_offsets(words: [u32], mut offsets: [u32]) -> u32 {
+    let p: u64 = 0
+    let count: u64 = 0
+    while p < words.len() {
+        let args = p + 6 + words[p + 4].to_u64() * 3
+        if words[p] == 8 || words[p] == 9 {
+            if count == offsets.len() { return 4294967295 }
+            offsets[count] = (args + (if words[p] == 8 { 4 } else { 3 })).to_u32()
+            count += 1
+        }
+        p = args + words[p + 5].to_u64()
+    }
+    count.to_u32()
+}
+
+@export("pulse_position")
+pub fn position(mut words: [u32], offsets: [u32], pos: u32) {
+    for offset in offsets { words[offset.to_u64()] = pos }
+}

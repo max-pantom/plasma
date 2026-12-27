@@ -1,0 +1,595 @@
+import { createDevice } from "../../vein/js/capillary.js";
+
+const CACHE = "plasma-pulse-weights-v1";
+const CHUNK = 1 << 20;
+const HEADER_LIMIT = 16 * CHUNK;
+const MAX_COMMANDS = 2048;
+const COMMAND_WORDS = MAX_COMMANDS * 32;
+const decoder = new TextDecoder();
+
+async function fetchAsset(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw Error(`Pulse download failed for ${url} (HTTP ${response.status})`);
+  return response;
+}
+
+export async function isWeightsCached(url) {
+  try { return Boolean(await (await caches.open(CACHE)).match(url)); }
+  catch { return false; }
+}
+
+export async function clearWeightsCache() {
+  try { return await caches.delete(CACHE); }
+  catch { return false; }
+}
+
+async function weightSource(url, cacheWeights) {
+  const cache = cacheWeights ? await globalThis.caches?.open(CACHE).catch(() => null) : null;
+  const hit = await cache?.match(url).catch(() => null);
+  const response = hit ?? await fetchAsset(url);
+  if (!response.body) throw Error("Pulse model response has no stream");
+  // Use backpressure from Cache Storage instead of teeing an unbounded stream.
+  let writer, saved;
+  if (cache && !hit) {
+    const stream = new TransformStream();
+    writer = stream.writable.getWriter();
+    saved = cache.put(url, new Response(stream.readable, { headers: response.headers }))
+      .then(() => true, () => false);
+  }
+  return {
+    response,
+    cached: Boolean(hit),
+    async write(bytes) {
+      if (writer) try { await writer.write(bytes); } catch { writer = null; }
+    },
+    async finish(ok) {
+      if (writer) await (ok ? writer.close() : writer.abort()).catch(() => {});
+      return Boolean(await saved) || Boolean(hit);
+    },
+  };
+}
+
+function memoryIO(wasm) {
+  const { memory } = wasm;
+  return {
+    alloc(size) {
+      const p = wasm.blood_alloc(size, 16) >>> 0;
+      if (!p) throw Error(`Pulse WASM allocation failed (${size} bytes)`);
+      return p;
+    },
+    bytes: (p, n) => new Uint8Array(memory.buffer, p, n),
+    words: (p, n) => new Uint32Array(memory.buffer, p, n),
+    floats: (p, n) => new Float32Array(memory.buffer, p, n),
+    free: (p, n) => wasm.blood_free(p, n),
+    string(p, n) {
+      const view = this.bytes(p, n);
+      const end = view.indexOf(0);
+      return decoder.decode(end < 0 ? view : view.subarray(0, end));
+    },
+  };
+}
+
+async function streamModel(wasm, io, gpu, options, progress, err) {
+  const { modelUrl, cacheWeights = true, contextLength, prefillBatchSize } = options;
+  const source = await weightSource(new URL(modelUrl, location.href).href, cacheWeights);
+  const { response } = source;
+  const total = Number(response.headers.get("content-length") ?? 0);
+  const reader = response.body.getReader();
+  let downloaded = 0, chunk, pos = 0, ok = false;
+  const temps = [];
+  const alloc = size => {
+    const p = io.alloc(size);
+    temps.push([p, size]);
+    return p;
+  };
+  async function next() {
+    gpu.ready();
+    do {
+      const item = await reader.read();
+      if (item.done) { chunk = undefined; return false; }
+      chunk = item.value;
+    } while (!chunk.length);
+    pos = 0;
+    downloaded += chunk.length;
+    await source.write(chunk);
+    progress(source.cached ? "cache" : "download", downloaded, total);
+    return true;
+  }
+
+  try {
+    const headerWords = 7 + 13 + 2 * 256;
+    const shardWords = 9 * 8192;
+    const hdr = alloc(headerWords * 4);
+    const table = alloc(shardWords * 4);
+    const name = alloc(512);
+    let prefixSize = 0;
+    let cap = 65536;
+    let prefix = io.alloc(cap);
+    try {
+      for (;;) {
+        while (prefixSize < cap && (chunk && pos < chunk.length || await next())) {
+          const n = Math.min(cap - prefixSize, chunk.length - pos);
+          io.bytes(prefix + prefixSize, n).set(chunk.subarray(pos, pos + n));
+          prefixSize += n;
+          pos += n;
+        }
+        const limit = Math.min(gpu.limits.maxBufferSize, gpu.limits.maxStorageBufferBindingSize);
+        const status = wasm.pulse_layout(prefix, prefixSize, BigInt(total), contextLength, prefillBatchSize,
+          limit, gpu.limits.maxComputeWorkgroupsPerDimension, hdr, headerWords, table, shardWords, name, 512, err, 1024);
+        if (status === 1) break;
+        if (status === 2) throw Error(io.string(err, 1024));
+        if (prefixSize < cap || cap >= HEADER_LIMIT) throw Error("Pulse GGUF header is truncated or exceeds 16 MiB");
+        const larger = io.alloc(cap * 2);
+        io.bytes(larger, prefixSize).set(io.bytes(prefix, prefixSize));
+        io.free(prefix, cap);
+        prefix = larger;
+        cap *= 2;
+      }
+
+      const [vocab, layers, context, batch, eos, nbuf, count] = io.words(hdr, 7);
+      const handles = alloc(nbuf * 8);
+      const weights = alloc(count * 28);
+      const bindings = io.words(handles, nbuf * 2);
+      const sizes = io.words(hdr + 28, nbuf);
+      const rows = io.words(weights, count * 7);
+      const shards = [];
+      gpu.device.pushErrorScope("out-of-memory");
+      gpu.device.pushErrorScope("validation");
+      let graph;
+      try {
+        for (let i = 0; i < nbuf; i++) {
+          bindings[i * 2] = gpu.alloc(sizes[i]);
+          bindings[i * 2 + 1] = sizes[i];
+        }
+        const tiles = gpu.alloc(Math.ceil(vocab / 1024) * 32 * 8);
+        const selected = gpu.alloc(32 * 8);
+        const tableView = io.words(table, count * 9);
+        for (let i = 0; i < count; i++) {
+          const [tensor, type, base, n, low, high, bytes, dataBytes, scaleBytes] = tableView.subarray(i * 9, i * 9 + 9);
+          const data = gpu.alloc(dataBytes);
+          const scales = scaleBytes ? gpu.alloc(scaleBytes) : 0;
+          rows.set([tensor, base, n, data, dataBytes, scales, scaleBytes], i * 7);
+          shards.push({ type, offset: high * 0x100000000 + low, bytes, data, scales });
+        }
+        graph = {
+          ident: io.string(name, 512), vocab, layers, context, batch, eos, tiles, selected,
+          ids: bindings[0], logits: bindings[24], width: sizes[1] / (batch * 4),
+          lists: [],
+        };
+      } finally {
+        const validation = await gpu.device.popErrorScope();
+        const oom = await gpu.device.popErrorScope();
+        if (oom) throw Error("Pulse: too little GPU memory to allocate the model and KV cache");
+        if (validation) throw Error(`Pulse GPU buffer allocation failed: ${validation.message}`);
+      }
+
+      // Save the command lists before dropping the GGUF header. Only position
+      // and active row counts vary within a list.
+      const traceWords = 2 + 2 * (layers + 2);
+      const tracePtr = alloc(traceWords * 4);
+      for (const decode of [0, 1]) {
+        const ptr = io.alloc(COMMAND_WORDS * 4);
+        const words = wasm.pulse_record(prefix, prefixSize, context, batch, decode,
+          handles, nbuf * 2, weights, count * 7, ptr, COMMAND_WORDS, tracePtr, traceWords, err, 1024);
+        if (!words) throw Error(io.string(err, 1024) || "Pulse could not record its model plan");
+        const tail = wasm.pulse_select(ptr + words * 4, COMMAND_WORDS - words,
+          vocab, graph.logits, graph.tiles, graph.selected, 32);
+        if (!tail) throw Error("Pulse could not record token selection");
+        const trace = io.words(tracePtr, traceWords).slice();
+        const list = { ptr, words, tail, core: trace[0], trace };
+        if (decode) {
+          list.offsetCount = layers * 2;
+          list.offsets = io.alloc(list.offsetCount * 4);
+          if (wasm.pulse_position_offsets(ptr, words, list.offsets, list.offsetCount) !== list.offsetCount)
+            throw Error("Pulse decode list is missing KV position fields");
+        }
+        graph.lists.push(list);
+      }
+
+      // Replay the already-read prefix, followed by the remainder of the
+      // response. Each conversion chunk ends on complete units for Blood.
+      const input = alloc(CHUNK);
+      const dataOut = alloc(CHUNK * 2);
+      const scalesOut = alloc(CHUNK);
+      let fileAt = 0;
+      let prefixAt = 0;
+      async function consume(n, dst) {
+        while (n) {
+          const fromPrefix = prefixAt < prefixSize;
+          if (!fromPrefix && (!chunk || pos === chunk.length) && !await next())
+            throw Error("Pulse GGUF tensor data is truncated");
+          const available = fromPrefix ? prefixSize - prefixAt : chunk.length - pos;
+          const take = Math.min(n, available);
+          if (dst) {
+            const bytes = fromPrefix ? io.bytes(prefix + prefixAt, take) : chunk.subarray(pos, pos + take);
+            io.bytes(dst, take).set(bytes);
+            dst += take;
+          }
+          if (fromPrefix) prefixAt += take;
+          else pos += take;
+          n -= take;
+          fileAt += take;
+        }
+      }
+
+      shards.sort((a, b) => a.offset - b.offset);
+      progress("upload", 0, total);
+      let queued = 0;
+      for (const shard of shards) {
+        if (shard.offset < fileAt) throw Error("Pulse GGUF contains overlapping weights");
+        await consume(shard.offset - fileAt, 0);
+        const { type } = shard;
+        const unit = type === 2 ? 18 : type === 8 ? 34 : type === 0 ? 4 : 2;
+        const group = shard.scales ? unit * 2 : unit;
+        const step = CHUNK - CHUNK % group;
+        let d = 0, s = 0;
+        for (let remaining = shard.bytes; remaining;) {
+          const take = Math.min(remaining, step);
+          await consume(take, input);
+          const units = take / unit;
+          const dataBytes = units * (type === 2 ? 16 : type === 8 ? 32 : 4);
+          const scaleBytes = shard.scales ? Math.ceil(units / 2) * 4 : 0;
+          if (!wasm.pulse_convert(input, take, type, dataOut, dataBytes, scalesOut, scaleBytes))
+            throw Error("Pulse GGUF weight conversion failed");
+          gpu.upload(shard.data, dataOut, dataBytes, d);
+          if (scaleBytes) gpu.upload(shard.scales, scalesOut, scaleBytes, s);
+          d += dataBytes;
+          s += scaleBytes;
+          remaining -= take;
+          queued += dataBytes + scaleBytes;
+          if (queued >= 32 * CHUNK) {
+            await gpu.device.queue.onSubmittedWorkDone();
+            queued = 0;
+            progress("upload", fileAt, total);
+          }
+        }
+      }
+      while (await next()) { /* Drain trailing file padding into the cache. */ }
+      if (total && total !== downloaded) throw Error("Pulse GGUF file length differs from Content-Length");
+      await gpu.device.queue.onSubmittedWorkDone();
+      gpu.ready();
+      ok = true;
+      graph.cached = source.cached;
+      graph.cacheAvailable = await source.finish(true);
+      graph.downloadBytes = downloaded;
+      return graph;
+    } finally { io.free(prefix, cap); }
+  } finally {
+    if (!ok) {
+      await reader.cancel().catch(() => {});
+      await source.finish(false);
+    }
+    reader.releaseLock();
+    for (const [ptr, size] of temps) io.free(ptr, size);
+  }
+}
+
+export async function load({
+  wasmUrl, modelUrl, tokenizerUrl, kernelsUrl, onProgress, onDeviceLost,
+  contextLength = 4096, prefillBatchSize = 32,
+  subgroups = "auto", bindingLimit, cacheWeights = true, profile = false,
+}) {
+  for (const [name, value] of Object.entries({ contextLength, prefillBatchSize })) {
+    if (!Number.isInteger(value) || value < 1 || value > 32768) throw RangeError(`Invalid Pulse ${name}`);
+  }
+  const loadedAt = performance.now();
+  const progress = (stage, loaded = 0, total = 0) => onProgress?.({ stage, loaded, total });
+  progress("wasm");
+  const binary = await (await fetchAsset(wasmUrl)).arrayBuffer();
+  const { instance: { exports: wasm } } = await WebAssembly.instantiate(binary);
+  wasm.__wasm_call_ctors?.();
+  const io = memoryIO(wasm);
+  let lose;
+  const lost = new Promise(resolve => { lose = resolve; });
+  const gpu = await createDevice(wasm.memory, {
+    manifestUrl: kernelsUrl, maxCommands: MAX_COMMANDS, bindingLimit,
+    optionalFeatures: [...(subgroups === false ? [] : ["subgroups"]), ...(profile ? ["timestamp-query"] : [])],
+    onLost(error) { lose(error); onDeviceLost?.(error); },
+  });
+  try {
+    const err = io.alloc(1024);
+    const graph = await streamModel(wasm, io, gpu, {
+      modelUrl, contextLength, prefillBatchSize, cacheWeights,
+    }, progress, err);
+    progress("tokenizer");
+    const tokenizer = await loadText(wasm, io, tokenizerUrl, err, graph.context);
+    const engine = makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile);
+    if (subgroups !== false && gpu.kernels.has(15) && gpu.kernels.has(16)) {
+      try { await engine.verifySubgroups(); }
+      catch (error) { gpu.ready(); if (subgroups === true) throw error; }
+    } else if (subgroups === true) throw Error("Pulse subgroup kernels are unavailable");
+    engine.loadMs = performance.now() - loadedAt;
+    engine.wasmBytes = binary.byteLength;
+    progress("ready", graph.downloadBytes, graph.downloadBytes);
+    return engine;
+  } catch (error) {
+    gpu.destroy();
+    throw error;
+  }
+}
+
+async function loadText(wasm, io, url, err, context) {
+  const vocabulary = new Uint8Array(await (await fetchAsset(url)).arrayBuffer());
+  const source = io.alloc(vocabulary.length);
+  const sizes = io.alloc(32);
+  const empty = [0, 0, 0, 0, 0, 0, 0, 0];
+  let packed, eot, eos, arena, tokenRanges, count;
+  try {
+    io.bytes(source, vocabulary.length).set(vocabulary);
+    const args = [source, vocabulary.length];
+    if (wasm.pulse_pack(...args, ...empty, sizes, 8, err, 1024) !== 1)
+      throw Error(io.string(err, 1024) || "Pulse vocabulary sizing failed");
+    let arenaLength;
+    [eot, eos, arenaLength, count] = io.words(sizes + 16, 4);
+    packed = Array.from(io.words(sizes, 4)).flatMap((n, i) => [io.alloc(n * [8, 1, 4, 8][i]), n]);
+    if (wasm.pulse_pack(...args, ...packed, sizes, 8, err, 1024) !== 0)
+      throw Error(io.string(err, 1024) || "Pulse vocabulary packing failed");
+    arena = io.alloc(arenaLength);
+    tokenRanges = io.alloc(count * 8);
+    if (wasm.pulse_vocab(...packed, arena, arenaLength, tokenRanges, count * 2, err, 1024) !== 0)
+      throw Error(io.string(err, 1024) || "Pulse token byte table failed");
+  } finally {
+    io.free(source, vocabulary.length);
+    io.free(sizes, 32);
+  }
+  const output = io.alloc(context * 4);
+  let memory, ranges;
+  const streamOptions = { stream: true };
+  return {
+    isStop(id) { return id === eot || id === eos; },
+    chat(messages) {
+      if (!Array.isArray(messages)) throw TypeError("Pulse expects messages or promptIds");
+      const json = new TextEncoder().encode(JSON.stringify(messages));
+      const p = io.alloc(json.length);
+      try {
+        io.bytes(p, json.length).set(json);
+        const n = wasm.pulse_chat(...packed, p, json.length, output, context, err, 1024) >>> 0;
+        if (n === 0xffffffff) throw Error(io.string(err, 1024));
+        if (n > context) throw RangeError(`Pulse context limit is ${context} tokens (prompt has ${n})`);
+        return io.words(output, n).slice();
+      } finally { io.free(p, json.length); }
+    },
+    decode(id, utf8) {
+      if (id >= count) return "";
+      if (memory !== wasm.memory.buffer) {
+        memory = wasm.memory.buffer;
+        ranges = io.words(tokenRanges, count * 2);
+      }
+      const start = ranges[id * 2];
+      const size = ranges[id * 2 + 1];
+      return utf8.decode(io.bytes(arena + start, size), streamOptions);
+    },
+  };
+}
+
+function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile) {
+  const { vocab, batch, context, ids, logits, selected, lists } = graph;
+  const limits = Object.fromEntries([
+    "maxBufferSize", "maxStorageBufferBindingSize", "maxComputeWorkgroupsPerDimension",
+    "minStorageBufferOffsetAlignment",
+  ].map(key => [key, gpu.limits[key]]));
+  const input = io.alloc(batch * 4);
+  const output = io.alloc(vocab * 4 + 16);
+  let inputView, outputWords, memory;
+  let busy = false, subgroup = false;
+  const metrics = profile ? {} : undefined;
+  const cands = io.alloc(vocab * 8);
+  const prob = io.alloc(vocab * 8);
+  const rng = io.alloc(8);
+
+  function views() {
+    if (memory === wasm.memory.buffer) return;
+    memory = wasm.memory.buffer;
+    inputView = io.words(input, batch);
+    outputWords = io.words(output, vocab);
+  }
+
+  function submit(pos, tokens, decode, mode, k, capture, measure) {
+    const list = lists[Number(decode)];
+    const n = mode === "core" ? list.core : mode === "pick" ? list.words + list.tail : list.words;
+    const t = measure && performance.now();
+    if (!decode || list.k !== k || list.subgroup !== subgroup) {
+      wasm.pulse_patch(list.ptr, list.words + list.tail, pos, tokens, list.core, k, Number(subgroup));
+      list.k = k;
+      list.subgroup = subgroup;
+    } else {
+      wasm.pulse_position(list.ptr, list.words, list.offsets, list.offsetCount, pos);
+    }
+    if (measure) measure.bloodMs = performance.now() - t;
+    gpu.upload(ids, input, tokens * 4);
+    if (measure) measure.uploadMs = performance.now() - t - measure.bloodMs;
+    if (mode === "core") return gpu.replay(list.ptr, n);
+    const picking = mode === "pick";
+    const size = picking ? (k === 1 ? 4 : k * 8) : vocab * 4;
+    return gpu.read(picking ? selected : logits, 0, size, output, list.ptr, n, capture, measure);
+  }
+
+  function validate(prompt, extra = 0) {
+    gpu.ready();
+    if (!(prompt instanceof Uint32Array)) throw TypeError("Pulse promptIds must be a Uint32Array");
+    if (!prompt.length || prompt.length + extra > context)
+      throw RangeError(`Pulse context limit is ${context} tokens (prompt ${prompt.length}, completion ${extra})`);
+    for (const id of prompt) if (id >= vocab) throw RangeError(`Pulse token ID ${id} exceeds vocabulary size ${vocab}`);
+  }
+
+  async function prefill(prompt, signal, mode, k, capture, batchSize = batch) {
+    for (let at = 0; at < prompt.length;) {
+      if (signal?.aborted) return false;
+      const n = Math.min(batchSize, prompt.length - at);
+      views();
+      inputView.set(prompt.subarray(at, at + n));
+      if (at + n === prompt.length) {
+        await submit(at, n, false, mode, k, capture);
+        return !signal?.aborted;
+      }
+      submit(at, n, false, "core", 0);
+      // Yield at the prefill boundary for UI and cancellation. This also
+      // bounds queued work when a long prompt arrives.
+      await gpu.device.queue.onSubmittedWorkDone();
+      at += n;
+    }
+    return false;
+  }
+
+  let wasmMemoryBytes = wasm.memory.buffer.byteLength;
+  const engine = {
+    lost,
+    info() {
+      const a = gpu.adapter;
+      return {
+        model: graph.ident, adapter: [a.vendor, a.architecture, a.device, a.description].filter(Boolean).join(" "),
+        features: [...gpu.device.features], limits, gpuBytes: gpu.gpuBytes,
+        wasmBytes: engine.wasmBytes, wasmMemoryBytes: wasm?.memory.buffer.byteLength ?? wasmMemoryBytes,
+        loadMs: engine.loadMs, downloadBytes: graph.downloadBytes, cached: graph.cached,
+        cacheAvailable: graph.cacheAvailable, subgroup, contextLength: context, prefillBatchSize: batch,
+      };
+    },
+    unload() {
+      gpu.destroy();
+      if (!busy) release();
+    },
+    async debugLogits(promptIds, { trace = false, batchSize = batch, decodeLast = false } = {}) {
+      if (busy) throw Error("Pulse engine is already generating");
+      validate(promptIds);
+      if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > batch) throw RangeError("Invalid debug batch size");
+      if (trace && !decodeLast && promptIds.length > batchSize)
+        throw RangeError("Pulse prefill activation trace requires one batch");
+      busy = true;
+      let traceBuffer, tracePtr, traceBytes;
+      try {
+        let capture;
+        if (trace) {
+          const checkpoints = lists[Number(decodeLast)].trace;
+          const rowBytes = graph.width * 4;
+          const rows = decodeLast ? 1 : promptIds.length;
+          traceBytes = (rows * (graph.layers + 1) + 1) * rowBytes;
+          traceBuffer = gpu.alloc(traceBytes);
+          tracePtr = io.alloc(traceBytes);
+          let offset = 0;
+          capture = Array.from({ length: checkpoints[1] }, (_, i) => {
+            const size = i === graph.layers + 1 ? rowBytes : rows * rowBytes;
+            const item = { after: checkpoints[i * 2 + 2], source: checkpoints[i * 2 + 3], target: traceBuffer, offset, size };
+            offset += size;
+            return item;
+          });
+        }
+        if (decodeLast) {
+          await prefill(promptIds.subarray(0, -1), undefined, "core", 0, undefined, batchSize);
+          views();
+          inputView[0] = promptIds.at(-1);
+          await submit(promptIds.length - 1, 1, true, "logits", 0, capture);
+        } else {
+          await prefill(promptIds, undefined, "logits", 0, capture, batchSize);
+        }
+        const result = io.floats(output, vocab).slice();
+        if (!trace) return result;
+        await gpu.read(traceBuffer, 0, traceBytes, tracePtr);
+        return {
+          logits: result,
+          activations: capture.map(({ offset, size }, i) => ({
+            name: i === 0 ? "embd" : i <= graph.layers ? `layer_${i - 1}` : "final_norm",
+            values: io.floats(tracePtr + offset, size / 4).slice(),
+          })),
+        };
+      } finally {
+        if (traceBuffer && !gpu.error) gpu.free(traceBuffer);
+        if (tracePtr) io.free(tracePtr, traceBytes);
+        busy = false;
+        if (gpu.error) release();
+      }
+    },
+    async verifySubgroups() {
+      const check = Uint32Array.of(785, 6722, 315, 9625, 374, 12095).slice(0, context);
+      if (check.length < 2) return;
+      subgroup = false;
+      const reference = await engine.debugLogits(check);
+      // Compare a decode step after prefill as well as the full prefill.
+      const baseline = await engine.debugLogits(check, { decodeLast: true });
+      subgroup = true;
+      try {
+        const variant = await engine.debugLogits(check, { decodeLast: true });
+        let peak = 0, a = 0, b = 0;
+        for (let i = 0; i < vocab; i++) {
+          if (baseline[i] > baseline[a]) a = i;
+          if (variant[i] > variant[b]) b = i;
+          peak = Math.max(peak, Math.abs(baseline[i] - variant[i]), Math.abs(reference[i] - variant[i]));
+        }
+        if (!(peak < 0.02) || a !== b) throw Error(`Pulse subgroup verification failed (max difference ${peak}, ids ${a}/${b})`);
+      } catch (error) {
+        subgroup = false;
+        throw error;
+      }
+    },
+    async generate({
+      messages, promptIds, maxTokens = 128, temperature = 0, topP = 1, topK = 0,
+      seed = 0, ignoreEos = false, signal, onToken,
+    } = {}) {
+      if (busy) throw Error("Pulse engine is already generating");
+      gpu.ready();
+      if (!Number.isInteger(maxTokens) || maxTokens < 0) throw RangeError("Invalid Pulse maxTokens");
+      if (!Number.isInteger(topK) || topK < 0 || topK > vocab) throw RangeError("Invalid Pulse topK");
+      busy = true;
+      try {
+        const start = performance.now();
+        const prompt = promptIds ?? tokenizer.chat(messages);
+        const tokenizeMs = performance.now() - start;
+        validate(prompt, Math.max(0, maxTokens - 1));
+        const greedy = !(temperature > 0) || topK === 1 || topP <= 0;
+        const k = greedy ? 1 : topK > 0 && topK <= 32 ? topK : 0;
+        const mode = k ? "pick" : "logits";
+        const utf8 = new TextDecoder("utf-8", { ignoreBOM: true });
+        const generated = new Uint32Array(maxTokens);
+        let text = "", n = 0, first = 0, last = 0;
+        let finishReason = "length";
+        if (!greedy) new BigUint64Array(wasm.memory.buffer, rng, 1)[0] = BigInt.asUintN(64, BigInt(seed));
+        const stepStats = profile ? [] : undefined;
+        const prefillStart = performance.now();
+        const ready = !signal?.aborted && maxTokens > 0 && await prefill(prompt, signal, mode, k);
+        const prefillMs = ready ? performance.now() - prefillStart : 0;
+        if (signal?.aborted) finishReason = "abort";
+        if (ready) while (n < maxTokens) {
+          if (signal?.aborted) { finishReason = "abort"; break; }
+          views();
+          const t = performance.now();
+          let id = outputWords[0];
+          if (!greedy) {
+            id = wasm.pulse_sample(rng, 1, k ? 0 : output, k ? 0 : vocab, k ? output : 0, k,
+              temperature, topP, topK, cands, vocab, prob, vocab) >>> 0;
+          }
+          if (id >= vocab) throw Error(`Pulse GPU returned an invalid token ID ${id}`);
+          if (!ignoreEos && (id === graph.eos || tokenizer.isStop(id))) { finishReason = "stop"; break; }
+          const chunk = tokenizer.decode(id, utf8);
+          generated[n++] = id;
+          text += chunk;
+          last = performance.now();
+          if (n === 1) first = last;
+          else if (metrics) stepStats.push({ ...metrics, textMs: last - t });
+          onToken?.({ id, text: chunk });
+          if (signal?.aborted) { finishReason = "abort"; break; }
+          if (n === maxTokens) break;
+          views();
+          inputView[0] = id;
+          await submit(prompt.length + n - 1, 1, true, mode, k, undefined, metrics);
+        }
+        text += utf8.decode();
+        const decodeMs = n > 1 ? last - first : 0;
+        return {
+          ids: generated.slice(0, n), text, finishReason,
+          stats: { promptTokens: prompt.length, newTokens: n, tokenizeMs, prefillMs,
+            ttftMs: n ? first - start : 0, decodeMs, decodeTokensPerSec: decodeMs > 0 ? (n - 1) * 1000 / decodeMs : 0,
+            ...(profile ? { steps: stepStats } : {}),
+          },
+        };
+      } finally {
+        busy = false;
+        if (gpu.error) release();
+      }
+    },
+  };
+  function release() {
+    if (!wasm) return;
+    wasmMemoryBytes = wasm.memory.buffer.byteLength;
+    wasm = io = tokenizer = memory = inputView = outputWords = null;
+  }
+  return engine;
+}
