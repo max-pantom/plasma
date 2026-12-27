@@ -6,7 +6,7 @@ namespace pulse
 //   pulse generate <model.gguf> --ids 1,2,3 [--n 32] [--top 5]
 //   pulse batch <model.gguf> <prompts.txt> [--n 32] [--top 5]     one line of comma-separated ids per prompt
 //   pulse dump <model.gguf> --ids 1,2,3 --out <dir>
-// Common: [--max-seq 512] [--max-batch 64].
+// Common: [--max-seq 512] [--max-batch 64] [--tied-output] (project with the embedding instead of output.weight).
 
 const CHUNK: u64 = 1048576
 
@@ -20,10 +20,11 @@ struct Args {
     pub top: u64
     pub max_seq: u64
     pub max_batch: u64
+    pub tied: bool
 }
 
 fn usage() -> str {
-    "usage: pulse inspect|logits|generate|batch|dump <model.gguf> [prompts.txt] [--ids 1,2,3] [--n N] [--top K] [--out PATH] [--max-seq N] [--max-batch N]"
+    "usage: pulse inspect|logits|generate|batch|dump <model.gguf> [prompts.txt] [--ids 1,2,3] [--n N] [--top K] [--out PATH] [--max-seq N] [--max-batch N] [--tied-output]"
 }
 
 fn parse_ids(s: str) -> Vec<u32> fails { PulseError } {
@@ -50,12 +51,17 @@ fn parse_num(s: str) -> u64 fails { PulseError } {
 
 fn parse_args(a: Vec<str>) -> Args fails { PulseError } {
     if a.len() < 2 { fail PulseError { msg: usage() } }
-    let r: Args = Args { cmd: a[0].clone(), model: a[1].clone(), file: "", ids: [], out: "", n: 32, top: 5, max_seq: 512, max_batch: 64 }
+    let r: Args = Args { cmd: a[0].clone(), model: a[1].clone(), file: "", ids: [], out: "", n: 32, top: 5, max_seq: 512, max_batch: 64, tied: false }
     let i: u64 = 2
     while i < a.len() {
         let k: str = a[i].clone()
         if !k.starts_with("--") {
             r.file = k
+            i += 1
+            continue
+        }
+        if k == "--tied-output" {
+            r.tied = true
             i += 1
             continue
         }
@@ -80,12 +86,12 @@ fn read_file(path: str) -> Vec<u8> needs { std.sys.Fs } fails { PulseError } {
 }
 
 /// Parses the header from a growing prefix, as a browser would, then streams the rest of the file into the CPU weights.
-fn load_cpu(path: str, max_seq: u64, max_batch: u64) -> Loaded needs { std.sys.Fs } fails { PulseError } {
+fn load_cpu(path: str, max_seq: u64, max_batch: u64, tied: bool) -> Loaded needs { std.sys.Fs } fails { PulseError } {
     let file: Vec<u8> = read_file(path)?
     let total: u64 = file.len()
     let have: u64 = if total < CHUNK { total } else { CHUNK }
     let g: Gguf = loop {
-        if parse_gguf(file.view_of()[0..have], total)? is .Some(g) { break g }
+        if parse_gguf(file.view_of()[0..have], total, tied)? is .Some(g) { break g }
         have = if total - have < have { total } else { have * 2 }
     }
     let plan: Plan = Plan.new(g, max_seq, max_batch)?
@@ -109,12 +115,12 @@ struct Loaded {
     pub cpu: Cpu
 }
 
-fn inspect_report(path: str) needs { std.sys.Fs, std.sys.Stdio } fails { PulseError, std.sys.IoError } {
+fn inspect_report(path: str, tied: bool) needs { std.sys.Fs, std.sys.Stdio } fails { PulseError, std.sys.IoError } {
     let file: Vec<u8> = read_file(path)?
     let total: u64 = file.len()
     let have: u64 = if total < CHUNK { total } else { CHUNK }
     let g: Gguf = loop {
-        if parse_gguf(file.view_of()[0..have], total)? is .Some(g) { break g }
+        if parse_gguf(file.view_of()[0..have], total, tied)? is .Some(g) { break g }
         have = if total - have < have { total } else { have * 2 }
     }
     let hp: view Hparams = g.hp
@@ -232,11 +238,11 @@ fn f32_bytes(v: [f32]) -> Vec<u8> {
 
 fn run(a: Args) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { PulseError, std.sys.IoError } {
     if a.cmd == "inspect" {
-        inspect_report(a.model)?
+        inspect_report(a.model, a.tied)?
         return
     }
     if a.cmd != "batch" && a.ids.len() == 0 { fail PulseError { msg: "--ids is required\n${usage()}" } }
-    let l: Loaded = load_cpu(a.model, a.max_seq, a.max_batch)?
+    let l: Loaded = load_cpu(a.model, a.max_seq, a.max_batch, a.tied)?
     if a.cmd == "logits" {
         let trace: Trace = Trace.off()
         l.cpu.eval(a.ids.view_of(), mut trace)?

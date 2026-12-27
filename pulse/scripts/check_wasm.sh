@@ -40,7 +40,7 @@ fn run(file: [u8], ids: [u32], mut out: [u32]) -> u32 needs { std.tasks.Tasks } 
     let have: u64 = 4096
     let g: pulse.Gguf = loop {
         let n: u64 = if have > file.len() { file.len() } else { have }
-        if pulse.parse_gguf(file[0..n], file.len())? is .Some(g) { break g }
+        if pulse.parse_gguf(file[0..n], file.len(), false)? is .Some(g) { break g }
         have = have * 2
     }
     let plan: pulse.Plan = pulse.Plan.new(g, 64, 16)?

@@ -160,7 +160,7 @@ fn tiny(f: Fix) -> Vec<u8> {
 }
 
 fn parse(file: Vec<u8>) -> Gguf fails { PulseError } {
-    let g: Option<Gguf> = parse_gguf(file.view_of(), file.len())?
+    let g: Option<Gguf> = parse_gguf(file.view_of(), file.len(), false)?
     let .Some(x) = g else { fail PulseError { msg: "need more" } }
     x
 }
@@ -186,7 +186,7 @@ fn load(file: Vec<u8>, max_seq: u64, max_batch: u64, chunk: u64) -> Cpu fails { 
 
 fn error_of(file: Vec<u8>, size: u64) -> str {
     try {
-        let _g: Option<Gguf> = parse_gguf(file.view_of(), size)?
+        let _g: Option<Gguf> = parse_gguf(file.view_of(), size, false)?
         "no error"
     } catch {
         PulseError { msg } => { msg }
@@ -236,7 +236,7 @@ test "a short prefix asks for more, at every length, and the full header parses 
     let first_ok: u64 = 0
     while n <= g.data_offset {
         try {
-            let r: Option<Gguf> = parse_gguf(file.view_of()[0..n], file.len())?
+            let r: Option<Gguf> = parse_gguf(file.view_of()[0..n], file.len(), false)?
             if r.is_some() {
                 if first_ok == 0 { first_ok = n }
             } else {
@@ -534,6 +534,46 @@ fn walk_decode(p: Plan) -> u64 {
         n += op.n_out + p.buffers[op.out.to_u64()].byte_len()
     }
     n
+}
+
+test "a tied load drops output.weight and projects with the embedding" {
+    provide { std.tasks.PoolTasks } {
+        try {
+            let file: Vec<u8> = tiny(good())
+            let g: Gguf = parse(file)?
+            let .Some(t) = parse_gguf(file.view_of(), file.len(), true)? else {
+                assert false
+                return
+            }
+            assert t.tensors.len() == g.tensors.len() - 1
+            assert t.output == t.token_embd
+            assert t.tensors[t.token_embd].offset == g.tensors[g.token_embd].offset
+            for i in 0..t.tensors.len() { assert t.tensors[i].name != "output.weight" }
+            let plan: Plan = Plan.new(t, 16, 8)?
+            let cpu: Cpu = Cpu.new(t, move plan)
+            let st: TensorStream = TensorStream.new(t, 0)?
+            let pieces: Vec<Piece> = []
+            st.push(file.view_of(), mut pieces)?
+            for i in 0..pieces.len() { cpu.write(pieces[i])? }
+            cpu.check_loaded()?
+            let trace: Trace = Trace.on()
+            cpu.eval([1u32, 2, 3], mut trace)?
+            // logits[r] is the dequantized embedding row r dotted with the final hidden state
+            let hidden: view Vec<f32> = trace.items[3].data
+            let logits: view Vec<f32> = trace.items[4].data
+            let at: u64 = t.tensors[t.token_embd].offset
+            let row: Vec<f32> = Vec.filled(32, 0.0)
+            for r in 0..41u64 {
+                let block: [u8] = file.view_of()[at + r * 18..at + r * 18 + 18]
+                dequant_block(.Q4_0, block[0..2], block[2..18], 0, mut row.view_of_mut(), 0)
+                let want: f32 = 0.0
+                for i in 0..32 { want += row[i] * hidden[i] }
+                assert want - logits[r] < 0.0001 && logits[r] - want < 0.0001
+            }
+        } catch {
+            PulseError { msg } => { assert msg == "" }
+        }
+    }
 }
 
 fn eval_logits(mut cpu: Cpu, tokens: Vec<u32>, mut out: Vec<f32>) needs { std.tasks.Tasks } fails { PulseError } {

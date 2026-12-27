@@ -1,4 +1,4 @@
-async function run({ full, subgroup, f16, split }) {
+async function run({ full, subgroup, f16, split, tied = false }) {
   const { load } = await import("/pulse-wasm/js/pulse.js");
   let device, loss;
   let previousStage;
@@ -10,7 +10,7 @@ async function run({ full, subgroup, f16, split }) {
   const options = {
     wasmUrl: "/pulse.wasm", tokenizerUrl: "/vocab/qwen2.5.tokenizer.json", modelUrl: "/model.gguf",
     subgroups: subgroup, f16, bindingLimit: split ? 128 * 1024 ** 2 : undefined,
-    cacheWeights: false, profile: true,
+    cacheWeights: false, profile: true, tiedOutput: tied,
     onProgress({ stage, loaded }) {
       if (stage !== previousStage && stage !== "upload" && stage !== "download") console.log(stage, loaded);
       previousStage = stage;

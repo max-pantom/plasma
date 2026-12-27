@@ -3,6 +3,9 @@ import { createDevice } from "../../vein/js/capillary.js";
 const CACHE = "plasma-pulse-weights-v1";
 const CHUNK = 1 << 20;
 const HEADER_LIMIT = 16 * CHUNK;
+// Range requests of a tied load while the end of the GGUF header is unknown.
+const FIRST_RANGE = 5 * CHUNK;
+const NEXT_RANGE = CHUNK / 4;
 const MAX_COMMANDS = 2048;
 const COMMAND_WORDS = MAX_COMMANDS * 32;
 const decoder = new TextDecoder();
@@ -13,9 +16,19 @@ async function fetchAsset(url) {
   return response;
 }
 
-export async function isWeightsCached(url) {
-  try { return Boolean(await (await caches.open(CACHE)).match(url)); }
-  catch { return false; }
+// A tied load keeps only part of the file, under its own key. A cached copy of
+// the whole file serves both variants.
+function tiedKey(url) {
+  const key = new URL(url);
+  key.searchParams.set("pulse-weights", "tied");
+  return key.href;
+}
+
+export async function isWeightsCached(url, { tiedOutput = false } = {}) {
+  try {
+    const cache = await caches.open(CACHE);
+    return Boolean(tiedOutput && await cache.match(tiedKey(url)) || await cache.match(url));
+  } catch { return false; }
 }
 
 export async function clearWeightsCache() {
@@ -23,30 +36,182 @@ export async function clearWeightsCache() {
   catch { return false; }
 }
 
-async function weightSource(url, cacheWeights) {
-  const cache = cacheWeights ? await globalThis.caches?.open(CACHE).catch(() => null) : null;
-  const hit = await cache?.match(url).catch(() => null);
-  const response = hit ?? await fetchAsset(url);
-  if (!response.body) throw Error("Pulse model response has no stream");
-  // Use backpressure from Cache Storage instead of teeing an unbounded stream.
-  let writer, saved;
-  if (cache && !hit) {
-    const stream = new TransformStream();
-    writer = stream.writable.getWriter();
-    saved = cache.put(url, new Response(stream.readable, { headers: response.headers }))
-      .then(() => true, () => false);
-  }
+// Saves bytes as they arrive. Use backpressure from Cache Storage instead of
+// teeing an unbounded stream.
+function cacheWriter(cache, key, headers) {
+  if (!cache) return { async write() {}, async finish() { return false; } };
+  const stream = new TransformStream();
+  let writer = stream.writable.getWriter();
+  const saved = cache.put(key, new Response(stream.readable, { headers }))
+    .then(() => true, () => false);
   return {
-    response,
-    cached: Boolean(hit),
     async write(bytes) {
       if (writer) try { await writer.write(bytes); } catch { writer = null; }
     },
     async finish(ok) {
       if (writer) await (ok ? writer.close() : writer.abort()).catch(() => {});
-      return Boolean(await saved) || Boolean(hit);
+      return saved;
     },
   };
+}
+
+// A weight source yields the file in increasing order. `at` is the file offset
+// of the last chunk, `size` the file length and `expected` the bytes it will
+// yield in all (0 if unknown). `pause` marks a point where the header can be
+// parsed before asking for more. `select` names the byte ranges still needed.
+function wholeSource(response, save, cached) {
+  if (!response.body) throw Error("Pulse model response has no stream");
+  const reader = response.body.getReader();
+  const size = Number(response.headers.get("content-length") ?? 0);
+  let end = 0;
+  return {
+    size, expected: size, cached, at: 0, pause: false,
+    async next() {
+      const { done, value } = await reader.read();
+      if (done) return null;
+      this.at = end;
+      end += value.length;
+      await save?.write(value);
+      return value;
+    },
+    async select() {},
+    cancel: () => reader.cancel(),
+    async finish(ok) {
+      reader.releaseLock();
+      return Boolean(await save?.finish(ok)) || cached;
+    },
+  };
+}
+
+async function fetchRange(url, from, to) {
+  const response = await fetch(url, { headers: { Range: `bytes=${from}-${to - 1}` } });
+  if (!response.ok) throw Error(`Pulse download failed for ${url} (HTTP ${response.status})`);
+  if (response.status === 200) return { response };
+  const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get("content-range") ?? "");
+  const [first, last, size] = match ? match.slice(1).map(Number) : [];
+  if (response.status !== 206 || first !== from || last !== Math.min(to, size) - 1 || !response.body) {
+    await response.body?.cancel();
+    throw Error(`Pulse range request for bytes ${from}-${to - 1} got an unusable reply ` +
+      `(HTTP ${response.status}, Content-Range ${response.headers.get("content-range")})`);
+  }
+  return { response, size, end: last + 1, etag: response.headers.get("etag") };
+}
+
+// The header in small ranges, then only the tensor ranges the layout asks for.
+function rangeSource(url, first, cache) {
+  const { size, etag } = first;
+  let reader = first.response.body.getReader();
+  let offset = 0, end = first.end, skip = 0, parts, save;
+  const header = [];
+  return {
+    size, expected: 0, discarded: 0, cached: false, at: 0, pause: false,
+    async next() {
+      this.pause = false;
+      for (;;) {
+        if (!reader) {
+          const [from, to] = parts ? parts.shift() ?? [size, size] : [end, Math.min(size, end + NEXT_RANGE)];
+          if (from >= to) return null;
+          const range = await fetchRange(url, from, to);
+          if (range.size !== undefined && (range.size !== size || range.etag !== etag))
+            throw Error("Pulse model file changed during the download");
+          // A server that stops honouring Range replies with the whole file:
+          // discard what precedes the range and stop after it.
+          skip = range.size === undefined ? from : 0;
+          offset = from;
+          end = range.size === undefined ? to : range.end;
+          reader = range.response.body.getReader();
+        }
+        let { done, value } = await reader.read();
+        if (done) {
+          if (offset !== end || skip) throw Error("Pulse GGUF range is truncated");
+          reader = null;
+          continue;
+        }
+        const dropped = Math.min(skip, value.length);
+        skip -= dropped;
+        this.discarded += dropped;
+        value = value.subarray(dropped);
+        if (offset + value.length >= end) {
+          value = value.subarray(0, end - offset);
+          await reader.cancel();
+          reader = null;
+        }
+        if (!value.length) continue;
+        this.at = offset;
+        offset += value.length;
+        this.pause = !parts && offset === end;
+        if (save) await save.write(value);
+        else header.push(value);
+        return value;
+      }
+    },
+    async select(ranges) {
+      const headerEnd = end;
+      parts = [];
+      for (let [from, to] of ranges) {
+        from = Math.max(from, headerEnd);
+        if (from >= to) continue;
+        const previous = parts.at(-1);
+        // Alignment padding is not worth another request.
+        if (previous && from - previous[1] <= 65536) previous[1] = to;
+        else parts.push([from, to]);
+      }
+      const stored = [[0, headerEnd], ...parts];
+      this.expected = stored.reduce((sum, [from, to]) => sum + to - from, 0);
+      save = cacheWriter(cache, tiedKey(url), {
+        "x-pulse-size": String(size), "x-pulse-parts": stored.map(part => part.join("-")).join(","),
+      });
+      for (const bytes of header.splice(0)) await save.write(bytes);
+    },
+    cancel: async () => reader?.cancel(),
+    async finish(ok) { return Boolean(await save?.finish(ok)); },
+  };
+}
+
+// Replays a partial copy saved by rangeSource.
+function partialSource(response) {
+  const reader = response.body.getReader();
+  const parts = response.headers.get("x-pulse-parts").split(",").map(part => part.split("-").map(Number));
+  const expected = parts.reduce((sum, [from, to]) => sum + to - from, 0);
+  let part = 0, offset = 0, held;
+  return {
+    size: Number(response.headers.get("x-pulse-size")), expected, cached: true, at: 0, pause: false,
+    async next() {
+      this.pause = false;
+      if (!held?.length) {
+        const { done, value } = await reader.read();
+        if (done) return null;
+        held = value;
+      }
+      while (part < parts.length && offset === parts[part][1]) offset = parts[++part]?.[0];
+      if (part === parts.length) throw Error("Pulse cached weights are longer than their index");
+      const chunk = held.subarray(0, parts[part][1] - offset);
+      held = held.subarray(chunk.length);
+      this.at = offset;
+      offset += chunk.length;
+      this.pause = part === 0 && offset === parts[0][1];
+      return chunk;
+    },
+    async select() {},
+    cancel: () => reader.cancel(),
+    async finish() { return true; },
+  };
+}
+
+async function weightSource(url, cacheWeights, tiedOutput) {
+  const cache = cacheWeights ? await globalThis.caches?.open(CACHE).catch(() => null) : null;
+  const partial = tiedOutput && await cache?.match(tiedKey(url)).catch(() => null);
+  if (partial) return partialSource(partial);
+  const hit = await cache?.match(url).catch(() => null);
+  if (hit) return wholeSource(hit, null, true);
+  let response;
+  if (tiedOutput) {
+    const first = await fetchRange(url, 0, FIRST_RANGE);
+    if (first.size !== undefined) return rangeSource(url, first, cache);
+    // Range was ignored: stream the whole file and discard what is not needed.
+    response = first.response;
+  } else response = await fetchAsset(url);
+  return wholeSource(response, cache && cacheWriter(cache, url, response.headers), false);
 }
 
 function memoryIO(wasm) {
@@ -70,11 +235,10 @@ function memoryIO(wasm) {
 }
 
 async function streamModel(wasm, io, gpu, options, progress, err) {
-  const { modelUrl, cacheWeights = true, contextLength, prefillBatchSize } = options;
-  const source = await weightSource(new URL(modelUrl, location.href).href, cacheWeights);
-  const { response } = source;
-  const total = Number(response.headers.get("content-length") ?? 0);
-  const reader = response.body.getReader();
+  const { modelUrl, cacheWeights = true, contextLength, prefillBatchSize, tiedOutput } = options;
+  const source = await weightSource(new URL(modelUrl, location.href).href, cacheWeights, tiedOutput);
+  const total = source.size;
+  const tied = Number(tiedOutput);
   let downloaded = 0, chunk, pos = 0, ok = false;
   const temps = [];
   const alloc = size => {
@@ -85,14 +249,12 @@ async function streamModel(wasm, io, gpu, options, progress, err) {
   async function next() {
     gpu.ready();
     do {
-      const item = await reader.read();
-      if (item.done) { chunk = undefined; return false; }
-      chunk = item.value;
+      chunk = await source.next() ?? undefined;
+      if (!chunk) return false;
     } while (!chunk.length);
     pos = 0;
     downloaded += chunk.length;
-    await source.write(chunk);
-    progress(source.cached ? "cache" : "download", downloaded, total);
+    progress(source.cached ? "cache" : "download", downloaded, source.expected);
     return true;
   }
 
@@ -112,12 +274,14 @@ async function streamModel(wasm, io, gpu, options, progress, err) {
           io.bytes(prefix + prefixSize, n).set(chunk.subarray(pos, pos + n));
           prefixSize += n;
           pos += n;
+          if (pos === chunk.length && source.pause) break;
         }
         const limit = Math.min(gpu.limits.maxBufferSize, gpu.limits.maxStorageBufferBindingSize);
         const status = wasm.pulse_layout(prefix, prefixSize, BigInt(total), contextLength, prefillBatchSize,
-          limit, gpu.limits.maxComputeWorkgroupsPerDimension, hdr, headerWords, table, shardWords, name, 512, err, 1024);
+          limit, gpu.limits.maxComputeWorkgroupsPerDimension, tied, hdr, headerWords, table, shardWords, name, 512, err, 1024);
         if (status === 1) break;
         if (status === 2) throw Error(io.string(err, 1024));
+        if (prefixSize < cap && source.pause) continue;
         if (prefixSize < cap || cap >= HEADER_LIMIT) throw Error("Pulse GGUF header is truncated or exceeds 16 MiB");
         const larger = io.alloc(cap * 2);
         io.bytes(larger, prefixSize).set(io.bytes(prefix, prefixSize));
@@ -169,7 +333,7 @@ async function streamModel(wasm, io, gpu, options, progress, err) {
       const tracePtr = alloc(traceWords * 4);
       for (const decode of [0, 1]) {
         const ptr = io.alloc(COMMAND_WORDS * 4);
-        const words = wasm.pulse_record(prefix, prefixSize, context, batch, decode,
+        const words = wasm.pulse_record(prefix, prefixSize, context, batch, decode, tied,
           handles, nbuf * 2, weights, count * 7, ptr, COMMAND_WORDS, tracePtr, traceWords, err, 1024);
         if (!words) throw Error(io.string(err, 1024) || "Pulse could not record its model plan");
         const tail = wasm.pulse_select(ptr + words * 4, COMMAND_WORDS - words,
@@ -196,8 +360,19 @@ async function streamModel(wasm, io, gpu, options, progress, err) {
       async function consume(n, dst) {
         while (n) {
           const fromPrefix = prefixAt < prefixSize;
-          if (!fromPrefix && (!chunk || pos === chunk.length) && !await next())
-            throw Error("Pulse GGUF tensor data is truncated");
+          if (!fromPrefix) {
+            if ((!chunk || pos === chunk.length) && !await next())
+              throw Error("Pulse GGUF tensor data is truncated");
+            // A tied download leaves a hole where output.weight was.
+            const gap = source.at + pos - fileAt;
+            if (gap) {
+              if (dst) throw Error("Pulse GGUF weight bytes were not downloaded");
+              const skip = Math.min(n, gap);
+              n -= skip;
+              fileAt += skip;
+              continue;
+            }
+          }
           const available = fromPrefix ? prefixSize - prefixAt : chunk.length - pos;
           const take = Math.min(n, available);
           if (dst) {
@@ -213,6 +388,7 @@ async function streamModel(wasm, io, gpu, options, progress, err) {
       }
 
       shards.sort((a, b) => a.offset - b.offset);
+      await source.select(shards.map(shard => [shard.offset, shard.offset + shard.bytes]));
       progress("upload", 0, total);
       let queued = 0;
       for (const shard of shards) {
@@ -245,21 +421,20 @@ async function streamModel(wasm, io, gpu, options, progress, err) {
         }
       }
       while (await next()) { /* Drain trailing file padding into the cache. */ }
-      if (total && total !== downloaded) throw Error("Pulse GGUF file length differs from Content-Length");
+      if (source.expected && source.expected !== downloaded) throw Error("Pulse GGUF file length differs from Content-Length");
       await gpu.device.queue.onSubmittedWorkDone();
       gpu.ready();
       ok = true;
       graph.cached = source.cached;
       graph.cacheAvailable = await source.finish(true);
-      graph.downloadBytes = downloaded;
+      graph.downloadBytes = downloaded + (source.discarded ?? 0);
       return graph;
     } finally { io.free(prefix, cap); }
   } finally {
     if (!ok) {
-      await reader.cancel().catch(() => {});
+      await source.cancel().catch(() => {});
       await source.finish(false);
     }
-    reader.releaseLock();
     for (const [ptr, size] of temps) io.free(ptr, size);
   }
 }
@@ -268,6 +443,8 @@ export async function load({
   wasmUrl, modelUrl, tokenizerUrl, kernelsUrl, onProgress, onDeviceLost,
   contextLength = 4096, prefillBatchSize = Math.min(128, contextLength),
   subgroups = "auto", f16 = true, bindingLimit, cacheWeights = true, profile = false,
+  // Project logits with the 4-bit embedding; output.weight is never fetched.
+  tiedOutput = false,
 }) {
   for (const [name, value] of Object.entries({ contextLength, prefillBatchSize })) {
     if (!Number.isInteger(value) || value < 1 || value > 32768) throw RangeError(`Invalid Pulse ${name}`);
@@ -292,7 +469,7 @@ export async function load({
   try {
     const err = io.alloc(1024);
     const graph = await streamModel(wasm, io, gpu, {
-      modelUrl, contextLength, prefillBatchSize, cacheWeights,
+      modelUrl, contextLength, prefillBatchSize, cacheWeights, tiedOutput,
     }, progress, err);
     progress("tokenizer");
     const tokenizer = await loadText(wasm, io, tokenizerUrl, err, graph.context);

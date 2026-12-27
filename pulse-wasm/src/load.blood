@@ -11,9 +11,9 @@ fn put_error(msg: str, mut err: [u8]) {
 // Shard words: tensor index, source format, row base/count, source offset
 // (low/high), source size, converted data bytes and converted scale bytes.
 @export("pulse_layout")
-pub fn layout(prefix: [u8], file_bytes: u64, context: u32, batch: u32, limit: u32, groups: u32, mut header: [u32], mut shards: [u32], mut name: [u8], mut err: [u8]) -> u32 {
+pub fn layout(prefix: [u8], file_bytes: u64, context: u32, batch: u32, limit: u32, groups: u32, tied: u32, mut header: [u32], mut shards: [u32], mut name: [u8], mut err: [u8]) -> u32 {
     try {
-        let .Some(g) = pulse.parse_gguf(prefix, file_bytes)? else { return 0 }
+        let .Some(g) = pulse.parse_gguf(prefix, file_bytes, tied != 0)? else { return 0 }
         let seq = std.num.min(context.to_u64(), g.hp.context_length)
         let plan = pulse.Plan.new(g, seq, std.num.min(batch.to_u64(), seq))?
         if plan.head_dim > 256 || plan.n_heads > groups.to_u64() {
