@@ -195,7 +195,9 @@ fn collect_tensors(buf: [u8], info: gguf.Info) -> Vec<TensorDesc> fails { PulseE
 
 /// Parses the header of a GGUF file from a prefix of it. `file_size` is the full file length (0 = unknown).
 /// Returns None when the prefix ends before the tensor table does: pass a longer prefix.
-pub fn parse_gguf(prefix: [u8], file_size: u64) -> Option<Gguf> fails { PulseError } {
+/// `tied_output` drops `output.weight` from the tensor table, so it is never loaded and the output projection uses
+/// `token_embd.weight`. A file without `output.weight` is tied either way.
+pub fn parse_gguf(prefix: [u8], file_size: u64, tied_output: bool) -> Option<Gguf> fails { PulseError } {
     let info: gguf.Info = gguf.inspect(prefix, file_size)
     match info.status {
         .Ok => {},
@@ -231,6 +233,14 @@ pub fn parse_gguf(prefix: [u8], file_size: u64) -> Option<Gguf> fails { PulseErr
     if scaling != "" && scaling != "none" { fail bad("GGUF: RoPE scaling \"$scaling\" is unsupported") }
 
     let ts: Vec<TensorDesc> = collect_tensors(prefix, info)?
+    if tied_output {
+        for i in 0..ts.len() {
+            if ts[i].name == "output.weight" {
+                let _dropped: TensorDesc = ts.remove(i) catch { std.NotFound => return .None }
+                break
+            }
+        }
+    }
     let by_name: Map<str, u64> = Map.new()
     for i in 0..ts.len() {
         let name: str = ts[i].name.clone()

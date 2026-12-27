@@ -24,12 +24,13 @@ python3 -I pulse/scripts/compare_llama.py model.gguf [--llama-model f32.gguf] [-
 ## Loading
 
 ```
-g = parse_gguf(prefix, file_size)      // None: pass a longer prefix (the Qwen2.5-0.5B header needs under 8 MiB)
+g = parse_gguf(prefix, file_size, tied) // None: pass a longer prefix (the Qwen2.5-0.5B header needs under 8 MiB)
 st = TensorStream.new(g, start)        // start = file position of the first byte you will push (<= g.data_offset)
 st.push(chunk, mut pieces)             // any chunk size; each Piece has tensor, data_offset, scales_offset, data, scales, last
 ```
 
-A piece is a multiple of 4 bytes, ready for `queue.writeBuffer`. The file never has to be whole in WASM memory. `gpu_layout(t)`
+A piece is a multiple of 4 bytes, ready for `queue.writeBuffer`. The file never has to be whole in WASM memory. `tied = true` drops `output.weight` from
+the tensor table, so it is never loaded and logits come from `token_embd.weight` ([tied model](step-2-tied-model.md)). `gpu_layout(t)`
 gives the buffer sizes to allocate first. `gguf_strings(prefix, "tokenizer.ggml.tokens")` reads token strings on demand.
 
 Layouts: Q4_0 -> `scales` (u16 = f16 per block, padded to 4 bytes) + 16 nibble bytes per block; Q8_0 -> `scales` + 32 signed

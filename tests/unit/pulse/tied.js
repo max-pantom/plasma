@@ -1,0 +1,103 @@
+// Loader, cache and identity checks for the tied output layer (tiedOutput: true).
+async function checkTied({ fileBytes, standaloneBytes }) {
+  const { load, isWeightsCached, clearWeightsCache } = await import("/pulse-wasm/js/pulse.js");
+  const OUTPUT_GPU = 136134656 + 8508416; // Q8_0 output.weight: data and scales
+  const RANGE_BYTES = fileBytes - 144643072 + (6029312 - 5947744);
+  const assert = (ok, message) => { if (!ok) throw Error(message); };
+  const cases = await (await fetch("/reference/cases.json")).json();
+  const prompts = [Uint32Array.of(785, 6722, 315, 9625, 374), ...[1, 10, 11].map(i => Uint32Array.from(cases[i].ids))];
+  const options = { wasmUrl: "/pulse.wasm", tokenizerUrl: "/vocab/qwen2.5.tokenizer.json",
+    cacheWeights: false, subgroups: false, contextLength: 512 };
+  const requests = async () => (await (await fetch("/log")).json());
+
+  // Loads one variant, returns what identifies it, and unloads.
+  async function probe(path, extra) {
+    await requests();
+    const engine = await load({ ...options, modelUrl: path, ...extra });
+    try {
+      const logits = [];
+      for (const prompt of prompts) logits.push(await engine.logits(prompt));
+      const { ids, text } = await engine.generate({ promptIds: prompts[0], maxTokens: 12 });
+      const { gpuBytes, downloadBytes, cached } = engine.info();
+      assert(ids[0] === 12095, `${path}: expected Paris first, got ${ids[0]}`);
+      return { logits, ids: ids.join(), text, gpuBytes, downloadBytes, cached, requests: await requests() };
+    } finally { engine.unload(); }
+  }
+  const peak = (a, b) => Math.max(...a.logits.map((logits, i) =>
+    logits.reduce((max, value, j) => Math.max(max, Math.abs(value - b.logits[i][j])), 0)));
+  const identical = (a, b, what) => assert(peak(a, b) === 0 && a.ids === b.ids, `${what}: logits differ by ${peak(a, b)}`);
+
+  const full = await probe("/model.gguf");
+  const range = await probe("/model.gguf", { tiedOutput: true });
+  console.log(JSON.stringify({ eightBit: { gpuBytes: full.gpuBytes, downloadBytes: full.downloadBytes, text: full.text },
+    tied: { gpuBytes: range.gpuBytes, downloadBytes: range.downloadBytes, text: range.text }, logitsPeakBetweenVariants: peak(full, range) }));
+  assert(full.downloadBytes === fileBytes, "8-bit load must download the whole file");
+  assert(full.requests.length === 1 && full.requests[0].range === null, "8-bit load must send one plain request");
+  assert(peak(full, range) > 0, "The tied load did not change the output layer");
+  assert(full.gpuBytes - range.gpuBytes === OUTPUT_GPU, `GPU bytes differ by ${full.gpuBytes - range.gpuBytes}`);
+  assert(range.downloadBytes === RANGE_BYTES, `Tied range load downloaded ${range.downloadBytes}, want ${RANGE_BYTES}`);
+  console.log("range requests", JSON.stringify(range.requests.map(r => r.range)));
+  assert(range.requests.every(r => r.range) &&
+    range.requests.at(-1).range === `bytes=150590816-${fileBytes - 1}`, "Unexpected range requests");
+
+  const standalone = await probe("/standalone.gguf");
+  identical(range, standalone, "standalone tied file");
+  assert(standalone.downloadBytes === standaloneBytes && standalone.gpuBytes === range.gpuBytes, "standalone sizes differ");
+  const ignored = await probe("/norange.gguf", { tiedOutput: true });
+  identical(range, ignored, "server ignoring Range");
+  assert(ignored.downloadBytes === fileBytes && ignored.gpuBytes === range.gpuBytes, "Range ignored: wrong sizes");
+  assert(ignored.requests.length === 1, "Range ignored: the reply to the first request must be used");
+  console.log("Standalone file and ignored Range give identical logits");
+  for (const path of ["/badrange.gguf", "/forgetful.gguf"]) {
+    if (path === "/forgetful.gguf") {
+      // Honours the header ranges, then answers the tensor range with the whole file.
+      await clearWeightsCache();
+      const dropped = await probe(path, { tiedOutput: true, cacheWeights: true });
+      identical(range, dropped, "server dropping Range midway");
+      assert(dropped.downloadBytes > range.downloadBytes, "discarded bytes were not counted");
+      await fetch("/offline?on=1");
+      identical(range, await probe(path, { tiedOutput: true, cacheWeights: true }), "copy saved while Range was dropped");
+      await fetch("/offline?on=0");
+      await clearWeightsCache();
+      continue;
+    }
+    let error;
+    try { await load({ ...options, modelUrl: path, tiedOutput: true }); } catch (e) { error = e.message; }
+    assert(/unusable reply/.test(error), `A wrong Content-Range was not rejected: ${error}`);
+  }
+  console.log("Wrong Content-Range rejected; dropped Range discarded correctly");
+
+  for (const mib of [128, 32]) { // 32 MiB splits the shared embedding into three shards
+    const split = await probe("/model.gguf", { tiedOutput: true, bindingLimit: mib * 1024 ** 2 });
+    console.log(`tied, ${mib} MiB bindings: max logit difference ${peak(range, split)}`);
+    assert(peak(range, split) < 0.04 && split.ids === range.ids, `${mib} MiB split differs`);
+    assert(split.gpuBytes === range.gpuBytes, "A split load used a different amount of GPU memory");
+  }
+
+  // Cache separation. `true`/`false` below is the tiedOutput option.
+  const url = new URL("/model.gguf", location.href).href;
+  const cached = tiedOutput => probe("/model.gguf", { tiedOutput, cacheWeights: true });
+  await clearWeightsCache();
+  const first = await cached(true);
+  assert(!first.cached && await isWeightsCached(url, { tiedOutput: true }) && !await isWeightsCached(url),
+    "A tied copy must not count as the whole file");
+  const second = await cached(false);
+  assert(!second.cached && second.downloadBytes === fileBytes, "The 8-bit load reused a tied copy");
+  identical(full, second, "8-bit load beside a tied copy");
+  await fetch("/offline?on=1");
+  const again = await cached(true), whole = await cached(false);
+  assert(again.cached && again.downloadBytes === range.downloadBytes && !again.requests.length, "tied copy not reused");
+  assert(whole.cached && whole.downloadBytes === fileBytes && !whole.requests.length, "whole copy not reused");
+  identical(range, again, "tied load from its cached copy");
+  identical(full, whole, "8-bit load from its cached copy");
+  await fetch("/offline?on=0");
+  await clearWeightsCache();
+  await cached(false);
+  await fetch("/offline?on=1");
+  const reuse = await cached(true);
+  assert(reuse.cached && reuse.downloadBytes === fileBytes, "tied load did not reuse the whole cached file");
+  identical(range, reuse, "tied load from the whole cached file");
+  await fetch("/offline?on=0");
+  await clearWeightsCache();
+  console.log("Weight cache keeps the variants apart");
+}
