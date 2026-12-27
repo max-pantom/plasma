@@ -63,11 +63,11 @@ def main(work, binary, a, b):
         gold.append(choices["label"].index(item["answerKey"]))
 
     prompts = json.loads(PROMPTS.read_text())
-    texts = corpus + questions + [chat(text) for _, text in prompts] + list("ABCDE")
+    texts = corpus + questions + [chat(text) for _, text in prompts] + [" " + letter for letter in "ABCDE"]
     tokens = tokenize(binary, a, texts)
     assert tokens == tokenize(binary, b, texts), "A and B tokenizations differ on evaluation inputs"
     assert all(len(ids) == 1 for ids in tokens[-5:])
-    assert tokenize(binary, a, ["Answer:" + letter for letter in "ABCDE"]) == [
+    assert tokenize(binary, a, ["Answer: " + letter for letter in "ABCDE"]) == [
         prefix + label for prefix, label in zip(tokenize(binary, a, ["Answer:"] * 5), tokens[-5:])
     ], "ARC label changes tokenization at the answer boundary"
     labels = [ids[0] for ids in tokens[-5:]]
