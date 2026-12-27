@@ -6,7 +6,7 @@ Nothing starts until Max says go. Build with Claude Sonnet 5.5 at medium effort;
 
 Status (2026-12-27): **Step 1 (Cell) is merged into `main`** (merge commit `7561835`). Step 2 (Pulse, the browser engine, + Vein, the GPU layer) is planned in `BUILD-PROMPT-STEP-2.md`; not started.
 
-Names (working, not yet confirmed by Max): Cell = tokenizer, Pulse = browser inference engine, Vein = GPU layer (was "Marrow", already taken by a Blood Minecraft mod loader), Capillary = the small JS WebGPU bridge, Stem = tiny model from scratch, Infusion = 2–3B LoRA fine-tune.
+Names (confirmed and locked by Max, 2026-12-27): Plasma = the full Blood AI stack, Cell = tokenizer, Pulse = browser inference engine, Vein = GPU layer (was "Marrow", already taken by a Blood Minecraft mod loader), Capillary = the small JS WebGPU bridge, Stem = tiny model from scratch, Infusion = 2–3B LoRA fine-tune.
 
 Machine: base M4 Mac mini, 16 GB unified memory, macOS. As of 2026-12-26 Blood is not installed there and `wasm-ld` is missing.
 
