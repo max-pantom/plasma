@@ -21,3 +21,6 @@ Budget: 1 hour or 20 tries (Max's .wish.json). Report viz: on.
 
 ## Continued (round 2)
 Round 1 used 4 of 20 tries: 255 -> 635 tok/s at 128 tokens (0.43x WebLLM). 16 tries remain. Untried: f16, subgroup matmul, activations kept in registers, larger batches. Attention moved to its own wish, `pulse-attention`.
+
+## Continued (round 3, last 4 tries)
+Max approved the smaller tied model and a re-lock on 2026-12-27; the proof is now at `1c3891d6b78405936b35805536a502941158261c`. Rounds 1 and 2 used 16 of 20 tries: 255 -> about 1190 tok/s at 128 tokens (0.84x WebLLM) and about 1020 at 512 (0.67x), measured with the smaller model and the merged attention work. Targets, equivalence rules and limits are unchanged. 4 tries remain.
