@@ -447,6 +447,129 @@
           ]
         }
       }
+    },
+    {
+      "n": 3,
+      "idea": "Widen the prefill attention softmax tile to 32 positions",
+      "kind": "rethink",
+      "prediction": "A larger key tile and parallel exponentiation should reduce barrier overhead, especially at 512 tokens.",
+      "kept": false,
+      "equivalence": "PASS",
+      "decision": "The 512-token median gained 4%, with one paired loss and wide spread. The 128-token median fell 16%. This did not meet the speed gates despite passing equivalence.",
+      "metrics": {
+        "before": {
+          "prompts": {
+            "128": {
+              "prefillTps": {
+                "median": 622.75,
+                "min": 512.646,
+                "max": 673.737
+              },
+              "ttftMs": {
+                "median": 205.54,
+                "min": 189.985,
+                "max": 249.685
+              },
+              "decodeTps": {
+                "median": 90.349,
+                "min": 80.244,
+                "max": 97.871
+              }
+            },
+            "512": {
+              "prefillTps": {
+                "median": 556.964,
+                "min": 464.867,
+                "max": 573.856
+              },
+              "ttftMs": {
+                "median": 919.27,
+                "min": 892.21,
+                "max": 1101.39
+              },
+              "decodeTps": {
+                "median": 67.675,
+                "min": 65.298,
+                "max": 73.756
+              }
+            }
+          },
+          "loadMs": {
+            "median": 1820.97,
+            "min": 1762.665,
+            "max": 1966.54
+          },
+          "readyMs": {
+            "median": 2041.585,
+            "min": 1961.65,
+            "max": 2166.925
+          },
+          "peakMB": 895.7
+        },
+        "after": {
+          "prompts": {
+            "128": {
+              "prefillTps": {
+                "median": 525.107,
+                "min": 509.037,
+                "max": 674.483
+              },
+              "ttftMs": {
+                "median": 243.76,
+                "min": 189.775,
+                "max": 251.455
+              },
+              "decodeTps": {
+                "median": 89.382,
+                "min": 79.369,
+                "max": 99.056
+              }
+            },
+            "512": {
+              "prefillTps": {
+                "median": 577.637,
+                "min": 506.111,
+                "max": 614.509
+              },
+              "ttftMs": {
+                "median": 886.37,
+                "min": 833.185,
+                "max": 1011.635
+              },
+              "decodeTps": {
+                "median": 69.998,
+                "min": 57.046,
+                "max": 72.706
+              }
+            }
+          },
+          "loadMs": {
+            "median": 1748.6,
+            "min": 1744.745,
+            "max": 1777.985
+          },
+          "readyMs": {
+            "median": 1949.32,
+            "min": 1945.095,
+            "max": 1971.13
+          },
+          "peakMB": 967.1
+        }
+      },
+      "loadAverage": {
+        "start": [
+          2.10400390625,
+          2.27294921875,
+          2.7421875
+        ],
+        "end": [
+          4.2587890625,
+          2.99853515625,
+          2.95703125
+        ]
+      },
+      "before": 622.75,
+      "after": 525.107
     }
   ],
   "extra": [
