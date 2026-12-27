@@ -22,8 +22,8 @@ const server = http.createServer((request, response) => {
   const models = { "/model.gguf": model, "/norange.gguf": model, "/badrange.gguf": model, "/forgetful.gguf": model,
     "/standalone.gguf": standalone };
   const isModel = url.pathname in models;
-  const base = url.pathname.startsWith("/reference/") ? reference : dist;
-  const file = models[url.pathname] ?? path.resolve(base, "." + url.pathname.replace(/^\/reference/, ""));
+  const base = url.pathname.startsWith("/reference-tied/") ? reference : dist;
+  const file = models[url.pathname] ?? path.resolve(base, "." + url.pathname.replace(/^\/reference-tied/, ""));
   if (!isModel && !file.startsWith(base + path.sep)) return void response.writeHead(403).end();
   if (isModel && offline) return void response.writeHead(503).end();
   if (!fs.existsSync(file)) return void response.writeHead(404).end();

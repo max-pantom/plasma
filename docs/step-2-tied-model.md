@@ -1,13 +1,13 @@
 # Tied output layer: Qwen2.5-0.5B with 4-bit logits
 
-`load({ tiedOutput: true })` computes logits with `token_embd.weight` (Q4_0) and never loads `output.weight` (Q8_0).
-**The default is unchanged** (`tiedOutput: false`, 8-bit output). It gives different logits, so the locked reference
-answers do not apply to it. Making it the default, and locking new answers, waits for Max's approval after quality
-and speed have been seen.
+`load()` computes logits with `token_embd.weight` (Q4_0) and never loads `output.weight` (Q8_0).
+**This is the default** (`tiedOutput: true`), approved by Max. `tiedOutput: false` loads the separate 8-bit output layer
+instead. The two give different logits. The quality cost of tying is measured in
+[step-2-quality.md](step-2-quality.md). The step 2 reference answers are for the tied model.
 
 ## Sizes
 
-| | 8-bit output (default) | tied |
+| | 8-bit output | tied (default) |
 |---|---|---|
 | model download (`info().downloadBytes`) | 428,730,208 | 284,168,704 |
 | weights on the GPU | 422,782,464 | 278,139,392 |
@@ -56,42 +56,43 @@ tests/unit/pulse/tied.sh --reference   # CPU fixtures
 tests/unit/pulse/tied.sh               # rebuilds, then loader/cache checks and the integration suite, tied
 ```
 
+`tests/unit/pulse/run.sh` runs the integration suite with both values of `tiedOutput`, each against its own CPU fixtures.
+
 On the Apple GPU (Chromium 158): the integration suite passes tied with and without subgroups, 128 MiB bindings and
 `shader-f16`; the largest GPU to CPU logit difference was 0.000073 (limit 0.04). 32 MiB and 128 MiB bindings give the
 same logits as one binding (at 32 MiB the shared embedding is split into three shards). Over four prompts, logits of
 the two variants differ by up to 2.4, and their greedy text differs.
 
-## Paired numbers (provisional)
+## Paired numbers
 
-One M4, Chromium 158, loopback, `bench/step2`'s page code, adapter and workloads p128 and p512, 128 new tokens. The two
-engines differ only in `tiedOutput`, and samples alternate. **The machine was busy** (a game on the same GPU and other
-build jobs; load average 3.5 to 8, GPU utilisation 90 to 97% around the second run), so absolute speeds swing by about
-2x. Median [min, max]; 5 cold loads per variant in each run.
+One M4, Low Power Mode on, load average 2.0 to 3.9, one machine lock held throughout, 2026-12-27. Samples alternate
+between the two engines compared. Medians; brackets are the interval of the paired ratio. Absolute speeds are lower than
+with Low Power Mode off, so compare within a table only.
 
-Run 2, 11 speed samples per variant:
+### 8-bit output against tied
 
-| | 8-bit | tied | tied / 8-bit, adjacent samples: median [quartiles] |
+| after a 128 / 512 token prompt | 8-bit | tied | tied / 8-bit |
 |---|---|---|---|
-| decode after 128 tokens, tok/s | 100.7 [50.5, 116.4] | 109.4 [54.8, 125.1] | 1.10 [1.05, 1.13] |
-| decode after 512 tokens, tok/s | 94.0 [44.0, 109.3] | 107.5 [65.6, 117.9] | 1.11 [1.05, 1.49] |
-| prefill 128, tok/s | 884 [365, 1161] | 908 [376, 1175] | 1.08 [1.01, 1.23] |
-| prefill 512, tok/s | 759 [449, 1007] | 895 [418, 1017] | 1.12 [0.96, 1.37] |
-| first token 128, ms | 145 [110, 351] | 141 [109, 341] | 0.93 [0.82, 1.00] |
-| first token 512, ms | 674 [508, 1142] | 572 [504, 1224] | 0.90 [0.80, 1.05] |
-| load, ms | 3427 [2018, 6016] | 1776 [1483, 3985] | 0.43 [0.30, 1.25] |
-| first token after load() ("ready"), ms | 3659 [2141, 6219] | 1986 [1604, 4183] | |
-| peak browser memory, MB | 863 [842, 889] | 733 [714, 783] | 0.86 [0.85, 0.91] |
+| decode, 128, tok/s | 126.6 | 134.7 | 1.064 [1.043, 1.094] |
+| decode, 512, tok/s | 122.0 | 127.0 | 1.043 [1.041, 1.069] |
+| first token, 128, ms | 104.8 | 108.2 | |
+| first token, 512, ms | 469.3 | 460.0 | |
+| load, ms | 1823.5 | 1412.5 | |
+| peak memory, MB | 898.5 | 771.6 | |
 
-Run 1, 5 speed samples per variant:
+### Tied against WebLLM
 
-| | 8-bit | tied |
-|---|---|---|
-| decode after 128 / 512, tok/s | 58.4 [55.7, 103.7] / 56.5 [56.1, 78.3] | 59.4 [52.6, 105.3] / 60.4 [54.5, 105.4] |
-| prefill 128 / 512, tok/s | 759 [614, 899] / 661 [580, 850] | 768 [493, 860] / 685 [660, 833] |
-| first token 128 / 512, ms | 169 [142, 209] / 775 [602, 882] | 167 [149, 260] / 747 [614, 776] |
-| load, ms | 2582 [1987, 5246] | 1794 [1614, 4159] |
-| peak browser memory, MB | 864 [861, 897] | 720 [715, 789] |
+| | 128: tied | 128: WebLLM | 512: tied | 512: WebLLM |
+|---|---|---|---|---|
+| decode, tok/s | 142.0 | 74.8 (tied 1.90x) | 121.2 | 61.6 (tied 1.97x) |
+| prefill, tok/s | 1188 | 1416 (tied 0.84x) | 1019 | 1533 (tied 0.67x) |
 
-The memory and size differences repeat. The load time is lower in both runs. A speed gain of about 10% in decode is
-suggested by run 2's adjacent samples but should be confirmed on a quiet machine. Prefill and first token do not use
-the output layer until the last step, so the differences there are probably noise.
+First token is 108 ms against WebLLM's 90 ms. Peak memory is 719 MB against 1255 MB. The download is 284.2 MB against
+WebLLM's 278.0 MB: still a narrow miss. Prefill and first token remain behind WebLLM.
+
+### 8-bit output against WebLLM
+
+| decode, tok/s | 8-bit | WebLLM | 8-bit / WebLLM |
+|---|---|---|---|
+| after 128 tokens | 121.5 | 73.4 | 1.65x |
+| after 512 tokens | 116.7 | 68.2 | 1.71x |

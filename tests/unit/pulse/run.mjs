@@ -48,14 +48,18 @@ async function verifyDist() {
   assert(wasm.size > 0, "demo-pulse/dist/pulse.wasm is empty");
 }
 
+// CPU fixtures: 8-bit output in pulse-reference, tied in pulse-reference-tied.
+const fixtures = ["pulse-reference", "pulse-reference-tied"];
 if (process.argv.includes("--full")) {
-  try { await stat(join(build, "pulse-reference", "cases.json")); }
-  catch {
-    throw Error(
-      "Missing build/pulse-reference/cases.json for --full. " +
-      "Generate it by building build/pulse (. scripts/env.sh && blood build pulse.main --opt 3 -o build/pulse) " +
-      "and running: tests/unit/pulse/run.sh --reference",
-    );
+  for (const name of fixtures) {
+    try { await stat(join(build, name, "cases.json")); }
+    catch {
+      throw Error(
+        `Missing build/${name}/cases.json for --full. ` +
+        "Generate it by building build/pulse (. scripts/env.sh && blood build pulse.main --opt 3 -o build/pulse) " +
+        "and running: tests/unit/pulse/run.sh --reference",
+      );
+    }
   }
 }
 await verifyDist();
@@ -63,17 +67,25 @@ await mkdir(build, { recursive: true });
 const profile = await mkdtemp(join(build, "pulse-chromium-"));
 const server = createServer(async (request, response) => {
   const path = new URL(request.url, "http://localhost").pathname;
-  const file = path === "/model.gguf" ? model : path.startsWith("/reference/")
-    ? resolve(build, "pulse-reference", "." + path.slice(10)) : resolve(dist, "." + path);
-  if (file !== model && !file.startsWith(dist + sep) && !file.startsWith(join(build, "pulse-reference") + sep)) {
+  const fixture = path.startsWith("/reference/") ? fixtures[0]
+    : path.startsWith("/reference-tied/") ? fixtures[1] : undefined;
+  const base = fixture ? join(build, fixture) : dist;
+  const file = path === "/model.gguf" ? model : resolve(base, "." + path.replace(/^\/reference(-tied)?/, ""));
+  if (file !== model && !file.startsWith(base + sep)) {
     response.writeHead(403).end();
     return;
   }
   try {
     const size = (await stat(file)).size;
     const types = { ".html": "text/html", ".js": "text/javascript", ".json": "application/json", ".wasm": "application/wasm", ".css": "text/css" };
-    response.writeHead(200, { "Content-Length": size, "Content-Type": types[extname(file)] ?? "application/octet-stream" });
-    createReadStream(file).pipe(response);
+    const headers = { "Content-Type": types[extname(file)] ?? "application/octet-stream" };
+    // The default (tied) load asks for byte ranges of the model.
+    const range = /^bytes=(\d+)-(\d+)$/.exec(request.headers.range ?? "");
+    const start = range ? Number(range[1]) : 0, end = range ? Math.min(size - 1, Number(range[2])) : size - 1;
+    if (range) headers["Content-Range"] = `bytes ${start}-${end}/${size}`;
+    headers["Content-Length"] = end - start + 1;
+    response.writeHead(range ? 206 : 200, headers);
+    createReadStream(file, { start, end }).pipe(response);
   } catch { response.writeHead(404).end(); }
 });
 await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -85,7 +97,7 @@ let log = "";
 child.stderr.on("data", chunk => { log = (log + chunk).slice(-5000); });
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 let socket;
-const deadline = setTimeout(() => child.kill("SIGKILL"), 240_000);
+const deadline = setTimeout(() => child.kill("SIGKILL"), 480_000); // two variants
 try {
   let target;
   for (let i = 0; i < 200 && !target; i++) {
@@ -172,6 +184,8 @@ try {
     const text = await evaluate('document.getElementById("transcript").innerText');
     assert.match(text, /Paris/i);
     console.log(text);
+    // The default load is the tied one: the page must report its smaller download.
+    assert.equal(await evaluate('document.getElementById("s-size").textContent'), "284.2 MB");
     const { data } = await call("Page.captureScreenshot", { format: "png" });
     await writeFile(join(build, "pulse-real-output.png"), Buffer.from(data, "base64"));
     await evaluate('sessionStorage.setItem("pulse-test-offline", "1")');
@@ -187,9 +201,13 @@ try {
     assert(cached, "The demo could not reopen cached weights without model network access");
     console.log("Cached reload passed with model network access disabled");
   } else {
-    const options = JSON.stringify({ full: process.argv.includes("--full"), subgroup: process.argv.includes("--subgroups"), f16: !process.argv.includes("--no-f16"), split: process.argv.includes("--split") });
     const script = await readFile(new URL("./browser.js", import.meta.url), "utf8");
-    console.log(await evaluate(`(async () => { ${script}\n return run(${options}); })()`));
+    for (const tied of [false, true]) {
+      const options = JSON.stringify({ full: process.argv.includes("--full"), subgroup: process.argv.includes("--subgroups"), f16: !process.argv.includes("--no-f16"), split: process.argv.includes("--split"), tied });
+      console.log(`integration suite, tiedOutput: ${tied}`);
+      console.log(await evaluate(`(async () => { ${script}\n return run(${options}); })()`));
+      console.log(`integration suite passed, tiedOutput: ${tied}`);
+    }
   }
 } finally {
   clearTimeout(deadline);

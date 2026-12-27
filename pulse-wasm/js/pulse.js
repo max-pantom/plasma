@@ -24,7 +24,7 @@ function tiedKey(url) {
   return key.href;
 }
 
-export async function isWeightsCached(url, { tiedOutput = false } = {}) {
+export async function isWeightsCached(url, { tiedOutput = true } = {}) {
   try {
     const cache = await caches.open(CACHE);
     return Boolean(tiedOutput && await cache.match(tiedKey(url)) || await cache.match(url));
@@ -357,6 +357,7 @@ async function streamModel(wasm, io, gpu, options, progress, err) {
       const scalesOut = alloc(CHUNK);
       let fileAt = 0;
       let prefixAt = 0;
+      let holes = 0;
       async function consume(n, dst) {
         while (n) {
           const fromPrefix = prefixAt < prefixSize;
@@ -370,6 +371,7 @@ async function streamModel(wasm, io, gpu, options, progress, err) {
               const skip = Math.min(n, gap);
               n -= skip;
               fileAt += skip;
+              holes += skip;
               continue;
             }
           }
@@ -389,7 +391,8 @@ async function streamModel(wasm, io, gpu, options, progress, err) {
 
       shards.sort((a, b) => a.offset - b.offset);
       await source.select(shards.map(shard => [shard.offset, shard.offset + shard.bytes]));
-      progress("upload", 0, total);
+      const uploadTotal = source.expected || total;
+      progress("upload", 0, uploadTotal);
       let queued = 0;
       for (const shard of shards) {
         if (shard.offset < fileAt) throw Error("Pulse GGUF contains overlapping weights");
@@ -416,7 +419,7 @@ async function streamModel(wasm, io, gpu, options, progress, err) {
           if (queued >= 32 * CHUNK) {
             await gpu.device.queue.onSubmittedWorkDone();
             queued = 0;
-            progress("upload", fileAt, total);
+            progress("upload", fileAt - holes, uploadTotal);
           }
         }
       }
@@ -444,7 +447,8 @@ export async function load({
   contextLength = 4096, prefillBatchSize = Math.min(128, contextLength),
   subgroups = "auto", f16 = true, bindingLimit, cacheWeights = true, profile = false,
   // Project logits with the 4-bit embedding; output.weight is never fetched.
-  tiedOutput = false,
+  // `false` loads the file's separate 8-bit output layer instead.
+  tiedOutput = true,
 }) {
   for (const [name, value] of Object.entries({ contextLength, prefillBatchSize })) {
     if (!Number.isInteger(value) || value < 1 || value > 32768) throw RangeError(`Invalid Pulse ${name}`);

@@ -42,7 +42,8 @@ tensors, unsupported types (anything but F32, F16, BF16, Q4_0, Q8_0), quantized 
 ## What the model file contains
 
 `qwen2.5-0.5b-instruct-q4_0.gguf`: 291 tensors: 169 Q4_0 (including `token_embd.weight`), 121 F32 (norms, biases), and
-1 Q8_0: **`output.weight`** (the output is not tied). 24 layers, width 896, 14 heads, 2 KV heads, head 64, FFN 4864, vocabulary
+1 Q8_0: **`output.weight`** (the file's output is not tied; the browser engine drops it and ties by default, see
+[tied model](step-2-tied-model.md)). 24 layers, width 896, 14 heads, 2 KV heads, head 64, FFN 4864, vocabulary
 151936, RoPE base 1e6, RMS eps 1e-6, EOS 151645, no BOS.
 
 ## The plan (for the integrator)
@@ -72,7 +73,7 @@ Operations (`Op`: kind, layer, `one_row`, `head`, weight, bias, a, b, c, out, n_
 | kind | meaning |
 |---|---|
 | Embed | out[r] = row ids[r] of `weight` (Q4_0 dequantization) |
-| MatMul | out[r] = weight · a[r] (+ bias); Q4_0, or Q8_0 for the output |
+| MatMul | out[r] = weight · a[r] (+ bias); Q4_0, or Q8_0 for an untied output |
 | RmsNorm | a[r] / sqrt(mean(a[r]²) + eps) * weight |
 | Rope | in place; **NEOX pairing** (element i with i + head_dim/2, not i with i+1), angle = (pos + r) · base^(-2i/head_dim) |
 | KvWrite | cache rows [pos, pos + n) = a |
@@ -81,7 +82,7 @@ Operations (`Op`: kind, layer, `one_row`, `head`, weight, bias, a, b, c, out, n_
 | SiluMul | out = silu(a) * b |
 | SelectLast | out = a[n - 1] (prefill only) |
 
-`output.weight` is 136,134,656 data bytes, above WebGPU's default `maxStorageBufferBindingSize` (128 MiB). `row_splits(layout,
+Untied, `output.weight` is 136,134,656 data bytes, above WebGPU's default `maxStorageBufferBindingSize` (128 MiB). `row_splits(layout,
 max_binding)` returns row groups whose data, scales and f32 logits offsets are all 256-byte aligned; the output MatMul then
 becomes one dispatch per group.
 
