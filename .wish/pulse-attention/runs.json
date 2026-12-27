@@ -5,10 +5,10 @@
  "unit": "tok/s",
  "lowerIsBetter": false,
  "baseline": 71.1,
- "final": 118.9,
+ "final": 122.8,
  "lockSha": "24c69216ff20723bc020438e619d3e9c7c72a621",
  "scale": "auto",
- "status": "running",
+ "status": "hit",
  "startedAt": "2026-12-27T10:00:00Z",
  "budget": "1 hour or 20 tries",
  "rungs": [
@@ -53,5 +53,48 @@
    "notes": "About 2.5 ms of each 8.7 ms step was submit-to-mapped wait with the GPU idle. The greedy token is now copied to the input buffer on the GPU and the next step is queued before the readback resolves; sampling is unchanged. 5 rounds: decode 128: 106.0 \u2192 123.8, 512: 104.2 \u2192 118.9, 2000: 97.4 \u2192 101.7, 4000: 79.0 \u2192 82.9 tok/s. A 12-round recheck under rising load: 128: 107.0 \u2192 119.9, 512: 106.8 \u2192 115.7. TTFT 128: 182 \u2192 209 ms in the first run and 193 \u2192 203 ms in the recheck, ranges overlapping; the change does nothing before the first token. Output ids identical. Locked proof (subgroups on and off) and all four Pulse variants passed, with a new test that replays queued steps against fresh prefills and aborts mid-run."
   }
  ],
- "extra": []
+ "extra": [
+  {
+   "name": "decode, 128-token prompt",
+   "unit": "tok/s",
+   "before": 96.3,
+   "after": 132.8,
+   "lowerIsBetter": false
+  },
+  {
+   "name": "prefill, 512",
+   "unit": "tok/s",
+   "before": 569.8,
+   "after": 699.4,
+   "lowerIsBetter": false
+  },
+  {
+   "name": "prefill, 128",
+   "unit": "tok/s",
+   "before": 635.0,
+   "after": 646.5,
+   "lowerIsBetter": false
+  },
+  {
+   "name": "TTFT, 128",
+   "unit": "ms",
+   "before": 201.6,
+   "after": 198.0,
+   "lowerIsBetter": true
+  },
+  {
+   "name": "peak memory",
+   "unit": "MB",
+   "before": 856.0,
+   "after": 840.2,
+   "lowerIsBetter": true
+  },
+  {
+   "name": "cold load",
+   "unit": "ms",
+   "before": 1716.2,
+   "after": 1739.0,
+   "lowerIsBetter": true
+  }
+ ]
 }

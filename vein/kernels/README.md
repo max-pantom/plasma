@@ -117,7 +117,8 @@ Copy the selection result to a staging buffer after the pass.
    2. Project `norm -> Q`, `norm -> K`, then `norm -> V` using the
       Q, K and V weights and their respective bias vectors, epilogue 1.
    3. Dispatch `rope_cache` with P and T. Q is rotated in place.
-   4. Dispatch `attention` with P and T into `attended[T,width]`.
+   4. Dispatch `attention` (`attention_64` when head_dim is 64) with P and T
+      into `attended[T,width]`.
    5. Project `attended -> residual` with the attention output weight,
       epilogue 2 and `stream` as the addend.
    6. RMSNorm `residual -> norm` with the FFN norm weights.
