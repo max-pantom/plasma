@@ -42,7 +42,15 @@ async function checkTied({ fileBytes, standaloneBytes }) {
   const version = () => probe("/version.gguf", { cacheWeights: true });
   assert(!(await version()).cached && (await version()).cached, "unchanged ETag not cached");
   await fetch("/replace");
-  assert(!(await version()).cached, "changed ETag reused stale weights");
+  // The server withholds HEAD until the cached engine has been used and unloaded.
+  assert((await version()).cached, "a pending HEAD blocked the cached load");
+  assert(await (await fetch("/release-head")).text() === "true", "HEAD was not still pending");
+  const urlVersion = new URL("/version.gguf", location.href).href;
+  const deadline = performance.now() + 3000;
+  while (await isWeightsCached(urlVersion) && performance.now() < deadline)
+    await new Promise(resolve => setTimeout(resolve, 20));
+  const refreshed = await version();
+  assert(!refreshed.cached && refreshed.requests.some(r => r.range), "changed ETag reused stale weights");
   await clearWeightsCache();
 
   // Exercise the real WASM patcher and GPU with a limited adapter and

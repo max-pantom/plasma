@@ -13,13 +13,19 @@ const data = process.env.PULSE_DATA ?? path.join(homedir(), "Desktop/code/plasma
 const model = process.env.PULSE_MODEL ?? path.join(data, "models/qwen2.5-0.5b-instruct-q4_0.gguf");
 const standalone = path.join(root, "build/qwen2.5-0.5b-instruct-q4_0-tied.gguf");
 const fileBytes = fs.statSync(model).size;
-let log = [], offline = false, version = 1;
+let log = [], offline = false, version = 1, pendingHead;
 
 const server = http.createServer((request, response) => {
   const url = new URL(request.url, "http://localhost");
   if (url.pathname === "/log") return void (response.end(JSON.stringify(log)), log = []);
   if (url.pathname === "/offline") return void (offline = url.searchParams.get("on") === "1", response.end());
   if (url.pathname === "/replace") return void (version++, response.end());
+  if (url.pathname === "/release-head") {
+    response.end(String(Boolean(pendingHead && !pendingHead.destroyed)));
+    pendingHead?.end();
+    pendingHead = undefined;
+    return;
+  }
   const models = { "/model.gguf": model, "/norange.gguf": model, "/badrange.gguf": model, "/forgetful.gguf": model,
     "/version.gguf": model, "/changed.gguf": model, "/standalone.gguf": standalone };
   const isModel = url.pathname in models;
@@ -47,7 +53,11 @@ const server = http.createServer((request, response) => {
   }
   headers["Content-Length"] = end - start + 1;
   response.writeHead(status, headers);
-  if (request.method === "HEAD") return response.end();
+  if (request.method === "HEAD") {
+    if (url.pathname === "/version.gguf" && version === 2) pendingHead = response;
+    else response.end();
+    return;
+  }
   fs.createReadStream(file, { start, end }).pipe(response);
 });
 await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));

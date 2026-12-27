@@ -42,7 +42,9 @@ function cacheWriter(cache, key, headers) {
   if (!cache) return { async write() {}, async finish() { return false; } };
   const stream = new TransformStream();
   let writer = stream.writable.getWriter();
-  const saved = cache.put(key, new Response(stream.readable, { headers }))
+  const response = new Response(stream.readable, { headers });
+  response.headers.set("x-pulse-write", crypto.randomUUID());
+  const saved = navigator.locks.request(CACHE + key, () => cache.put(key, response))
     .then(() => true, () => false);
   return {
     async write(bytes) {
@@ -209,21 +211,45 @@ function partialSource(response) {
   };
 }
 
+// A probe only invalidates the copies present when this load began.
+// Serialize the identity check and delete with puts, including in other tabs.
+async function invalidate(cache, key, original) {
+  if (!original) return;
+  await navigator.locks.request(CACHE + key, async () => {
+    const current = await cache.match(key);
+    if (!current) return;
+    await current.body?.cancel();
+    if (current.headers.get("x-pulse-write") === original.headers.get("x-pulse-write"))
+      await cache.delete(key);
+  });
+}
+
 async function weightSource(url, cacheWeights, tiedOutput) {
   const cache = cacheWeights ? await globalThis.caches?.open(CACHE).catch(() => null) : null;
-  const partial = tiedOutput && await cache?.match(tiedKey(url)).catch(() => null);
-  const hit = partial || await cache?.match(url).catch(() => null);
+  const [partial, whole] = cache ? await Promise.all(
+    [tiedKey(url), url].map(key => cache.match(key).catch(() => null))) : [];
+  const hit = (tiedOutput && partial) || whole;
+  const unused = hit === partial ? whole : partial;
+  unused?.body?.cancel().catch(() => {});
   if (hit) {
-    // A failed probe (including an offline proxy) leaves the local copy usable.
-    const probe = await fetch(url, { method: "HEAD", cache: "no-store",
+    const source = hit === partial ? partialSource(hit) : wholeSource(hit, null, true);
+    // Stream immediately. Even a fast HEAD must wait for this reader to
+    // finish before eviction. Offline and failed probes leave both copies alone.
+    const probe = fetch(url, { method: "HEAD", cache: "no-store",
       signal: AbortSignal.timeout(3000) }).catch(() => null);
-    const size = hit.headers.get("x-pulse-size") ?? hit.headers.get("content-length");
-    const length = probe?.headers.get("content-length");
-    if (!probe?.ok || ((!length || !size || length === size) &&
-        probe.headers.get("etag") === hit.headers.get("etag")))
-      return partial ? partialSource(hit) : wholeSource(hit, null, true);
-    await hit.body?.cancel();
-    await Promise.all([cache.delete(url), cache.delete(tiedKey(url))]);
+    const finish = source.finish;
+    source.finish = async ok => {
+      const result = await finish(ok);
+      probe.then(async response => {
+        if (!response?.ok) return;
+        const size = hit.headers.get("x-pulse-size") ?? hit.headers.get("content-length");
+        const length = response.headers.get("content-length");
+        if ((!length || !size || length === size) && response.headers.get("etag") === hit.headers.get("etag")) return;
+        await Promise.all([invalidate(cache, url, whole), invalidate(cache, tiedKey(url), partial)]);
+      }).catch(() => {});
+      return result;
+    };
+    return source;
   }
   let response;
   if (tiedOutput) {
