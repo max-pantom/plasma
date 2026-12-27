@@ -2,7 +2,34 @@
 
 **Plasma** is Primitive 8's AI stack written in **Blood**, the pre-alpha systems language from Anomaly (the company behind OpenCode). The name is a working title: plasma is what carries things in blood. Max can rename it at any time.
 
-Status: spec only. Nothing has been built. Do not start a build until Max says go.
+Status (updated 2026-12-27): **Step 1 (Cell, the tokenizer) is merged into `main`** (merge commit `7561835`, from `step-1-tokenizer` at `ee94e35`). Step 2 (Pulse + Vein) is planned in `BUILD-PROMPT-STEP-2.md` and has not been started. Do not start a build until Max says go.
+
+### Names
+
+Working names proposed for the parts of Plasma. Max has not confirmed them yet.
+
+| Part | Name | Notes |
+|---|---|---|
+| Step 1 tokenizer | **Cell** | CLI `plasma-tok`, library `plasma-tok`, WASM `plasma-tok-wasm` |
+| Step 2 browser inference engine | **Pulse** | Blood compiled to WASM, driving WebGPU |
+| GPU layer (WebGPU bridge + kernels, later native Metal) | **Vein** | Replaces the earlier proposal "Marrow", which is already a Minecraft mod loader written in Blood |
+| Small JavaScript bridge to WebGPU | **Capillary** | The JS half of Vein in the browser |
+| Step 3 tiny model from scratch | **Stem** | |
+| Step 4 2–3B LoRA fine-tune | **Infusion** | |
+
+### Step 1 (Cell) result
+
+Merged 2026-12-27. Final numbers are from the fair benchmark `bench/results/report-fair.md` (run 2026-12-27 07:11 WAT, six vocabularies: GPT-2 json, GPT-2 tiktoken, cl100k, o200k, Llama 3, Qwen 2.5), measured against Hugging Face `tokenizers` 1.0.1 engine-only (no Python id list) and `tiktoken` 0.14.0:
+
+- Correct: byte-identical token IDs on every locked test, all six vocabularies.
+- Native one core vs HF engine: **0.66–0.84×** (was 0.32–0.44× on the fair baseline). Target 1.5× missed.
+- Native all cores vs HF engine: **0.60–1.22×** (was 0.25–0.47×). Ahead on cl100k (1.22×) and Qwen 2.5 (1.18×). Target 1.5× missed.
+- WASM vs the JS/WASM tokenizers tested (`@huggingface/tokenizers`, `js-tiktoken`, `tiktoken` WASM), in Node 22: **4.4–22× faster**. Target ≥ 2× met. Browsers were not measured by the harness.
+- WASM module: 224.3 KB gzip in the report (≤ 300 KB, met); the current build is 226 KB gzip.
+- Peak memory: 0.42–0.47× the lowest-memory rival, about half (met). Load time 0.04–0.23× (met). Zero allocations per call (met).
+- Missed: short-prompt latency p50 0.69–0.91× HF (target ≤ 0.67×), p99 1.15–1.83×; WASM vs native 0.17–0.33× (target 0.8×). 23 of 51 target checks met.
+- The headline native speeds need the optional whole-word tables built by `scripts/setup-tables.sh` (about a 645 MB download, not yet tested on a clean machine). Without them ids are identical, throughput is about 0.6–0.8× of the headline.
+- Demo: https://plasma-tok-demo.pages.dev
 
 Written 2026-12-26. Blood facts below come from a read of `github.com/anomalyco/blood` at commit `47d6856` (2026-12-26 17:06 WAT). The newest release notes in that tree are **v0.0.23**. Blood is pre-alpha and says it will change with no backward compatibility before 1.0, so pin the toolchain and re-check syntax when the pin moves.
 
@@ -112,13 +139,13 @@ Layers, bottom to top. Each borrowed piece sits behind a Plasma interface so it 
   training       data pipeline, optimizer, LoRA, checkpoints, eval
   model          architectures (GPT-style, Llama/Qwen-style), quant formats
   tensor/runtime shapes, dtypes, ops, autograd (step 3+)
-  GPU backend    Plasma Device interface
+  GPU backend    Vein: Plasma Device interface
                    ├─ WebGPU via JS bridge (browser, WGSL)
                    ├─ Metal via FFI (macOS, MSL)            [spike]
                    └─ WebGPU-native via Dawn/wgpu (macOS)   [spike]
                  CPU fallback: pkg/blas (+ Accelerate cblas) for reference and tests
   formats        safetensors (ours), GGUF (pkg/gguf reader + our dequant)
-  tokenizer      byte-level BPE, tokenizer.json + tiktoken vocabularies
+  tokenizer      Cell: byte-level BPE, tokenizer.json + tiktoken vocabularies
 ```
 
 ### 4.1 Tokenizer (step 1)
@@ -201,7 +228,9 @@ How measured: a harness script runs each tool over the same files, times only th
 
 If a target is missed, the step is not failed automatically: the report must show the measured gap and the reason, and Max decides.
 
-### Step 2 — Browser inference
+### Step 2 — Browser inference (Pulse + Vein)
+
+Plan: `BUILD-PROMPT-STEP-2.md`. Not started.
 
 Model: an existing ~0.5–1B open model, 4-bit. Candidates (all pages reachable 2026-12-26):
 

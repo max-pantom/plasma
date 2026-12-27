@@ -18,7 +18,7 @@ blood build plasma_tok_wasm --target wasm32-unknown-unknown --emit cdylib --opt 
 scripts/setup-tables.sh                   # OPT-IN, about a 645 MB download: the whole-word tables + compiled images the headline speeds use
 ```
 
-`scripts/setup.sh` does **not** make the whole-word tables (`data/tables/*.wwt`) or compiled images (`*.pcv`); `scripts/setup-tables.sh [--yes] [--status]` does (open corpus from allenai/c4 and 12 source archives, licences in `docs/wordtable-sources.md`; about 1.5 GB of disk and several minutes; every step is skipped when its output exists). Without it everything is exact, only slower.
+`scripts/setup.sh` does **not** make the whole-word tables (`data/tables/*.wwt`) or compiled images (`*.pcv`); `scripts/setup-tables.sh [--yes] [--status]` does (open corpus from allenai/c4 and 12 source archives, licences in `docs/wordtable-sources.md`; about 1.5 GB of disk and several minutes; every step is skipped when its output exists). Without it everything is exact, only slower. It has not been tested on a clean machine yet.
 
 macOS note: the Command Line Tools SDK of macOS 27 has a `libSystem.tbd` that Apple's linker cannot read; `scripts/env.sh` points `SDKROOT` at the Xcode 26.5 SDK. WebAssembly builds are not affected. `wasm-ld` comes from `brew install lld` (`BLOOD_WASM_LD`).
 

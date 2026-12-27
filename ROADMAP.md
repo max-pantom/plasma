@@ -4,11 +4,25 @@ Four steps. Each step is a shippable project and one X post. Each step that touc
 
 Nothing starts until Max says go. Build with Claude Sonnet 5.5 at medium effort; review with Opus 5.5 at low effort.
 
+Status (2026-12-27): **Step 1 (Cell) is merged into `main`** (merge commit `7561835`). Step 2 (Pulse, the browser engine, + Vein, the GPU layer) is planned in `BUILD-PROMPT-STEP-2.md`; not started.
+
+Names (working, not yet confirmed by Max): Cell = tokenizer, Pulse = browser inference engine, Vein = GPU layer (was "Marrow", already taken by a Blood Minecraft mod loader), Capillary = the small JS WebGPU bridge, Stem = tiny model from scratch, Infusion = 2–3B LoRA fine-tune.
+
 Machine: base M4 Mac mini, 16 GB unified memory, macOS. As of 2026-12-26 Blood is not installed there and `wasm-ld` is missing.
 
 ---
 
 ## Step 1 — Tokenizer in Blood
+
+**Done and merged into `main` on 2026-12-27** (merge commit `7561835`, branch `step-1-tokenizer`). Final fair benchmark (`bench/results/report-fair.md`):
+
+- Byte-identical IDs on every locked test, all six vocabularies.
+- Native one core: **0.66–0.84×** Hugging Face `tokenizers` engine-only. All cores: **0.60–1.22×**. The 1.5× target was missed; Max chose to merge and move on.
+- WASM in Node 22: **4.4–22× faster** than the JS/WASM tokenizers tested (target ≥ 2× met). Module 224.3 KB gzip (met).
+- Peak memory about half the rivals' (0.42–0.47×, met); load time 0.04–0.23× (met); zero allocations per call (met).
+- Also missed: short-prompt latency and WASM vs native (0.17–0.33×). 23 of 51 target checks met.
+- Caveat: `scripts/setup-tables.sh` (about a 645 MB download, builds the optional whole-word tables the headline native speeds need) has not been tested on a clean machine.
+- Demo: https://plasma-tok-demo.pages.dev
 
 **Goal:** a byte-level BPE tokenizer, compatible with existing vocabularies, as a native CLI, a Blood library, and a WASM build for the browser.
 
@@ -35,7 +49,9 @@ Machine: base M4 Mac mini, 16 GB unified memory, macOS. As of 2026-12-26 Blood i
 
 ---
 
-## Step 2 — Browser inference engine
+## Step 2 — Browser inference engine (Pulse + Vein)
+
+Build prompt: `BUILD-PROMPT-STEP-2.md`. Uses Cell's WASM tokenizer (`plasma-tok-wasm`). Not started.
 
 **Goal:** run an existing ~0.5–1B open model, 4-bit, in the browser with Blood compiled to WASM driving WebGPU kernels, and race WebLLM and Transformers.js.
 
