@@ -261,7 +261,9 @@ async function loadEngine() {
 
 async function runGenerate() {
   if (!engine || generating) return;
-  const text = $("prompt").value.trim();
+  const input = $("prompt");
+  const draft = input.value;
+  const text = draft.trim();
   if (!text) {
     $("prompt").focus();
     return;
@@ -270,9 +272,8 @@ async function runGenerate() {
   showError("");
   generating = true;
   abortCtrl = new AbortController();
-  messages.push({ role: "user", content: text });
-  $("prompt").value = "";
-  appendTurn("user", text);
+  const pending = [...messages, { role: "user", content: text }];
+  const userBody = appendTurn("user", text);
   const assistantBody = appendTurn("assistant", "");
   assistantBody.classList.add("streaming");
   $("run-note").textContent = "prefilling…";
@@ -289,11 +290,12 @@ async function runGenerate() {
   let streamedText = "";
 
   try {
-    const result = await engine.generate({
-      messages: messages.map((m) => ({ ...m })),
+    const options = {
+      messages: pending,
       maxTokens,
       temperature,
       topP,
+      topK: 20,
       seed,
       ignoreEos: false,
       signal: abortCtrl.signal,
@@ -316,8 +318,27 @@ async function runGenerate() {
           }
         }
       },
-    });
+    };
+    let dropped = false;
+    let result;
+    for (;;) {
+      try {
+        result = await engine.generate(options);
+        break;
+      } catch (err) {
+        if (!(err instanceof RangeError) || !/Pulse context limit/.test(err.message)) throw err;
+        const oldest = pending.findIndex((m, i) => i < pending.length - 1 && m.role !== "system");
+        if (oldest === -1) {
+          throw Error("This message is too long for the context window. Shorten it or lower the maximum output tokens.");
+        }
+        pending.splice(oldest, 1);
+        if (pending[oldest]?.role === "assistant") pending.splice(oldest, 1);
+        dropped = true;
+      }
+    }
 
+    messages = pending;
+    if (input.value === draft) input.value = "";
     assistantBody.classList.remove("streaming");
     const finalText = result.text || streamedText;
     assistantBody.textContent = finalText || (result.finishReason === "abort" ? "(stopped)" : "");
@@ -331,14 +352,16 @@ async function runGenerate() {
       st.decodeTokensPerSec > 0 ? st.decodeTokensPerSec.toFixed(1) : "–";
     $("s-ttft").textContent = fmtMs(st.ttftMs);
     $("run-note").textContent =
-      `${st.promptTokens ?? 0} prompt · ${st.newTokens ?? 0} generated · ${result.finishReason || "stop"}`;
+      `${st.promptTokens ?? 0} prompt · ${st.newTokens ?? 0} generated · ${result.finishReason || "stop"}${dropped ? " · older turns omitted" : ""}`;
   } catch (err) {
-    assistantBody.classList.remove("streaming");
+    userBody.parentElement.remove();
+    assistantBody.parentElement.remove();
+    if (input.value !== draft) input.value = input.value ? `${draft}\n\n${input.value}` : draft;
+    $("run-note").textContent = err?.name === "AbortError" ? "stopped" : "error";
     if (isDeviceLostError(err)) {
       showDeviceLost(err?.message || "device lost");
     } else if (err?.name !== "AbortError") {
       showError(`Generation failed: ${err?.message || err}`);
-      $("run-note").textContent = "error";
     }
   } finally {
     generating = false;

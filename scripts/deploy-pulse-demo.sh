@@ -51,13 +51,17 @@ cp vein/kernels/manifest.json vein/kernels/*.wgsl "$DIST/vein/kernels/"
 
 # Verify no file in demo-pulse/dist exceeds Cloudflare Pages' 25 MiB (26,214,400 byte) per-file limit.
 MAX_BYTES=26214400
-for f in $(find "$DIST" -type f); do
-  sz=$(wc -c < "$f" | tr -d ' ')
-  if [ "$sz" -ge "$MAX_BYTES" ]; then
-    echo "deploy-pulse-demo: refusing to bundle $f ($sz bytes >= 25 MiB Cloudflare Pages limit)" >&2
-    exit 3
-  fi
-done
+find "$DIST" -type f -exec sh -eu -c '
+  max_bytes=$1
+  shift
+  for f do
+    sz=$(wc -c < "$f")
+    if [ "$sz" -ge "$max_bytes" ]; then
+      echo "deploy-pulse-demo: refusing to bundle $f ($sz bytes >= 25 MiB Cloudflare Pages limit)" >&2
+      exit 3
+    fi
+  done
+' sh "$MAX_BYTES" {} + || exit 3
 
 printf '/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: no-referrer\n/*.wasm\n  Content-Type: application/wasm\n' > "$DIST/_headers"
 
@@ -74,8 +78,12 @@ if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; th
     exit 4
   }
 fi
-LIST=$("$WRANGLER" pages project list 2>/dev/null || true)
-if echo "$LIST" | grep -q "$PROJECT"; then
+LIST=$("$WRANGLER" pages project list --json)
+EXISTS=$(printf '%s\n' "$LIST" | node -e '
+  const projects = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+  console.log(projects.some(project => project["Project Name"] === process.argv[1]));
+' "$PROJECT")
+if [ "$EXISTS" = true ]; then
   echo "project $PROJECT exists; check it holds only this demo before overwriting:"
   "$WRANGLER" pages deployment list --project-name "$PROJECT" 2>&1 | head -8
   [ "${FORCE_REUSE:-}" = "1" ] || {
