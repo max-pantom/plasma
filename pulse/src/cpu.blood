@@ -1,0 +1,375 @@
+namespace pulse
+
+// CPU reference forward pass (f32). It executes the Plan of plan.blood over weights held in the GPU layouts, so it checks the
+// plan and the conversion as well as the maths. Correctness first; rows of a matmul run on several threads natively.
+
+/// One tensor in GPU layout.
+struct Weight {
+    pub lay: Layout
+    pub scales: Vec<u8>
+    pub data: Vec<u8>
+    pub f32s: Vec<f32>
+    pub filled: u64
+    pub scales_filled: u64
+}
+
+/// A captured intermediate tensor.
+pub struct Dump {
+    pub name: str
+    pub rows: u64
+    pub width: u64
+    pub data: Vec<f32>
+}
+
+/// Collects dumps when `on`: "embd", "layer_0".. (output of each block), "final_norm" and "logits", once per step.
+pub struct Trace {
+    pub on: bool
+    pub items: Vec<Dump>
+}
+
+pub fn Trace.off() -> Trace {
+    Trace { on: false, items: [] }
+}
+
+pub fn Trace.on() -> Trace {
+    Trace { on: true, items: [] }
+}
+
+fn Trace.add(mut t: Trace, name: str, src: [f32], rows: u64, width: u64) {
+    if !t.on { return }
+    let d: Vec<f32> = Vec.with_capacity<f32>(rows * width)
+    for i in 0..rows * width { d.push(src[i]) }
+    t.items.push(Dump { name: name.clone(), rows, width, data: d })
+}
+
+pub struct Cpu {
+    pub plan: Plan
+    priv weights: Vec<Weight>
+    priv bufs: Vec<Vec<f32>>
+    priv ids: Vec<u32>
+    pub pos: u64
+}
+
+/// Allocates buffers for `plan`. Load the weights with write before eval.
+pub fn Cpu.new(g: Gguf, move plan: Plan) -> Cpu {
+    let ws: Vec<Weight> = []
+    for i in 0..g.tensors.len() {
+        let l: Layout = gpu_layout(g.tensors[i])
+        let f: bool = l.store == .F32
+        ws.push(Weight {
+            lay: l,
+            scales: Vec.filled(l.scales_len, 0),
+            data: Vec.filled(if f { 0 } else { l.data_len }, 0),
+            f32s: Vec.filled(if f { l.data_len / 4 } else { 0 }, 0.0),
+            filled: 0,
+            scales_filled: 0,
+        })
+    }
+    let bufs: Vec<Vec<f32>> = []
+    for i in 0..plan.buffers.len() {
+        let n: u64 = if plan.buffers[i].elem == .F32 { plan.buffers[i].rows * plan.buffers[i].width } else { 0 }
+        bufs.push(Vec.filled(n, 0.0))
+    }
+    let ids: Vec<u32> = Vec.filled(plan.max_batch, 0)
+    Cpu { plan, weights: ws, bufs, ids, pos: 0 }
+}
+
+fn empty_weight() -> Weight {
+    Weight { lay: Layout { store: .F32, ne0: 0, ne1: 0, scales_len: 0, data_len: 0 }, scales: [], data: [], f32s: [], filled: 0, scales_filled: 0 }
+}
+
+/// Stores a converted piece (from TensorStream).
+pub fn Cpu.write(mut c: Cpu, p: Piece) fails { PulseError } {
+    if p.tensor >= c.weights.len() { fail PulseError { msg: "piece for unknown tensor ${p.tensor}" } }
+    let scales: [u8] = p.scales.view_of()
+    let data: [u8] = p.data.view_of()
+    let w: Weight = std.mem.replace(mut c.weights[p.tensor], empty_weight())
+    let ok: bool = p.scales_offset + scales.len() <= w.lay.scales_len && p.data_offset + data.len() <= w.lay.data_len
+    if ok {
+        for i in 0..scales.len() { w.scales[p.scales_offset + i] = scales[i] }
+        if w.lay.store == .F32 {
+            let base: u64 = p.data_offset / 4
+            for i in 0..data.len() / 4 { w.f32s[base + i] = std.f32.from_bits(std.bytes.load_u32_le(data, i * 4)) }
+        } else {
+            for i in 0..data.len() { w.data[p.data_offset + i] = data[i] }
+        }
+        w.filled += data.len()
+        w.scales_filled += scales.len()
+    }
+    c.weights[p.tensor] = w
+    if !ok { fail PulseError { msg: "piece outside tensor ${p.tensor}" } }
+}
+
+/// Fails if any tensor is not completely loaded.
+pub fn Cpu.check_loaded(c: Cpu) fails { PulseError } {
+    for i in 0..c.weights.len() {
+        let w: view Weight = c.weights[i]
+        if w.filled != w.lay.data_len || w.scales_filled != w.lay.scales_len {
+            fail PulseError { msg: "tensor $i is not completely loaded" }
+        }
+    }
+}
+
+/// Forgets the KV cache.
+pub fn Cpu.reset(mut c: Cpu) {
+    c.pos = 0
+}
+
+/// Writes row `r` of weight `w` as f32 into out[0..ne0].
+fn load_row(w: Weight, r: u64, mut out: [f32]) {
+    let n: u64 = w.lay.ne0
+    if w.lay.store == .F32 {
+        let base: u64 = r * n
+        for i in 0..n { out[i] = w.f32s[base + i] }
+        return
+    }
+    let first: u64 = r * (n / BLOCK)
+    let sc: [u8] = w.scales.view_of()
+    let dt: [u8] = w.data.view_of()
+    for b in 0..n / BLOCK { dequant_block(w.lay.store, sc, dt, first + b, mut out, b * BLOCK) }
+}
+
+fn dot(a: [f32], b: [f32], n: u64) -> f32 {
+    let s0: simd<f32, 8> = std.simd.f32x8.splat(0.0)
+    let s1: simd<f32, 8> = std.simd.f32x8.splat(0.0)
+    let i: u64 = 0
+    while i + 16 <= n {
+        s0 = std.simd.f32x8.fma(std.simd.f32x8.load_slice(a, i), std.simd.f32x8.load_slice(b, i), s0)
+        s1 = std.simd.f32x8.fma(std.simd.f32x8.load_slice(a, i + 8), std.simd.f32x8.load_slice(b, i + 8), s1)
+        i += 16
+    }
+    let s: f32 = std.simd.f32x8.reduce_add(std.simd.f32x8.add(s0, s1))
+    while i < n {
+        s += a[i] * b[i]
+        i += 1
+    }
+    s
+}
+
+/// Output rows [first, first + out.len() / rows) of W @ x, stored column-major: out[(o - first) * rows + r].
+fn matmul_part(w: Weight, x: [f32], rows: u64, first: u64, mut out: [f32]) {
+    let n: u64 = w.lay.ne0
+    let row: Vec<f32> = Vec.filled(n, 0.0)
+    for j in 0..out.len() / rows {
+        load_row(w, first + j, mut row.view_of_mut())
+        for r in 0..rows { out[j * rows + r] = dot(row.view_of(), x[r * n..(r + 1) * n], n) }
+    }
+}
+
+fn matmul(w: Weight, x: [f32], rows: u64, mut out: [f32]) needs { std.tasks.Tasks } {
+    let n_out: u64 = w.lay.ne1
+    let width: u64 = std.tasks.Tasks.width()
+    // the output is [rows][n_out]; with one row it can be written directly, otherwise through a transposed scratch
+    if rows == 1 && (width == 1 || n_out < 64) {
+        matmul_part(w, x, 1, 0, mut out[0..n_out])
+        return
+    }
+    let chunk: u64 = if n_out / (width * 8) == 0 { 1 } else { n_out / (width * 8) }
+    let tmp: Vec<f32> = Vec.filled(n_out * rows, 0.0)
+    std.tasks.par_for_chunks_mut(mut tmp.view_of_mut(), chunk * rows, |i: u64, mut part: [f32]| {
+        matmul_part(w, x, rows, i * chunk, mut part)
+    })
+    for o in 0..n_out {
+        for r in 0..rows { out[r * n_out + o] = tmp[o * rows + r] }
+    }
+}
+
+fn rms_norm(x: [f32], w: [f32], rows: u64, width: u64, eps: f32, mut out: [f32]) {
+    for r in 0..rows {
+        let base: u64 = r * width
+        let sq: f32 = dot(x[base..base + width], x[base..base + width], width)
+        let k: f32 = 1.0 / (sq / width.to_f32() + eps).sqrt()
+        for i in 0..width { out[base + i] = x[base + i] * k * w[i] }
+    }
+}
+
+fn rope(mut x: [f32], rows: u64, width: u64, head_dim: u64, pos: u64, base: f32) {
+    let half: u64 = head_dim / 2
+    for i in 0..half {
+        let freq: f64 = std.f64.pow(base.to_f64(), 0.0 - (2 * i).to_f64() / head_dim.to_f64())
+        for r in 0..rows {
+            let angle: f64 = (pos + r).to_f64() * freq
+            let cs: f32 = std.f64.cos(angle).to_f32()
+            let sn: f32 = std.f64.sin(angle).to_f32()
+            let h: u64 = r * width
+            let end: u64 = h + width
+            while h < end {
+                let a: f32 = x[h + i]
+                let b: f32 = x[h + i + half]
+                x[h + i] = a * cs - b * sn
+                x[h + i + half] = b * cs + a * sn
+                h += head_dim
+            }
+        }
+    }
+}
+
+@derive(Copy)
+struct AttnShape {
+    pub heads: u64
+    pub kv_heads: u64
+    pub head_dim: u64
+}
+
+fn attention(q: [f32], kc: [f32], vc: [f32], rows: u64, pos: u64, s: AttnShape, mut out: [f32], mut score: [f32]) {
+    let hd: u64 = s.head_dim
+    let qw: u64 = s.heads * hd
+    let kw: u64 = s.kv_heads * hd
+    let group: u64 = s.heads / s.kv_heads
+    let scale: f32 = 1.0 / hd.to_f32().sqrt()
+    for r in 0..rows {
+        let n: u64 = pos + r + 1
+        for h in 0..s.heads {
+            let qa: u64 = r * qw + h * hd
+            let kh: u64 = h / group * hd
+            let top: f32 = std.f32.NEG_INFINITY
+            for t in 0..n {
+                let v: f32 = dot(q[qa..qa + hd], kc[t * kw + kh..t * kw + kh + hd], hd) * scale
+                score[t] = v
+                if v > top { top = v }
+            }
+            let sum: f32 = 0.0
+            for t in 0..n {
+                let v: f32 = std.f32.exp(score[t] - top)
+                score[t] = v
+                sum += v
+            }
+            for i in 0..hd { out[qa + i] = 0.0 }
+            for t in 0..n {
+                let p: f32 = score[t] / sum
+                let va: u64 = t * kw + kh
+                for i in 0..hd { out[qa + i] += p * vc[va + i] }
+            }
+        }
+    }
+}
+
+/// Runs one op over `n` tokens at position c.pos.
+fn Cpu.run(mut c: Cpu, op: Op, n: u64, mut score: [f32]) needs { std.tasks.Tasks } fails { PulseError } {
+    let rows: u64 = if op.one_row { 1 } else { n }
+    let pos: u64 = c.pos
+    let out: Vec<f32> = std.mem.take(mut c.bufs[op.out.to_u64()])
+    match op.kind {
+        .Embed => {
+            let w: view Weight = c.weights[op.weight]
+            for r in 0..rows {
+                let id: u64 = c.ids[r].to_u64()
+                load_row(w, id, mut out[r * op.n_in..(r + 1) * op.n_in])
+            }
+        },
+        .RmsNorm => {
+            let w: view Weight = c.weights[op.weight]
+            if op.a == op.out {
+                c.bufs[op.out.to_u64()] = out
+                fail PulseError { msg: "the norm cannot run in place" }
+            }
+            rms_norm(c.bufs[op.a.to_u64()].view_of(), w.f32s.view_of(), rows, op.n_in, c.plan.rms_eps, mut out.view_of_mut())
+        },
+        .MatMul => {
+            let w: view Weight = c.weights[op.weight]
+            matmul(w, c.bufs[op.a.to_u64()].view_of(), rows, mut out.view_of_mut())
+            if op.bias != NO_TENSOR {
+                let b: view Weight = c.weights[op.bias]
+                for r in 0..rows {
+                    for i in 0..op.n_out { out[r * op.n_out + i] += b.f32s[i] }
+                }
+            }
+        },
+        .Rope => rope(mut out.view_of_mut(), rows, op.n_in, c.plan.head_dim, pos, c.plan.rope_base),
+        .KvWrite => {
+            let a: view Vec<f32> = c.bufs[op.a.to_u64()]
+            let base: u64 = pos * op.n_in
+            for i in 0..rows * op.n_in { out[base + i] = a[i] }
+        },
+        .Attention => {
+            let s: AttnShape = AttnShape { heads: c.plan.n_heads, kv_heads: c.plan.n_kv_heads, head_dim: c.plan.head_dim }
+            attention(c.bufs[op.a.to_u64()].view_of(), c.bufs[op.b.to_u64()].view_of(), c.bufs[op.c.to_u64()].view_of(), rows, pos, s, mut out.view_of_mut(), mut score)
+        },
+        .Add => {
+            let a: view Vec<f32> = c.bufs[op.a.to_u64()]
+            for i in 0..rows * op.n_in { out[i] += a[i] }
+        },
+        .SiluMul => {
+            let g: view Vec<f32> = c.bufs[op.a.to_u64()]
+            let u: view Vec<f32> = c.bufs[op.b.to_u64()]
+            for i in 0..rows * op.n_in {
+                let x: f32 = g[i]
+                out[i] = x / (1.0 + std.f32.exp(0.0 - x)) * u[i]
+            }
+        },
+        .SelectLast => {
+            let a: view Vec<f32> = c.bufs[op.a.to_u64()]
+            let base: u64 = (n - 1) * op.n_in
+            for i in 0..op.n_in { out[i] = a[base + i] }
+        },
+    }
+    c.bufs[op.out.to_u64()] = out
+}
+
+fn trace_op(c: Cpu, op: Op, n: u64, mut trace: Trace) {
+    if !trace.on { return }
+    let rows: u64 = if op.one_row { 1 } else { n }
+    let name: str = match op.kind {
+        .Embed => "embd",
+        // the second Add of a block is its output
+        .Add => if op.n_in == c.plan.n_embd { "layer_${op.layer}" } else { "" },
+        .RmsNorm => if op.head { "final_norm" } else { "" },
+        .MatMul => if op.head { "logits" } else { "" },
+        _ => "",
+    }
+    if name == "" { return }
+    let width: u64 = if op.kind == .Embed { op.n_in } else { op.n_out }
+    if op.kind == .Add && trace.items.len() > 0 && trace.items[trace.items.len() - 1].name == name {
+        let _d: Dump = trace.items.pop() catch { std.NotFound => return }
+    }
+    trace.add(name, c.bufs[op.out.to_u64()].view_of(), rows, width)
+}
+
+priv fn Cpu.step(mut c: Cpu, tokens: [u32], want_logits: bool, decode: bool, mut score: [f32], mut trace: Trace) needs { std.tasks.Tasks } fails { PulseError } {
+    let n: u64 = tokens.len()
+    c.plan.check_step(c.pos, n)?
+    for i in 0..n {
+        if tokens[i].to_u64() >= c.plan.n_vocab { fail PulseError { msg: "token ${tokens[i]} is outside the vocabulary" } }
+        c.ids[i] = tokens[i]
+    }
+    let count: u64 = if decode { c.plan.decode.len() } else { c.plan.prefill.len() }
+    for i in 0..count {
+        let op: Op = if decode { c.plan.decode[i] } else { c.plan.prefill[i] }
+        if op.head && !want_logits { continue }
+        c.run(op, n, mut score)?
+        trace_op(c, op, n, mut trace)
+    }
+    c.pos += n
+}
+
+/// Feeds `tokens` after the cached ones; afterwards the logits are those that follow the last token. A single token runs the
+/// decode plan, more run prefill steps of at most max_batch.
+pub fn Cpu.eval(mut c: Cpu, tokens: [u32], mut trace: Trace) needs { std.tasks.Tasks } fails { PulseError } {
+    let n: u64 = tokens.len()
+    if n == 0 { fail PulseError { msg: "no tokens to evaluate" } }
+    if c.pos + n > c.plan.max_seq { fail PulseError { msg: "context full: ${c.pos + n} tokens exceed max_seq ${c.plan.max_seq}" } }
+    let score: Vec<f32> = Vec.filled(c.plan.max_seq, 0.0)
+    let at: u64 = 0
+    while at < n {
+        let m: u64 = if n - at < c.plan.max_batch { n - at } else { c.plan.max_batch }
+        c.step(tokens[at..at + m], at + m == n, n == 1, mut score.view_of_mut(), mut trace)?
+        at += m
+    }
+}
+
+/// Copies the logits of the last eval into `out` (cleared first).
+pub fn Cpu.logits_into(c: Cpu, mut out: Vec<f32>) {
+    out.clear()
+    let l: view Vec<f32> = c.bufs[B_LOGITS.to_u64()]
+    for i in 0..l.len() { out.push(l[i]) }
+}
+
+/// The most likely next token (lowest id on a tie).
+pub fn Cpu.argmax(c: Cpu) -> u32 {
+    let l: view Vec<f32> = c.bufs[B_LOGITS.to_u64()]
+    let best: u64 = 0
+    for i in 1..l.len() {
+        if l[i] > l[best] { best = i }
+    }
+    best.to_u32()
+}

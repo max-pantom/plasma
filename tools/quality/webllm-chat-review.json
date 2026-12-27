@@ -1,0 +1,22 @@
+[
+ "**Better.** Both name the pancreas; W invents the “islets of Langerini”.",
+ "No clear direction. Both are wrong (the answer is Jupiter).",
+ "**Worse.** W spells Achebe correctly. C misspells the name. Both give a wrong birth year.",
+ "No clear direction. Both hit the cap before giving 16:22.",
+ "No clear direction. Both hit the cap before giving $39.60.",
+ "**Worse.** W gives 7 and −7. C hits the cap without any solution.",
+ "**Better.** C's function is correct (code block left open). W's compares each item with itself and returns an index.",
+ "No clear direction. Both functions are correct.",
+ "**Worse.** W keeps to one sentence; C runs to the cap. Neither gives [0, 4, 16].",
+ "**Worse.** W keeps the walking, with broken grammar. C loses it and adds a preamble.",
+ "No clear direction. C repeats “shut”; the meaning is the same.",
+ "No clear direction. Both explanations are wrong and use one sentence instead of two.",
+ "**Better.** C keeps all three facts. W moves the book-drop closure to Wednesday.",
+ "**Worse.** W gives the right decision and reason. C says Saturday was chosen.",
+ "No clear direction. Both name three legumes and add prose.",
+ "**Worse.** Both orders are wrong or irrelevant, but W uses the given words. C outputs four unrelated words.",
+ "No clear direction. C gives one thin sentence; W rambles past two sentences into the cap.",
+ "No clear direction. Neither writes three lines with a real misunderstanding of “roll”.",
+ "**Better.** Neither gives the shortcuts. C keeps to two steps; W invents key combinations over four or more.",
+ "**Worse.** W obeys “no Markdown”. C wraps the JSON in a code fence. Neither uses one line."
+]

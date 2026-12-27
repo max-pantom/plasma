@@ -1,0 +1,683 @@
+namespace pulse
+
+// Tests on a tiny synthetic Qwen2 GGUF (32-wide, 2 layers, 41 tokens so that the embedding has an odd number of blocks).
+// The real model is checked against llama.cpp by pulse/scripts/compare_llama.py.
+
+@derive(Copy)
+struct Rng {
+    pub x: u64
+}
+
+fn Rng.next(mut r: Rng) -> u64 {
+    r.x = r.x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+    r.x >> 33
+}
+
+/// Knobs that break the fixture in one way each.
+@derive(Copy)
+struct Fix {
+    pub arch_llama: bool
+    pub heads: u32
+    pub drop_tensor: bool
+    pub bad_shape: bool
+    pub bad_type: bool
+    pub extra_tensor: bool
+    pub quant_bias: bool
+    pub eos: u32
+}
+
+fn good() -> Fix {
+    Fix { arch_llama: false, heads: 4, drop_tensor: false, bad_shape: false, bad_type: false, extra_tensor: false, quant_bias: false, eos: 3 }
+}
+
+fn put_str(mut b: std.bytes.Bytes, s: str) {
+    b.push_u64_le(s.len())
+    b.push_str(s)
+}
+
+fn kv_u32(mut b: std.bytes.Bytes, k: str, v: u32) {
+    put_str(mut b, k)
+    b.push_u32_le(4)
+    b.push_u32_le(v)
+}
+
+fn kv_f32(mut b: std.bytes.Bytes, k: str, v: f32) {
+    put_str(mut b, k)
+    b.push_u32_le(6)
+    b.push_u32_le(v.to_bits())
+}
+
+fn kv_str(mut b: std.bytes.Bytes, k: str, v: str) {
+    put_str(mut b, k)
+    b.push_u32_le(8)
+    put_str(mut b, v)
+}
+
+struct Spec {
+    pub name: str
+    pub ty: u32
+    pub ne0: u64
+    pub ne1: u64
+}
+
+fn spec(name: str, ty: u32, ne0: u64, ne1: u64) -> Spec {
+    Spec { name: name.clone(), ty, ne0, ne1 }
+}
+
+fn payload(s: Spec, mut r: Rng) -> Vec<u8> {
+    let n: u64 = s.ne0 * s.ne1
+    let b: std.bytes.Bytes = std.bytes.Bytes.new()
+    if s.ty == 0 {
+        let norm: bool = s.name.ends_with("norm.weight")
+        for i in 0..n {
+            let x: f32 = (r.next() % 1000).to_f32() / 5000.0
+            b.push_u32_le((if norm { 1.0 + x } else { x - 0.1 }).to_bits())
+        }
+    } else {
+        let quant: u64 = if s.ty == 2 { 16 } else { 32 }
+        for blk in 0..n / 32 {
+            let scale: f32 = if s.ty == 2 { 0.03 } else { 0.002 }
+            b.push_u16_le(std.f32.to_f16(scale * (1.0 + (r.next() % 5).to_f32() / 10.0)).to_bits())
+            for i in 0..quant { b.push_byte((r.next() % 256).to_u8()) }
+        }
+    }
+    std.bytes.Bytes.into_vec(move b)
+}
+
+fn specs(f: Fix) -> Vec<Spec> {
+    let v: Vec<Spec> = []
+    v.push(spec("output.weight", 8, 32, 41))
+    v.push(spec("token_embd.weight", 2, 32, 41))
+    v.push(spec("output_norm.weight", 0, 32, 1))
+    for l in 0..2u64 {
+        let p: str = "blk.$l."
+        v.push(spec("${p}attn_norm.weight", 0, 32, 1))
+        v.push(spec("${p}attn_q.weight", if f.bad_type { 3 } else { 2 }, 32, 32))
+        v.push(spec("${p}attn_q.bias", if f.quant_bias { 8 } else { 0 }, 32, 1))
+        v.push(spec("${p}attn_k.weight", 2, 32, if f.bad_shape { 32 } else { 16 }))
+        v.push(spec("${p}attn_k.bias", 0, 16, 1))
+        v.push(spec("${p}attn_v.weight", 2, 32, 16))
+        v.push(spec("${p}attn_v.bias", 0, 16, 1))
+        v.push(spec("${p}attn_output.weight", 2, 32, 32))
+        v.push(spec("${p}ffn_norm.weight", 0, 32, 1))
+        v.push(spec("${p}ffn_gate.weight", 2, 32, 64))
+        v.push(spec("${p}ffn_up.weight", 2, 32, 64))
+        v.push(spec("${p}ffn_down.weight", 2, 64, 32))
+    }
+    if f.drop_tensor { let _x: Spec = v.pop() catch { std.NotFound => { return v } } }
+    if f.extra_tensor { v.push(spec("rope_freqs.weight", 0, 4, 1)) }
+    v
+}
+
+fn tiny(f: Fix) -> Vec<u8> {
+    let ts: Vec<Spec> = specs(f)
+    let r: Rng = Rng { x: 7 }
+    let data: Vec<Vec<u8>> = []
+    for i in 0..ts.len() { data.push(payload(ts[i], mut r)) }
+    let b: std.bytes.Bytes = std.bytes.Bytes.new()
+    b.push_u32_le(0x4655_4747)
+    b.push_u32_le(3)
+    b.push_u64_le(ts.len())
+    b.push_u64_le(15)
+    kv_str(mut b, "general.architecture", if f.arch_llama { "llama" } else { "qwen2" })
+    kv_str(mut b, "general.name", "tiny")
+    kv_u32(mut b, "qwen2.context_length", 128)
+    kv_u32(mut b, "qwen2.embedding_length", 32)
+    kv_u32(mut b, "qwen2.block_count", 2)
+    kv_u32(mut b, "qwen2.feed_forward_length", 64)
+    kv_u32(mut b, "qwen2.attention.head_count", f.heads)
+    kv_u32(mut b, "qwen2.attention.head_count_kv", 2)
+    kv_f32(mut b, "qwen2.rope.freq_base", 10000.0)
+    kv_f32(mut b, "qwen2.attention.layer_norm_rms_epsilon", 0.000001)
+    kv_str(mut b, "tokenizer.ggml.model", "gpt2")
+    kv_u32(mut b, "tokenizer.ggml.eos_token_id", f.eos)
+    kv_str(mut b, "tokenizer.chat_template", "{{ m }}")
+    put_str(mut b, "tokenizer.ggml.tokens")
+    b.push_u32_le(9)
+    b.push_u32_le(8)
+    b.push_u64_le(3)
+    put_str(mut b, "a")
+    put_str(mut b, "bc")
+    put_str(mut b, "")
+    kv_u32(mut b, "general.file_type", 2)
+    let off: u64 = 0
+    for i in 0..ts.len() {
+        put_str(mut b, ts[i].name)
+        let dims: u32 = if ts[i].ne1 == 1 { 1 } else { 2 }
+        b.push_u32_le(dims)
+        b.push_u64_le(ts[i].ne0)
+        if dims == 2 { b.push_u64_le(ts[i].ne1) }
+        b.push_u32_le(ts[i].ty)
+        b.push_u64_le(off)
+        off += (data[i].len() + 31) / 32 * 32
+    }
+    while b.len() % 32 != 0 { b.push_byte(0) }
+    for i in 0..data.len() {
+        b.push_bytes(data[i].view_of())
+        while b.len() % 32 != 0 { b.push_byte(0) }
+    }
+    std.bytes.Bytes.into_vec(move b)
+}
+
+fn parse(file: Vec<u8>) -> Gguf fails { PulseError } {
+    let g: Option<Gguf> = parse_gguf(file.view_of(), file.len(), false)?
+    let .Some(x) = g else { fail PulseError { msg: "need more" } }
+    x
+}
+
+fn load(file: Vec<u8>, max_seq: u64, max_batch: u64, chunk: u64) -> Cpu fails { PulseError } {
+    let g: Gguf = parse(file)?
+    let plan: Plan = Plan.new(g, max_seq, max_batch)?
+    let cpu: Cpu = Cpu.new(g, move plan)
+    let st: TensorStream = TensorStream.new(g, 0)?
+    let pieces: Vec<Piece> = []
+    let at: u64 = 0
+    while at < file.len() {
+        let end: u64 = if file.len() - at < chunk { file.len() } else { at + chunk }
+        st.push(file.view_of()[at..end], mut pieces)?
+        for i in 0..pieces.len() { cpu.write(pieces[i])? }
+        pieces.clear()
+        at = end
+    }
+    assert st.complete()
+    cpu.check_loaded()?
+    cpu
+}
+
+test "CPU load check rejects missing scales even when all data is present" {
+    try {
+        let file = tiny(good())
+        let g = parse(file)?
+        let plan = Plan.new(g, 8, 8)?
+        let cpu = Cpu.new(g, move plan)
+        let stream = TensorStream.new(g, 0)?
+        let pieces: Vec<Piece> = []
+        stream.push(file.view_of(), mut pieces)?
+        assert stream.complete()
+        for i in 0..pieces.len() {
+            if pieces[i].tensor == g.token_embd {
+                pieces[i].scales = std.bytes.Bytes.new()
+            }
+            cpu.write(pieces[i])?
+        }
+        let rejected: bool = try { cpu.check_loaded()?; false } catch {
+            PulseError { msg } => { msg == "tensor ${g.token_embd} is not completely loaded" }
+        }
+        assert rejected
+    } catch {
+        PulseError { msg } => { assert msg == "" }
+    }
+}
+
+fn error_of(file: Vec<u8>, size: u64) -> str {
+    try {
+        let _g: Option<Gguf> = parse_gguf(file.view_of(), size, false)?
+        "no error"
+    } catch {
+        PulseError { msg } => { msg }
+    }
+}
+
+test "parses hyperparameters, tensor table and tokenizer metadata" {
+    let file: Vec<u8> = tiny(good())
+    let g: Gguf = parse(file) catch { PulseError { msg } => {
+        assert msg == ""
+        return
+    } }
+    assert g.hp.arch == "qwen2"
+    assert g.hp.n_embd == 32
+    assert g.hp.n_layers == 2
+    assert g.hp.n_heads == 4
+    assert g.hp.n_kv_heads == 2
+    assert g.hp.head_dim == 8
+    assert g.hp.n_ff == 64
+    assert g.hp.n_vocab == 41
+    assert g.hp.rope_base == 10000.0
+    assert g.tensors.len() == 27
+    assert g.layers.len() == 2
+    assert g.output != g.token_embd
+    assert g.tok.model == "gpt2"
+    assert g.tok.chat_template == "{{ m }}"
+    assert g.tok.eos == .Some(3)
+    assert g.tok.bos.is_none()
+    assert g.tok.n_tokens == 3
+    let toks: Vec<Vec<u8>> = gguf_strings(file.view_of(), "tokenizer.ggml.tokens") catch { PulseError { msg } => {
+        assert msg == ""
+        return
+    } }
+    assert toks.len() == 3
+    assert toks[1].len() == 2
+    assert g.data_offset % 32 == 0
+}
+
+test "a short prefix asks for more, at every length, and the full header parses without the data" {
+    let file: Vec<u8> = tiny(good())
+    let g: Gguf = parse(file) catch { PulseError { msg } => {
+        assert msg == ""
+        return
+    } }
+    // the header ends before data_offset; padding is not needed
+    let n: u64 = 0
+    let first_ok: u64 = 0
+    while n <= g.data_offset {
+        try {
+            let r: Option<Gguf> = parse_gguf(file.view_of()[0..n], file.len(), false)?
+            if r.is_some() {
+                if first_ok == 0 { first_ok = n }
+            } else {
+                assert first_ok == 0
+            }
+        } catch {
+            PulseError { msg } => { assert msg == "" }
+        }
+        n += 1
+    }
+    assert first_ok > 0 && first_ok <= g.data_offset && first_ok + 32 > g.data_offset
+}
+
+test "malformed and unsupported files give clear errors" {
+    let ok: Vec<u8> = tiny(good())
+    let n: u64 = ok.len()
+    let magic: Vec<u8> = ok.clone()
+    magic[0] = 88
+    assert error_of(magic, n).contains("bad magic")
+    let ver: Vec<u8> = ok.clone()
+    ver[4] = 9
+    assert error_of(ver, n).contains("version 9")
+    let cut: Vec<u8> = ok.clone()
+    cut.truncate(n - 100)
+    assert error_of(cut, n - 100).contains("truncated")
+    let head: Vec<u8> = ok.clone()
+    head.truncate(100)
+    assert error_of(head, 100).contains("truncated")
+    let f: Fix = good()
+    f.arch_llama = true
+    assert error_of(tiny(f), 0).contains("unsupported architecture")
+    f = good()
+    f.heads = 5
+    assert error_of(tiny(f), 0).contains("not divisible")
+    f = good()
+    f.drop_tensor = true
+    assert error_of(tiny(f), 0).contains("missing tensor blk.1.ffn_down.weight")
+    f = good()
+    f.bad_shape = true
+    assert error_of(tiny(f), 0).contains("expected [32, 16]")
+    f = good()
+    f.bad_type = true
+    assert error_of(tiny(f), 0).contains("unsupported ggml type 3")
+    f = good()
+    f.extra_tensor = true
+    assert error_of(tiny(f), 0).contains("unexpected tensor rope_freqs")
+    f = good()
+    f.quant_bias = true
+    assert error_of(tiny(f), 0).contains("1D tensor blk.0.attn_q.bias is quantized")
+    f = good()
+    f.eos = 4000
+    assert error_of(tiny(f), 0).contains("outside the vocabulary")
+}
+
+test "corrupting any single header byte never traps" {
+    let ok: Vec<u8> = tiny(good())
+    let g: Gguf = parse(ok) catch { PulseError { msg } => {
+        assert msg == ""
+        return
+    } }
+    for i in 0..g.data_offset {
+        let bad: Vec<u8> = ok.clone()
+        bad[i] = bad[i] ^ 0xFF
+        let _m: str = error_of(bad, ok.len())
+    }
+}
+
+fn split_all(ty: u32, store: Store, src: Vec<u8>, elems: u64, chunk: u64) -> (Vec<u8>, Vec<u8>) fails { PulseError } {
+    let s: Splitter = Splitter.new(ty, store, elems)
+    let scales: std.bytes.Bytes = std.bytes.Bytes.new()
+    let data: std.bytes.Bytes = std.bytes.Bytes.new()
+    let at: u64 = 0
+    while at < src.len() {
+        let end: u64 = if src.len() - at < chunk { src.len() } else { at + chunk }
+        let sb: u64 = scales.len()
+        s.feed(src.view_of()[at..end], mut scales, mut data)?
+        // every emitted piece is writeBuffer friendly
+        assert (scales.len() - sb) % 4 == 0 || s.complete()
+        at = end
+    }
+    assert s.complete()
+    (std.bytes.Bytes.into_vec(move scales), std.bytes.Bytes.into_vec(move data))
+}
+
+test "Q4_0 and Q8_0 split is exact for every chunk size" {
+    for q in [16u64, 32u64] {
+        let ty: u32 = if q == 16 { 2 } else { 8 }
+        let store: Store = if q == 16 { .Q4_0 } else { .Q8_0 }
+        let blocks: u64 = 5
+        let src: Vec<u8> = []
+        let want_scales: Vec<u8> = []
+        let want_data: Vec<u8> = []
+        for b in 0..blocks {
+            src.push((b + 1).to_u8())
+            src.push((0x30 + b).to_u8())
+            want_scales.push((b + 1).to_u8())
+            want_scales.push((0x30 + b).to_u8())
+            for i in 0..q {
+                let v: u8 = ((b * 37 + i * 3) % 256).to_u8()
+                src.push(v)
+                want_data.push(v)
+            }
+        }
+        want_scales.push(0)
+        want_scales.push(0)
+        for chunk in 1..80u64 {
+            try {
+                let (scales, data) = split_all(ty, store, src, blocks * 32, chunk)?
+                assert scales == want_scales
+                assert data == want_data
+            } catch {
+                PulseError { msg } => { assert msg == "" }
+            }
+        }
+    }
+}
+
+test "F16 and BF16 become f32, F32 is copied, extra bytes fail" {
+    let src: std.bytes.Bytes = std.bytes.Bytes.new()
+    for x in [1.5f32, 0.0 - 2.25, 0.0] { src.push_u16_le(std.f32.to_f16(x).to_bits()) }
+    let f16src: Vec<u8> = std.bytes.Bytes.into_vec(move src)
+    let want: std.bytes.Bytes = std.bytes.Bytes.new()
+    for x in [1.5f32, 0.0 - 2.25, 0.0] { want.push_u32_le(x.to_bits()) }
+    let w: Vec<u8> = std.bytes.Bytes.into_vec(move want)
+    try {
+        let (s, d) = split_all(1, .F32, f16src, 3, 1)?
+        assert s.len() == 0 && d == w
+        // bf16 of 1.5 is the top half of its f32 bits
+        let (s2, d2) = split_all(30, .F32, [0xC0u8, 0x3F], 1, 2)?
+        assert d2 == w.slice(0, 4)
+        let (s3, d3) = split_all(0, .F32, w, 3, 5)?
+        assert d3 == w
+    } catch {
+        PulseError { msg } => { assert msg == "" }
+    }
+    let extra: bool = try {
+        let (_s, _d) = split_all(1, .F32, f16src, 2, 6)?
+        false
+    } catch {
+        PulseError { msg } => { msg.contains("longer than its shape") }
+    }
+    assert extra
+}
+
+test "dequantization follows the ggml nibble and sign order" {
+    let scales: std.bytes.Bytes = std.bytes.Bytes.new()
+    scales.push_u16_le(std.f32.to_f16(0.5).to_bits())
+    let sc: Vec<u8> = std.bytes.Bytes.into_vec(move scales)
+    let q4: Vec<u8> = Vec.filled(16, 0x88)
+    q4[0] = 0x2F
+    q4[15] = 0xF0
+    let out: Vec<f32> = Vec.filled(32, 9.0)
+    dequant_block(.Q4_0, sc.view_of(), q4.view_of(), 0, mut out.view_of_mut(), 0)
+    assert out[0] == 3.5
+    assert out[16] == 0.0 - 3.0
+    assert out[15] == 0.0 - 4.0
+    assert out[31] == 3.5
+    assert out[1] == 0.0 && out[17] == 0.0
+    let q8: Vec<u8> = Vec.filled(32, 0)
+    q8[0] = 127
+    q8[1] = 128
+    q8[31] = 255
+    dequant_block(.Q8_0, sc.view_of(), q8.view_of(), 0, mut out.view_of_mut(), 0)
+    assert out[0] == 63.5 && out[1] == 0.0 - 64.0 && out[31] == 0.0 - 0.5 && out[2] == 0.0
+}
+
+test "layouts and row splits" {
+    let file: Vec<u8> = tiny(good())
+    let g: Gguf = parse(file) catch { PulseError { msg } => {
+        assert msg == ""
+        return
+    } }
+    let emb: Layout = gpu_layout(g.tensors[g.token_embd])
+    assert emb.store == .Q4_0
+    assert emb.scales_len == 84
+    assert emb.data_len == 41 * 16
+    let out: Layout = gpu_layout(g.tensors[g.output])
+    assert out.store == .Q8_0
+    assert out.data_len == 41 * 32
+    assert gpu_layout(g.tensors[g.output_norm]).store == .F32
+    // the real output.weight: 151936 x 896 Q8_0, over the default 128 MiB binding
+    let big: Layout = Layout { store: .Q8_0, ne0: 896, ne1: 151936, scales_len: 8508416, data_len: 136134656 }
+    try {
+        let parts: Vec<(u64, u64)> = row_splits(big, 134217728)?
+        assert parts.len() == 2
+        let rows: u64 = 0
+        for i in 0..parts.len() {
+            let (first, count) = parts[i]
+            assert first == rows
+            assert count * 896 <= 134217728
+            assert first * 896 % 256 == 0 && first * 56 % 256 == 0 && first * 4 % 256 == 0
+            rows += count
+        }
+        assert rows == 151936
+        assert row_splits(big, 200000000)?.len() == 1
+    } catch {
+        PulseError { msg } => { assert msg == "" }
+    }
+}
+
+test "the tensor stream gives the same bytes for any chunking and start position" {
+    let file: Vec<u8> = tiny(good())
+    try {
+        let g: Gguf = parse(file)?
+        let whole: Vec<Vec<u8>> = []
+        for round in 0..3u64 {
+            let start: u64 = if round == 2 { g.data_offset } else { 0 }
+            let chunk: u64 = if round == 0 { file.len() } else { 7 }
+            let st: TensorStream = TensorStream.new(g, start)?
+            let got: Vec<Vec<u8>> = []
+            for i in 0..g.tensors.len() { got.push([]) }
+            let lasts: u64 = 0
+            let pieces: Vec<Piece> = []
+            let at: u64 = start
+            while at < file.len() {
+                let end: u64 = if file.len() - at < chunk { file.len() } else { at + chunk }
+                st.push(file.view_of()[at..end], mut pieces)?
+                at = end
+            }
+            assert st.complete()
+            for i in 0..pieces.len() {
+                let t: u64 = pieces[i].tensor
+                let d: [u8] = pieces[i].data.view_of()
+                // pieces of one tensor arrive in order: the data offset is what has been seen so far (scales are kept apart)
+                let l: Layout = gpu_layout(g.tensors[t])
+                assert pieces[i].data_offset + d.len() <= l.data_len
+                for j in 0..d.len() { got[t].push(d[j]) }
+                if pieces[i].last { lasts += 1 }
+            }
+            assert lasts == g.tensors.len()
+            for i in 0..g.tensors.len() { assert got[i].len() == gpu_layout(g.tensors[i]).data_len }
+            if round == 0 {
+                for i in 0..got.len() { whole.push(got[i].clone()) }
+            } else {
+                for i in 0..got.len() { assert got[i] == whole[i] }
+            }
+        }
+        let late: bool = try {
+            let _s: TensorStream = TensorStream.new(g, g.data_offset + 1)?
+            false
+        } catch {
+            PulseError { .. } => { true }
+        }
+        assert late
+    } catch {
+        PulseError { msg } => { assert msg == "" }
+    }
+}
+
+test "the plan lists sized buffers and matching prefill and decode operations" {
+    let file: Vec<u8> = tiny(good())
+    try {
+        let g: Gguf = parse(file)?
+        let p: Plan = Plan.new(g, 100, 8)?
+        assert p.buffers.len() == 13 + 4
+        assert p.buffers[B_X.to_u64()].byte_len() == 8 * 32 * 4
+        assert p.buffers[B_LOGITS.to_u64()].byte_len() == 41 * 4
+        assert p.buffers[k_cache(1).to_u64()].byte_len() == 100 * 16 * 4
+        assert p.buffers[v_cache(1).to_u64()].role == .VCache && p.buffers[v_cache(1).to_u64()].layer == 1
+        assert p.kv_bytes() == 4 * 100 * 16 * 4
+        assert p.prefill.len() == 1 + 17 * 2 + 3
+        assert p.decode.len() == p.prefill.len() - 1
+        for i in 0..p.prefill.len() {
+            let op: Op = p.prefill[i]
+            assert op.out.to_u64() < p.buffers.len() && op.a.to_u64() < p.buffers.len()
+            assert op.weight == NO_TENSOR || op.weight < g.tensors.len()
+            if op.kind == .MatMul {
+                assert g.tensors[op.weight].ne0 == op.n_in
+                assert g.tensors[op.weight].ne1 == op.n_out
+                assert op.a != op.out
+            }
+            if op.kind == .RmsNorm { assert op.a != op.out }
+        }
+        for i in 0..p.decode.len() { assert p.decode[i].kind != .SelectLast }
+        assert walk_decode(p) > 0
+        let refused: u64 = 0
+        for bad in [(0u64, 1u64), (200u64, 1u64), (10u64, 11u64), (10u64, 0u64)] {
+            let (s, b) = bad
+            try { let _x: Plan = Plan.new(g, s, b)? } catch { PulseError { .. } => { refused += 1 } }
+        }
+        try { p.check_step(0, 9)? } catch { PulseError { .. } => { refused += 1 } }
+        try { p.check_step(99, 2)? } catch { PulseError { .. } => { refused += 1 } }
+        assert refused == 6
+    } catch {
+        PulseError { msg } => { assert msg == "" }
+    }
+}
+
+/// Walking the decode list, as the integrator does per token, allocates nothing.
+@budget(max_heap_allocs: 0)
+fn walk_decode(p: Plan) -> u64 {
+    let n: u64 = 0
+    for i in 0..p.decode.len() {
+        let op: Op = p.decode[i]
+        n += op.n_out + p.buffers[op.out.to_u64()].byte_len()
+    }
+    n
+}
+
+test "a tied load drops output.weight and projects with the embedding" {
+    provide { std.tasks.PoolTasks } {
+        try {
+            let file: Vec<u8> = tiny(good())
+            let g: Gguf = parse(file)?
+            let .Some(t) = parse_gguf(file.view_of(), file.len(), true)? else {
+                assert false
+                return
+            }
+            assert t.tensors.len() == g.tensors.len() - 1
+            assert t.output == t.token_embd
+            assert t.tensors[t.token_embd].offset == g.tensors[g.token_embd].offset
+            for i in 0..t.tensors.len() { assert t.tensors[i].name != "output.weight" }
+            let plan: Plan = Plan.new(t, 16, 8)?
+            let cpu: Cpu = Cpu.new(t, move plan)
+            let st: TensorStream = TensorStream.new(t, 0)?
+            let pieces: Vec<Piece> = []
+            st.push(file.view_of(), mut pieces)?
+            for i in 0..pieces.len() { cpu.write(pieces[i])? }
+            cpu.check_loaded()?
+            let trace: Trace = Trace.on()
+            cpu.eval([1u32, 2, 3], mut trace)?
+            // logits[r] is the dequantized embedding row r dotted with the final hidden state
+            let hidden: view Vec<f32> = trace.items[3].data
+            let logits: view Vec<f32> = trace.items[4].data
+            let at: u64 = t.tensors[t.token_embd].offset
+            let row: Vec<f32> = Vec.filled(32, 0.0)
+            for r in 0..41u64 {
+                let block: [u8] = file.view_of()[at + r * 18..at + r * 18 + 18]
+                dequant_block(.Q4_0, block[0..2], block[2..18], 0, mut row.view_of_mut(), 0)
+                let want: f32 = 0.0
+                for i in 0..32 { want += row[i] * hidden[i] }
+                assert want - logits[r] < 0.0001 && logits[r] - want < 0.0001
+            }
+        } catch {
+            PulseError { msg } => { assert msg == "" }
+        }
+    }
+}
+
+fn eval_logits(mut cpu: Cpu, tokens: Vec<u32>, mut out: Vec<f32>) needs { std.tasks.Tasks } fails { PulseError } {
+    let trace: Trace = Trace.off()
+    cpu.eval(tokens.view_of(), mut trace)?
+    cpu.logits_into(mut out)
+}
+
+fn close(a: Vec<f32>, b: Vec<f32>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        let d: f32 = a[i] - b[i]
+        if d > 0.0001 || d < 0.0 - 0.0001 { return false }
+    }
+    true
+}
+
+test "decode with the KV cache, chunked prefill and one-shot prefill give the same logits" {
+    provide { std.tasks.PoolTasks } {
+        try {
+            let file: Vec<u8> = tiny(good())
+            let prompt: Vec<u32> = [1, 5, 9, 2, 33, 40, 7, 0, 12, 12]
+            let one: Cpu = load(file, 32, 16, 1000)?
+            let a: Vec<f32> = []
+            eval_logits(mut one, prompt, mut a)?
+            let chunked: Cpu = load(file, 32, 3, 64)?
+            let b: Vec<f32> = []
+            eval_logits(mut chunked, prompt, mut b)?
+            assert close(a, b)
+            let step: Cpu = load(file, 32, 4, 5)?
+            let c: Vec<f32> = []
+            for i in 0..prompt.len() { eval_logits(mut step, [prompt[i]], mut c)? }
+            assert close(a, c)
+            assert step.pos == 10
+            // the KV cache is used: a different history changes the logits, and reset restores a fresh state
+            step.reset()
+            let d: Vec<f32> = []
+            eval_logits(mut step, [prompt[9]], mut d)?
+            assert !close(a, d)
+            one.reset()
+            let e: Vec<f32> = []
+            eval_logits(mut one, prompt, mut e)?
+            assert close(a, e)
+            assert one.argmax().to_u64() < 41
+        } catch {
+            PulseError { msg } => { assert msg == "" }
+        }
+    }
+}
+
+test "trace captures the embedding, each layer and the logits; bad input fails" {
+    provide { std.tasks.PoolTasks } {
+        try {
+            let file: Vec<u8> = tiny(good())
+            let cpu: Cpu = load(file, 8, 8, 4096)?
+            let trace: Trace = Trace.on()
+            cpu.eval([1u32, 2, 3], mut trace)?
+            let names: str = ""
+            for i in 0..trace.items.len() { names.push("${trace.items[i].name}:${trace.items[i].rows}x${trace.items[i].width} ") }
+            assert names == "embd:3x32 layer_0:3x32 layer_1:3x32 final_norm:1x32 logits:1x41 "
+            let logits: Vec<f32> = []
+            cpu.logits_into(mut logits)
+            assert trace.items[4].data == logits
+            // row 0 of the embedding trace is the dequantized row of token 1
+            let g: Gguf = parse(file)?
+            let at: u64 = g.tensors[g.token_embd].offset + 18
+            let block: [u8] = file.view_of()[at..at + 18]
+            let row: Vec<f32> = Vec.filled(32, 0.0)
+            dequant_block(.Q4_0, block[0..2], block[2..18], 0, mut row.view_of_mut(), 0)
+            for i in 0..32 { assert trace.items[0].data[i] == row[i] }
+            let failed: u64 = 0
+            try { cpu.eval([41u32], mut trace)? } catch { PulseError { .. } => { failed += 1 } }
+            try { cpu.eval([1u32, 1, 1, 1, 1, 1], mut trace)? } catch { PulseError { .. } => { failed += 1 } }
+            let empty: Vec<u32> = []
+            try { cpu.eval(empty.view_of(), mut trace)? } catch { PulseError { .. } => { failed += 1 } }
+            assert failed == 3
+            assert cpu.pos == 3
+        } catch {
+            PulseError { msg } => { assert msg == "" }
+        }
+    }
+}

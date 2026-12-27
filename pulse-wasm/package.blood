@@ -1,0 +1,11 @@
+Package {
+    name: "pulse_wasm"
+    version: "0.1.0"
+    deps: [
+        Dep { name: "pulse", source: .Path { path: "../pulse" } },
+        Dep { name: "vein", source: .Path { path: "../vein" } },
+        Dep { name: "pulse_text", source: .Path { path: "../pulse-text" } },
+        Dep { name: "plasma_tok", source: .Path { path: "../plasma-tok" } },
+    ]
+    ffi: Ffi { symbols: ["pulse_*"] }
+}

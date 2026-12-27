@@ -2,7 +2,7 @@
 
 **Plasma** is Primitive 8's AI stack written in **Blood**, the pre-alpha systems language from Anomaly (the company behind OpenCode). The name: plasma is what carries things in blood.
 
-Status (updated 2026-12-27): **Step 1 (Cell, the tokenizer) is merged into `main`** (merge commit `7561835`, from `step-1-tokenizer` at `ee94e35`). Step 2 (Pulse + Vein) is planned in `BUILD-PROMPT-STEP-2.md` and has not been started. Do not start a build until Max says go.
+Status (updated 2026-12-27): **Step 1 (Cell, the tokenizer) is merged into `main`** (merge commit `7561835`, from `step-1-tokenizer` at `ee94e35`). **Step 2 (Pulse + Vein) is finished and merged**; see `docs/step-2-report.md`. Do not start a build until Max says go.
 
 ### Names
 

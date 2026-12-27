@@ -1,0 +1,958 @@
+diff --git a/pulse-wasm/js/pulse.js b/pulse-wasm/js/pulse.js
+index 28c6b88..e5d0ee0 100644
+--- a/pulse-wasm/js/pulse.js
++++ b/pulse-wasm/js/pulse.js
+@@ -444,7 +444,7 @@ async function streamModel(wasm, io, gpu, options, progress, err) {
+ 
+ export async function load({
+   wasmUrl, modelUrl, tokenizerUrl, kernelsUrl, onProgress, onDeviceLost,
+-  contextLength = 4096, prefillBatchSize = Math.min(128, contextLength),
++  contextLength = 4096, prefillBatchSize = Math.min(256, contextLength),
+   subgroups = "auto", f16 = true, bindingLimit, cacheWeights = true, profile = false,
+   // Project logits with the 4-bit embedding; output.weight is never fetched.
+   // `false` loads the file's separate 8-bit output layer instead.
+@@ -465,6 +465,7 @@ export async function load({
+   const gpu = await createDevice(wasm.memory, {
+     manifestUrl: kernelsUrl, maxCommands: MAX_COMMANDS, bindingLimit,
+     optionalFeatures: [...(subgroups === false ? [] : ["subgroups"]), ...(f16 ? ["shader-f16"] : []), ...(profile ? ["timestamp-query"] : [])],
++    skip: device => device.features.has("shader-f16") ? new Set([5, 18, 20, 21]) : undefined,
+     onLost(error) { lose(error); onDeviceLost?.(error); },
+   });
+   // Kernel 17 is the shader-f16 form of the Q4 prefill matmul (kernel 5), and
+@@ -602,6 +603,7 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile) {
+   }
+ 
+   async function prefill(prompt, signal, mode, k, capture, batchSize = batch) {
++    let queued = 0;
+     for (let at = 0; at < prompt.length;) {
+       if (signal?.aborted) return false;
+       const n = Math.min(batchSize, prompt.length - at);
+@@ -612,10 +614,13 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile) {
+         return !signal?.aborted;
+       }
+       submit(at, n, false, "core", 0);
+-      // Yield at the prefill boundary for UI and cancellation. This also
+-      // bounds queued work when a long prompt arrives.
+-      await gpu.device.queue.onSubmittedWorkDone();
+       at += n;
++      queued += n;
++      // Yield at bounded prefill intervals for UI, cancellation, and queue depth.
++      if (queued >= 512) {
++        await gpu.device.queue.onSubmittedWorkDone();
++        queued = 0;
++      }
+     }
+     return false;
+   }
+diff --git a/pulse-wasm/src/load.blood b/pulse-wasm/src/load.blood
+index 371777d..f63a0dd 100644
+--- a/pulse-wasm/src/load.blood
++++ b/pulse-wasm/src/load.blood
+@@ -25,7 +25,22 @@ pub fn layout(prefix: [u8], file_bytes: u64, context: u32, batch: u32, limit: u3
+         header[3] = plan.max_batch.to_u32()
+         header[4] = g.tok.eos.unwrap_or(4294967295).to_u32()
+         header[5] = plan.buffers.len().to_u32()
+-        for i in 0..plan.buffers.len() { header[7 + i] = plan.buffers[i].byte_len().to_u32() }
++        let fused_mlp = g.hp.n_embd % 4 == 0 && g.layers.len() > 0
++        if fused_mlp {
++            for l in 0..g.layers.len() {
++                let lt: view pulse.LayerTensors = g.layers[l]
++                let gt: view pulse.TensorDesc = g.tensors[lt.ffn_gate]
++                let ut: view pulse.TensorDesc = g.tensors[lt.ffn_up]
++                if gt.ggml_type != 2 || ut.ggml_type != 2 || gt.ne0 != ut.ne0 || gt.ne1 != ut.ne1 {
++                    fused_mlp = false
++                }
++            }
++        }
++        for i in 0..plan.buffers.len() {
++            let b: pulse.BufDesc = plan.buffers[i]
++            let single = fused_mlp && (i == pulse.B_GATE.to_u64() || i == pulse.B_UP.to_u64())
++            header[7 + i] = (if single { b.width * 4 } else { b.byte_len() }).to_u32()
++        }
+         put_error(g.hp.name, mut name)
+         let p: u64 = 0
+         for i in 0..g.tensors.len() {
+diff --git a/vein/js/capillary.js b/vein/js/capillary.js
+index fe9690b..2ea1921 100644
+--- a/vein/js/capillary.js
++++ b/vein/js/capillary.js
+@@ -21,6 +21,7 @@ export async function createDevice(
+     optionalFeatures = [],
+     bindingLimit,
+     onLost,
++    skip,
+   } = {},
+ ) {
+   check(
+@@ -57,7 +58,9 @@ export async function createDevice(
+     const manifest = await (await source(url)).json()
+     const seen = new Set()
+     const specs = []
++    const skipped = typeof skip === 'function' ? skip(device) : skip
+     for (const k of manifest.kernels ?? manifest) {
++      if (skipped?.has?.(k.id)) continue
+       if (k.requires?.some((f) => !device.features.has(f))) continue
+       if (k.languageFeatures?.some(f => !navigator.gpu.wgslLanguageFeatures?.has(f))) continue
+       check(
+diff --git a/vein/kernels/attention_64_prefill_subgroups.wgsl b/vein/kernels/attention_64_prefill_subgroups.wgsl
+index 475f6a1..00df3d6 100644
+--- a/vein/kernels/attention_64_prefill_subgroups.wgsl
++++ b/vein/kernels/attention_64_prefill_subgroups.wgsl
+@@ -17,11 +17,12 @@ struct Params {
+ 
+ // Subgroup-accelerated tiled GQA prefill attention for head_dim = 64.
+ // Each workgroup computes 16 (token, q_head) queries sharing a single KV head,
+-// loading K and V in 16-position workgroup tiles (16 threads x 4 rows, 4 queries/row).
++// loading K and V in 16-position workgroup tiles (8 threads x 8 rows, 2 queries/row,
++// 3 vec2 subgroupShuffleXor steps per key instead of 4 vec4 shuffles).
+ var<workgroup> sK: array<vec4<f32>, 256>;
+ var<workgroup> sV: array<vec4<f32>, 256>;
+ 
+-@compute @workgroup_size(16, 4)
++@compute @workgroup_size(8, 8)
+ fn main(
+     @builtin(workgroup_id) group: vec3<u32>,
+     @builtin(local_invocation_id) local: vec3<u32>,
+@@ -36,45 +37,33 @@ fn main(
+     let max_count = p.position + (last_q / gqa) + 1u;
+ 
+     let tx = local.x;
+-    let base_qi = first_q + local.y * 4u;
++    let tx2 = tx * 2u;
++    let qi0 = first_q + local.y * 2u;
++    let qi1 = qi0 + 1u;
+     let scale2 = p.scale * 1.4426950408889634;
+ 
+-    let act0 = base_qi + 0u < total_q;
+-    let act1 = base_qi + 1u < total_q;
+-    let act2 = base_qi + 2u < total_q;
+-    let act3 = base_qi + 3u < total_q;
+-
+-    let tok0 = select(0u, (base_qi + 0u) / gqa, act0);
+-    let tok1 = select(0u, (base_qi + 1u) / gqa, act1);
+-    let tok2 = select(0u, (base_qi + 2u) / gqa, act2);
+-    let tok3 = select(0u, (base_qi + 3u) / gqa, act3);
+-
+-    let qh0 = kv_head * gqa + select(0u, (base_qi + 0u) % gqa, act0);
+-    let qh1 = kv_head * gqa + select(0u, (base_qi + 1u) % gqa, act1);
+-    let qh2 = kv_head * gqa + select(0u, (base_qi + 2u) % gqa, act2);
+-    let qh3 = kv_head * gqa + select(0u, (base_qi + 3u) % gqa, act3);
+-
++    let act0 = qi0 < total_q;
++    let act1 = qi1 < total_q;
++    let tok0 = select(0u, qi0 / gqa, act0);
++    let tok1 = select(0u, qi1 / gqa, act1);
++    let qh0 = kv_head * gqa + select(0u, qi0 % gqa, act0);
++    let qh1 = kv_head * gqa + select(0u, qi1 % gqa, act1);
+     let pos0 = p.position + tok0;
+     let pos1 = p.position + tok1;
+-    let pos2 = p.position + tok2;
+-    let pos3 = p.position + tok3;
+-
+-    let qb0 = (tok0 * p.q_heads + qh0) * 16u + tx;
+-    let qb1 = (tok1 * p.q_heads + qh1) * 16u + tx;
+-    let qb2 = (tok2 * p.q_heads + qh2) * 16u + tx;
+-    let qb3 = (tok3 * p.q_heads + qh3) * 16u + tx;
+-
+-    let q0 = select(vec4<f32>(0.0), q[qb0] * scale2, act0);
+-    let q1 = select(vec4<f32>(0.0), q[qb1] * scale2, act1);
+-    let q2 = select(vec4<f32>(0.0), q[qb2] * scale2, act2);
+-    let q3 = select(vec4<f32>(0.0), q[qb3] * scale2, act3);
+-
+-    var o0 = vec4<f32>(0.0);
+-    var o1 = vec4<f32>(0.0);
+-    var o2 = vec4<f32>(0.0);
+-    var o3 = vec4<f32>(0.0);
+-    var peak = vec4<f32>(-1.0e30);
+-    var weight = vec4<f32>(0.0);
++    let qb0 = (tok0 * p.q_heads + qh0) * 16u + tx2;
++    let qb1 = (tok1 * p.q_heads + qh1) * 16u + tx2;
++
++    let q0a = select(vec4<f32>(0.0), q[qb0] * scale2, act0);
++    let q0b = select(vec4<f32>(0.0), q[qb0 + 1u] * scale2, act0);
++    let q1a = select(vec4<f32>(0.0), q[qb1] * scale2, act1);
++    let q1b = select(vec4<f32>(0.0), q[qb1 + 1u] * scale2, act1);
++
++    var o0a = vec4<f32>(0.0);
++    var o0b = vec4<f32>(0.0);
++    var o1a = vec4<f32>(0.0);
++    var o1b = vec4<f32>(0.0);
++    var peak = vec2<f32>(-1.0e30);
++    var weight = vec2<f32>(0.0);
+ 
+     let kv_stride = p.kv_heads * 16u;
+     let kv_off = kv_head * 16u;
+@@ -98,33 +87,37 @@ fn main(
+         let full_tile = (kv_base + 15u) <= min_pos;
+         if (full_tile) {
+             for (var c = 0u; c < 16u; c += 4u) {
+-                let k0 = sK[(c + 0u) * 16u + tx];
+-                var s0 = vec4<f32>(dot(q0, k0), dot(q1, k0), dot(q2, k0), dot(q3, k0));
++                let b0 = (c + 0u) * 16u + tx2;
++                let k0a = sK[b0];
++                let k0b = sK[b0 + 1u];
++                var s0 = vec2<f32>(dot(q0a, k0a) + dot(q0b, k0b), dot(q1a, k0a) + dot(q1b, k0b));
+                 s0 += subgroupShuffleXor(s0, 1u);
+                 s0 += subgroupShuffleXor(s0, 2u);
+                 s0 += subgroupShuffleXor(s0, 4u);
+-                s0 += subgroupShuffleXor(s0, 8u);
+ 
+-                let k1 = sK[(c + 1u) * 16u + tx];
+-                var s1 = vec4<f32>(dot(q0, k1), dot(q1, k1), dot(q2, k1), dot(q3, k1));
++                let b1 = (c + 1u) * 16u + tx2;
++                let k1a = sK[b1];
++                let k1b = sK[b1 + 1u];
++                var s1 = vec2<f32>(dot(q0a, k1a) + dot(q0b, k1b), dot(q1a, k1a) + dot(q1b, k1b));
+                 s1 += subgroupShuffleXor(s1, 1u);
+                 s1 += subgroupShuffleXor(s1, 2u);
+                 s1 += subgroupShuffleXor(s1, 4u);
+-                s1 += subgroupShuffleXor(s1, 8u);
+ 
+-                let k2 = sK[(c + 2u) * 16u + tx];
+-                var s2 = vec4<f32>(dot(q0, k2), dot(q1, k2), dot(q2, k2), dot(q3, k2));
++                let b2 = (c + 2u) * 16u + tx2;
++                let k2a = sK[b2];
++                let k2b = sK[b2 + 1u];
++                var s2 = vec2<f32>(dot(q0a, k2a) + dot(q0b, k2b), dot(q1a, k2a) + dot(q1b, k2b));
+                 s2 += subgroupShuffleXor(s2, 1u);
+                 s2 += subgroupShuffleXor(s2, 2u);
+                 s2 += subgroupShuffleXor(s2, 4u);
+-                s2 += subgroupShuffleXor(s2, 8u);
+ 
+-                let k3 = sK[(c + 3u) * 16u + tx];
+-                var s3 = vec4<f32>(dot(q0, k3), dot(q1, k3), dot(q2, k3), dot(q3, k3));
++                let b3 = (c + 3u) * 16u + tx2;
++                let k3a = sK[b3];
++                let k3b = sK[b3 + 1u];
++                var s3 = vec2<f32>(dot(q0a, k3a) + dot(q0b, k3b), dot(q1a, k3a) + dot(q1b, k3b));
+                 s3 += subgroupShuffleXor(s3, 1u);
+                 s3 += subgroupShuffleXor(s3, 2u);
+                 s3 += subgroupShuffleXor(s3, 4u);
+-                s3 += subgroupShuffleXor(s3, 8u);
+ 
+                 let bmax = max(peak, max(max(s0, s1), max(s2, s3)));
+                 let keep = exp2(peak - bmax);
+@@ -135,83 +128,97 @@ fn main(
+                 let w3 = exp2(s3 - bmax);
+                 weight = weight * keep + w0 + w1 + w2 + w3;
+ 
+-                let v0 = sV[(c + 0u) * 16u + tx];
+-                let v1 = sV[(c + 1u) * 16u + tx];
+-                let v2 = sV[(c + 2u) * 16u + tx];
+-                let v3 = sV[(c + 3u) * 16u + tx];
+-
+-                o0 = fma(vec4<f32>(w0.x), v0, fma(vec4<f32>(w1.x), v1, fma(vec4<f32>(w2.x), v2, fma(vec4<f32>(w3.x), v3, o0 * keep.x))));
+-                o1 = fma(vec4<f32>(w0.y), v0, fma(vec4<f32>(w1.y), v1, fma(vec4<f32>(w2.y), v2, fma(vec4<f32>(w3.y), v3, o1 * keep.y))));
+-                o2 = fma(vec4<f32>(w0.z), v0, fma(vec4<f32>(w1.z), v1, fma(vec4<f32>(w2.z), v2, fma(vec4<f32>(w3.z), v3, o2 * keep.z))));
+-                o3 = fma(vec4<f32>(w0.w), v0, fma(vec4<f32>(w1.w), v1, fma(vec4<f32>(w2.w), v2, fma(vec4<f32>(w3.w), v3, o3 * keep.w))));
++                let v0a = sV[b0];
++                let v1a = sV[b1];
++                let v2a = sV[b2];
++                let v3a = sV[b3];
++                o0a = fma(vec4<f32>(w0.x), v0a, fma(vec4<f32>(w1.x), v1a, fma(vec4<f32>(w2.x), v2a, fma(vec4<f32>(w3.x), v3a, o0a * keep.x))));
++                o1a = fma(vec4<f32>(w0.y), v0a, fma(vec4<f32>(w1.y), v1a, fma(vec4<f32>(w2.y), v2a, fma(vec4<f32>(w3.y), v3a, o1a * keep.y))));
++                let v0b = sV[b0 + 1u];
++                let v1b = sV[b1 + 1u];
++                let v2b = sV[b2 + 1u];
++                let v3b = sV[b3 + 1u];
++                o0b = fma(vec4<f32>(w0.x), v0b, fma(vec4<f32>(w1.x), v1b, fma(vec4<f32>(w2.x), v2b, fma(vec4<f32>(w3.x), v3b, o0b * keep.x))));
++                o1b = fma(vec4<f32>(w0.y), v0b, fma(vec4<f32>(w1.y), v1b, fma(vec4<f32>(w2.y), v2b, fma(vec4<f32>(w3.y), v3b, o1b * keep.y))));
+             }
+         } else {
+-            let my_pos = vec4<u32>(pos0, pos1, pos2, pos3);
++            let my_pos = vec2<u32>(pos0, pos1);
+             for (var c = 0u; c < 16u; c += 4u) {
+-                let k0 = sK[(c + 0u) * 16u + tx];
+-                var s0 = vec4<f32>(dot(q0, k0), dot(q1, k0), dot(q2, k0), dot(q3, k0));
++                let b0 = (c + 0u) * 16u + tx2;
++                let k0a = sK[b0];
++                let k0b = sK[b0 + 1u];
++                var s0 = vec2<f32>(dot(q0a, k0a) + dot(q0b, k0b), dot(q1a, k0a) + dot(q1b, k0b));
+                 s0 += subgroupShuffleXor(s0, 1u);
+                 s0 += subgroupShuffleXor(s0, 2u);
+                 s0 += subgroupShuffleXor(s0, 4u);
+-                s0 += subgroupShuffleXor(s0, 8u);
+ 
+-                let k1 = sK[(c + 1u) * 16u + tx];
+-                var s1 = vec4<f32>(dot(q0, k1), dot(q1, k1), dot(q2, k1), dot(q3, k1));
++                let b1 = (c + 1u) * 16u + tx2;
++                let k1a = sK[b1];
++                let k1b = sK[b1 + 1u];
++                var s1 = vec2<f32>(dot(q0a, k1a) + dot(q0b, k1b), dot(q1a, k1a) + dot(q1b, k1b));
+                 s1 += subgroupShuffleXor(s1, 1u);
+                 s1 += subgroupShuffleXor(s1, 2u);
+                 s1 += subgroupShuffleXor(s1, 4u);
+-                s1 += subgroupShuffleXor(s1, 8u);
+ 
+-                let k2 = sK[(c + 2u) * 16u + tx];
+-                var s2 = vec4<f32>(dot(q0, k2), dot(q1, k2), dot(q2, k2), dot(q3, k2));
++                let b2 = (c + 2u) * 16u + tx2;
++                let k2a = sK[b2];
++                let k2b = sK[b2 + 1u];
++                var s2 = vec2<f32>(dot(q0a, k2a) + dot(q0b, k2b), dot(q1a, k2a) + dot(q1b, k2b));
+                 s2 += subgroupShuffleXor(s2, 1u);
+                 s2 += subgroupShuffleXor(s2, 2u);
+                 s2 += subgroupShuffleXor(s2, 4u);
+-                s2 += subgroupShuffleXor(s2, 8u);
+ 
+-                let k3 = sK[(c + 3u) * 16u + tx];
+-                var s3 = vec4<f32>(dot(q0, k3), dot(q1, k3), dot(q2, k3), dot(q3, k3));
++                let b3 = (c + 3u) * 16u + tx2;
++                let k3a = sK[b3];
++                let k3b = sK[b3 + 1u];
++                var s3 = vec2<f32>(dot(q0a, k3a) + dot(q0b, k3b), dot(q1a, k3a) + dot(q1b, k3b));
+                 s3 += subgroupShuffleXor(s3, 1u);
+                 s3 += subgroupShuffleXor(s3, 2u);
+                 s3 += subgroupShuffleXor(s3, 4u);
+-                s3 += subgroupShuffleXor(s3, 8u);
+ 
+-                let m0 = vec4<u32>(kv_base + c + 0u) <= my_pos;
+-                let m1 = vec4<u32>(kv_base + c + 1u) <= my_pos;
+-                let m2 = vec4<u32>(kv_base + c + 2u) <= my_pos;
+-                let m3 = vec4<u32>(kv_base + c + 3u) <= my_pos;
++                let m0 = vec2<u32>(kv_base + c + 0u) <= my_pos;
++                let m1 = vec2<u32>(kv_base + c + 1u) <= my_pos;
++                let m2 = vec2<u32>(kv_base + c + 2u) <= my_pos;
++                let m3 = vec2<u32>(kv_base + c + 3u) <= my_pos;
+ 
+-                s0 = select(vec4<f32>(-1.0e30), s0, m0);
+-                s1 = select(vec4<f32>(-1.0e30), s1, m1);
+-                s2 = select(vec4<f32>(-1.0e30), s2, m2);
+-                s3 = select(vec4<f32>(-1.0e30), s3, m3);
++                s0 = select(vec2<f32>(-1.0e30), s0, m0);
++                s1 = select(vec2<f32>(-1.0e30), s1, m1);
++                s2 = select(vec2<f32>(-1.0e30), s2, m2);
++                s3 = select(vec2<f32>(-1.0e30), s3, m3);
+ 
+                 let bmax = max(peak, max(max(s0, s1), max(s2, s3)));
+-                let keep = select(vec4<f32>(0.0), exp2(peak - bmax), bmax > vec4<f32>(-1.0e29));
++                let keep = select(vec2<f32>(0.0), exp2(peak - bmax), bmax > vec2<f32>(-1.0e29));
+                 peak = bmax;
+-                let w0 = select(vec4<f32>(0.0), exp2(s0 - bmax), m0);
+-                let w1 = select(vec4<f32>(0.0), exp2(s1 - bmax), m1);
+-                let w2 = select(vec4<f32>(0.0), exp2(s2 - bmax), m2);
+-                let w3 = select(vec4<f32>(0.0), exp2(s3 - bmax), m3);
++                let w0 = select(vec2<f32>(0.0), exp2(s0 - bmax), m0);
++                let w1 = select(vec2<f32>(0.0), exp2(s1 - bmax), m1);
++                let w2 = select(vec2<f32>(0.0), exp2(s2 - bmax), m2);
++                let w3 = select(vec2<f32>(0.0), exp2(s3 - bmax), m3);
+                 weight = weight * keep + w0 + w1 + w2 + w3;
+ 
+-                let v0 = sV[(c + 0u) * 16u + tx];
+-                let v1 = sV[(c + 1u) * 16u + tx];
+-                let v2 = sV[(c + 2u) * 16u + tx];
+-                let v3 = sV[(c + 3u) * 16u + tx];
+-
+-                o0 = fma(vec4<f32>(w0.x), v0, fma(vec4<f32>(w1.x), v1, fma(vec4<f32>(w2.x), v2, fma(vec4<f32>(w3.x), v3, o0 * keep.x))));
+-                o1 = fma(vec4<f32>(w0.y), v0, fma(vec4<f32>(w1.y), v1, fma(vec4<f32>(w2.y), v2, fma(vec4<f32>(w3.y), v3, o1 * keep.y))));
+-                o2 = fma(vec4<f32>(w0.z), v0, fma(vec4<f32>(w1.z), v1, fma(vec4<f32>(w2.z), v2, fma(vec4<f32>(w3.z), v3, o2 * keep.z))));
+-                o3 = fma(vec4<f32>(w0.w), v0, fma(vec4<f32>(w1.w), v1, fma(vec4<f32>(w2.w), v2, fma(vec4<f32>(w3.w), v3, o3 * keep.w))));
++                let v0a = sV[b0];
++                let v1a = sV[b1];
++                let v2a = sV[b2];
++                let v3a = sV[b3];
++                o0a = fma(vec4<f32>(w0.x), v0a, fma(vec4<f32>(w1.x), v1a, fma(vec4<f32>(w2.x), v2a, fma(vec4<f32>(w3.x), v3a, o0a * keep.x))));
++                o1a = fma(vec4<f32>(w0.y), v0a, fma(vec4<f32>(w1.y), v1a, fma(vec4<f32>(w2.y), v2a, fma(vec4<f32>(w3.y), v3a, o1a * keep.y))));
++                let v0b = sV[b0 + 1u];
++                let v1b = sV[b1 + 1u];
++                let v2b = sV[b2 + 1u];
++                let v3b = sV[b3 + 1u];
++                o0b = fma(vec4<f32>(w0.x), v0b, fma(vec4<f32>(w1.x), v1b, fma(vec4<f32>(w2.x), v2b, fma(vec4<f32>(w3.x), v3b, o0b * keep.x))));
++                o1b = fma(vec4<f32>(w0.y), v0b, fma(vec4<f32>(w1.y), v1b, fma(vec4<f32>(w2.y), v2b, fma(vec4<f32>(w3.y), v3b, o1b * keep.y))));
+             }
+         }
+         workgroupBarrier();
+     }
+ 
+-    let inv = vec4<f32>(1.0) / weight;
+-    if (act0) { output[qb0] = o0 * inv.x; }
+-    if (act1) { output[qb1] = o1 * inv.y; }
+-    if (act2) { output[qb2] = o2 * inv.z; }
+-    if (act3) { output[qb3] = o3 * inv.w; }
++    let inv = vec2<f32>(1.0) / weight;
++    if (act0) {
++        output[qb0] = o0a * inv.x;
++        output[qb0 + 1u] = o0b * inv.x;
++    }
++    if (act1) {
++        output[qb1] = o1a * inv.y;
++        output[qb1 + 1u] = o1b * inv.y;
++    }
+ }
+diff --git a/vein/kernels/matmul_q4_prefill_swiglu.wgsl b/vein/kernels/matmul_q4_prefill_swiglu.wgsl
+index a0fa445..22dbc8a 100644
+--- a/vein/kernels/matmul_q4_prefill_swiglu.wgsl
++++ b/vein/kernels/matmul_q4_prefill_swiglu.wgsl
+@@ -1,6 +1,6 @@
+ // tile: 32 32
+ // Portable fused Q4 prefill gate+up+SwiGLU (32 rows x 32 tokens, no f16, no subgroups).
+-// Computes output = silu(gate @ input) * (up @ input) in one pass over input.
++// 128 threads (8x16), 4 rows x 2 tokens per thread (32 float accumulators).
+ 
+ struct Params {
+     width: u32,
+@@ -33,13 +33,13 @@ fn store_swiglu4(token: u32, first_row: u32, g: vec4<f32>, u: vec4<f32>) {
+     }
+ }
+ 
+-var<workgroup> activations: array<vec4<f32>, 264>;
++var<workgroup> activations: array<vec2<f32>, 528>;
+ var<workgroup> codes_g: array<vec4<u32>, 128>;
+ var<workgroup> codes_u: array<vec4<u32>, 128>;
+ var<workgroup> factors_g: array<f32, 32>;
+ var<workgroup> factors_u: array<f32, 32>;
+ 
+-@compute @workgroup_size(8, 8)
++@compute @workgroup_size(8, 16)
+ fn main(
+     @builtin(workgroup_id) group: vec3<u32>,
+     @builtin(local_invocation_id) local: vec3<u32>,
+@@ -54,18 +54,13 @@ fn main(
+     let ap_base = ly * 33u;
+     var sg0 = vec4<f32>(0.0);
+     var sg1 = vec4<f32>(0.0);
+-    var sg2 = vec4<f32>(0.0);
+-    var sg3 = vec4<f32>(0.0);
+     var su0 = vec4<f32>(0.0);
+     var su1 = vec4<f32>(0.0);
+-    var su2 = vec4<f32>(0.0);
+-    var su3 = vec4<f32>(0.0);
+ 
+     for (var block = 0u; block < blocks; block++) {
+-        for (var qi = 0u; qi < 2u; qi++) {
+-            let wi = tid + qi * 64u;
+-            let grp = wi >> 4u;
+-            let sub = wi & 15u;
++        {
++            let grp = tid >> 4u;
++            let sub = tid & 15u;
+             let wd = sub >> 2u;
+             let b = sub & 3u;
+             let sh = vec4<u32>(b << 3u);
+@@ -124,25 +119,19 @@ fn main(
+         {
+             let col4 = (block << 3u) + lx;
+             let a0 = load_act4(base_tok, col4);
+-            let a1 = load_act4(base_tok + 8u, col4);
+-            let a2 = load_act4(base_tok + 16u, col4);
+-            let a3 = load_act4(base_tok + 24u, col4);
++            let a1 = load_act4(base_tok + 16u, col4);
+             let ap = ap_base + (lx << 2u);
+-            activations[ap + 0u] = vec4<f32>(a0.x, a1.x, a2.x, a3.x);
+-            activations[ap + 1u] = vec4<f32>(a0.y, a1.y, a2.y, a3.y);
+-            activations[ap + 2u] = vec4<f32>(a0.z, a1.z, a2.z, a3.z);
+-            activations[ap + 3u] = vec4<f32>(a0.w, a1.w, a2.w, a3.w);
++            activations[ap + 0u] = vec2<f32>(a0.x, a1.x);
++            activations[ap + 1u] = vec2<f32>(a0.y, a1.y);
++            activations[ap + 2u] = vec2<f32>(a0.z, a1.z);
++            activations[ap + 3u] = vec2<f32>(a0.w, a1.w);
+         }
+         workgroupBarrier();
+ 
+         var pg0 = vec4<f32>(0.0);
+         var pg1 = vec4<f32>(0.0);
+-        var pg2 = vec4<f32>(0.0);
+-        var pg3 = vec4<f32>(0.0);
+         var pu0 = vec4<f32>(0.0);
+         var pu1 = vec4<f32>(0.0);
+-        var pu2 = vec4<f32>(0.0);
+-        var pu3 = vec4<f32>(0.0);
+         for (var k = 0u; k < 16u; k++) {
+             let pkg = codes_g[k * 8u + lx];
+             let pku = codes_u[k * 8u + lx];
+@@ -151,42 +140,28 @@ fn main(
+             let alo = activations[ap_base + k];
+             pg0 = fma(vec4<f32>(alo.x), cg_lo, pg0);
+             pg1 = fma(vec4<f32>(alo.y), cg_lo, pg1);
+-            pg2 = fma(vec4<f32>(alo.z), cg_lo, pg2);
+-            pg3 = fma(vec4<f32>(alo.w), cg_lo, pg3);
+             pu0 = fma(vec4<f32>(alo.x), cu_lo, pu0);
+             pu1 = fma(vec4<f32>(alo.y), cu_lo, pu1);
+-            pu2 = fma(vec4<f32>(alo.z), cu_lo, pu2);
+-            pu3 = fma(vec4<f32>(alo.w), cu_lo, pu3);
+ 
+             let cg_hi = vec4<f32>(unpack2x16float(pkg.z), unpack2x16float(pkg.w));
+             let cu_hi = vec4<f32>(unpack2x16float(pku.z), unpack2x16float(pku.w));
+             let ahi = activations[ap_base + k + 16u];
+             pg0 = fma(vec4<f32>(ahi.x), cg_hi, pg0);
+             pg1 = fma(vec4<f32>(ahi.y), cg_hi, pg1);
+-            pg2 = fma(vec4<f32>(ahi.z), cg_hi, pg2);
+-            pg3 = fma(vec4<f32>(ahi.w), cg_hi, pg3);
+             pu0 = fma(vec4<f32>(ahi.x), cu_hi, pu0);
+             pu1 = fma(vec4<f32>(ahi.y), cu_hi, pu1);
+-            pu2 = fma(vec4<f32>(ahi.z), cu_hi, pu2);
+-            pu3 = fma(vec4<f32>(ahi.w), cu_hi, pu3);
+         }
+         let fbase = lx << 2u;
+         let fg = vec4<f32>(factors_g[fbase], factors_g[fbase + 1u], factors_g[fbase + 2u], factors_g[fbase + 3u]);
+         let fu = vec4<f32>(factors_u[fbase], factors_u[fbase + 1u], factors_u[fbase + 2u], factors_u[fbase + 3u]);
+         sg0 = fma(fg, pg0, sg0);
+         sg1 = fma(fg, pg1, sg1);
+-        sg2 = fma(fg, pg2, sg2);
+-        sg3 = fma(fg, pg3, sg3);
+         su0 = fma(fu, pu0, su0);
+         su1 = fma(fu, pu1, su1);
+-        su2 = fma(fu, pu2, su2);
+-        su3 = fma(fu, pu3, su3);
+         workgroupBarrier();
+     }
+ 
+     let out_row = row_start + (lx << 2u);
+     store_swiglu4(base_tok, out_row, sg0, su0);
+-    store_swiglu4(base_tok + 8u, out_row, sg1, su1);
+-    store_swiglu4(base_tok + 16u, out_row, sg2, su2);
+-    store_swiglu4(base_tok + 24u, out_row, sg3, su3);
++    store_swiglu4(base_tok + 16u, out_row, sg1, su1);
+ }
+diff --git a/vein/kernels/matmul_q4_prefill_swiglu_f16.wgsl b/vein/kernels/matmul_q4_prefill_swiglu_f16.wgsl
+index 2fe0af6..eca654c 100644
+--- a/vein/kernels/matmul_q4_prefill_swiglu_f16.wgsl
++++ b/vein/kernels/matmul_q4_prefill_swiglu_f16.wgsl
+@@ -1,5 +1,6 @@
+ // tile: 32 32
+ // shader-f16 fused Q4 prefill gate+up+SwiGLU without subgroups (32 rows x 32 tokens).
++// 128 threads (8x16), 4 rows x 2 tokens per thread (32 float accumulators).
+ enable f16;
+ 
+ struct Params {
+@@ -33,13 +34,13 @@ fn store_swiglu4(token: u32, first_row: u32, g: vec4<f32>, u: vec4<f32>) {
+     }
+ }
+ 
+-var<workgroup> activations: array<vec4<f32>, 264>;
++var<workgroup> activations: array<vec2<f32>, 528>;
+ var<workgroup> codes_g: array<vec4<f16>, 256>;
+ var<workgroup> codes_u: array<vec4<f16>, 256>;
+ var<workgroup> factors_g: array<f32, 32>;
+ var<workgroup> factors_u: array<f32, 32>;
+ 
+-@compute @workgroup_size(8, 8)
++@compute @workgroup_size(8, 16)
+ fn main(
+     @builtin(workgroup_id) group: vec3<u32>,
+     @builtin(local_invocation_id) local: vec3<u32>,
+@@ -54,18 +55,13 @@ fn main(
+     let ap_base = ly * 33u;
+     var sg0 = vec4<f32>(0.0);
+     var sg1 = vec4<f32>(0.0);
+-    var sg2 = vec4<f32>(0.0);
+-    var sg3 = vec4<f32>(0.0);
+     var su0 = vec4<f32>(0.0);
+     var su1 = vec4<f32>(0.0);
+-    var su2 = vec4<f32>(0.0);
+-    var su3 = vec4<f32>(0.0);
+ 
+     for (var block = 0u; block < blocks; block++) {
+-        for (var qi = 0u; qi < 2u; qi++) {
+-            let wi = tid + qi * 64u;
+-            let grp = wi >> 4u;
+-            let sub = wi & 15u;
++        {
++            let grp = tid >> 4u;
++            let sub = tid & 15u;
+             let wd = sub >> 2u;
+             let b = sub & 3u;
+             let sh = vec4<u32>(b << 3u);
+@@ -116,75 +112,63 @@ fn main(
+         {
+             let col4 = (block << 3u) + lx;
+             let a0 = load_act4(base_tok, col4);
+-            let a1 = load_act4(base_tok + 8u, col4);
+-            let a2 = load_act4(base_tok + 16u, col4);
+-            let a3 = load_act4(base_tok + 24u, col4);
++            let a1 = load_act4(base_tok + 16u, col4);
+             let ap = ap_base + (lx << 2u);
+-            activations[ap + 0u] = vec4<f32>(a0.x, a1.x, a2.x, a3.x);
+-            activations[ap + 1u] = vec4<f32>(a0.y, a1.y, a2.y, a3.y);
+-            activations[ap + 2u] = vec4<f32>(a0.z, a1.z, a2.z, a3.z);
+-            activations[ap + 3u] = vec4<f32>(a0.w, a1.w, a2.w, a3.w);
++            activations[ap + 0u] = vec2<f32>(a0.x, a1.x);
++            activations[ap + 1u] = vec2<f32>(a0.y, a1.y);
++            activations[ap + 2u] = vec2<f32>(a0.z, a1.z);
++            activations[ap + 3u] = vec2<f32>(a0.w, a1.w);
+         }
+         workgroupBarrier();
+ 
+         var pg0 = vec4<f32>(0.0);
+         var pg1 = vec4<f32>(0.0);
+-        var pg2 = vec4<f32>(0.0);
+-        var pg3 = vec4<f32>(0.0);
+         var pu0 = vec4<f32>(0.0);
+         var pu1 = vec4<f32>(0.0);
+-        var pu2 = vec4<f32>(0.0);
+-        var pu3 = vec4<f32>(0.0);
+-        { let cg = vec4<f32>(codes_g[0u + lx]); let cu = vec4<f32>(codes_u[0u + lx]); let a = activations[ap_base + 0u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[8u + lx]); let cu = vec4<f32>(codes_u[8u + lx]); let a = activations[ap_base + 1u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[16u + lx]); let cu = vec4<f32>(codes_u[16u + lx]); let a = activations[ap_base + 2u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[24u + lx]); let cu = vec4<f32>(codes_u[24u + lx]); let a = activations[ap_base + 3u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[32u + lx]); let cu = vec4<f32>(codes_u[32u + lx]); let a = activations[ap_base + 4u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[40u + lx]); let cu = vec4<f32>(codes_u[40u + lx]); let a = activations[ap_base + 5u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[48u + lx]); let cu = vec4<f32>(codes_u[48u + lx]); let a = activations[ap_base + 6u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[56u + lx]); let cu = vec4<f32>(codes_u[56u + lx]); let a = activations[ap_base + 7u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[64u + lx]); let cu = vec4<f32>(codes_u[64u + lx]); let a = activations[ap_base + 8u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[72u + lx]); let cu = vec4<f32>(codes_u[72u + lx]); let a = activations[ap_base + 9u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[80u + lx]); let cu = vec4<f32>(codes_u[80u + lx]); let a = activations[ap_base + 10u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[88u + lx]); let cu = vec4<f32>(codes_u[88u + lx]); let a = activations[ap_base + 11u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[96u + lx]); let cu = vec4<f32>(codes_u[96u + lx]); let a = activations[ap_base + 12u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[104u + lx]); let cu = vec4<f32>(codes_u[104u + lx]); let a = activations[ap_base + 13u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[112u + lx]); let cu = vec4<f32>(codes_u[112u + lx]); let a = activations[ap_base + 14u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[120u + lx]); let cu = vec4<f32>(codes_u[120u + lx]); let a = activations[ap_base + 15u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[128u + lx]); let cu = vec4<f32>(codes_u[128u + lx]); let a = activations[ap_base + 16u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[136u + lx]); let cu = vec4<f32>(codes_u[136u + lx]); let a = activations[ap_base + 17u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[144u + lx]); let cu = vec4<f32>(codes_u[144u + lx]); let a = activations[ap_base + 18u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[152u + lx]); let cu = vec4<f32>(codes_u[152u + lx]); let a = activations[ap_base + 19u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[160u + lx]); let cu = vec4<f32>(codes_u[160u + lx]); let a = activations[ap_base + 20u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[168u + lx]); let cu = vec4<f32>(codes_u[168u + lx]); let a = activations[ap_base + 21u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[176u + lx]); let cu = vec4<f32>(codes_u[176u + lx]); let a = activations[ap_base + 22u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[184u + lx]); let cu = vec4<f32>(codes_u[184u + lx]); let a = activations[ap_base + 23u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[192u + lx]); let cu = vec4<f32>(codes_u[192u + lx]); let a = activations[ap_base + 24u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[200u + lx]); let cu = vec4<f32>(codes_u[200u + lx]); let a = activations[ap_base + 25u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[208u + lx]); let cu = vec4<f32>(codes_u[208u + lx]); let a = activations[ap_base + 26u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[216u + lx]); let cu = vec4<f32>(codes_u[216u + lx]); let a = activations[ap_base + 27u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[224u + lx]); let cu = vec4<f32>(codes_u[224u + lx]); let a = activations[ap_base + 28u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[232u + lx]); let cu = vec4<f32>(codes_u[232u + lx]); let a = activations[ap_base + 29u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[240u + lx]); let cu = vec4<f32>(codes_u[240u + lx]); let a = activations[ap_base + 30u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[248u + lx]); let cu = vec4<f32>(codes_u[248u + lx]); let a = activations[ap_base + 31u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
++        { let cg = vec4<f32>(codes_g[0u + lx]); let cu = vec4<f32>(codes_u[0u + lx]); let a = activations[ap_base + 0u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[8u + lx]); let cu = vec4<f32>(codes_u[8u + lx]); let a = activations[ap_base + 1u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[16u + lx]); let cu = vec4<f32>(codes_u[16u + lx]); let a = activations[ap_base + 2u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[24u + lx]); let cu = vec4<f32>(codes_u[24u + lx]); let a = activations[ap_base + 3u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[32u + lx]); let cu = vec4<f32>(codes_u[32u + lx]); let a = activations[ap_base + 4u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[40u + lx]); let cu = vec4<f32>(codes_u[40u + lx]); let a = activations[ap_base + 5u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[48u + lx]); let cu = vec4<f32>(codes_u[48u + lx]); let a = activations[ap_base + 6u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[56u + lx]); let cu = vec4<f32>(codes_u[56u + lx]); let a = activations[ap_base + 7u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[64u + lx]); let cu = vec4<f32>(codes_u[64u + lx]); let a = activations[ap_base + 8u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[72u + lx]); let cu = vec4<f32>(codes_u[72u + lx]); let a = activations[ap_base + 9u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[80u + lx]); let cu = vec4<f32>(codes_u[80u + lx]); let a = activations[ap_base + 10u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[88u + lx]); let cu = vec4<f32>(codes_u[88u + lx]); let a = activations[ap_base + 11u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[96u + lx]); let cu = vec4<f32>(codes_u[96u + lx]); let a = activations[ap_base + 12u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[104u + lx]); let cu = vec4<f32>(codes_u[104u + lx]); let a = activations[ap_base + 13u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[112u + lx]); let cu = vec4<f32>(codes_u[112u + lx]); let a = activations[ap_base + 14u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[120u + lx]); let cu = vec4<f32>(codes_u[120u + lx]); let a = activations[ap_base + 15u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[128u + lx]); let cu = vec4<f32>(codes_u[128u + lx]); let a = activations[ap_base + 16u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[136u + lx]); let cu = vec4<f32>(codes_u[136u + lx]); let a = activations[ap_base + 17u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[144u + lx]); let cu = vec4<f32>(codes_u[144u + lx]); let a = activations[ap_base + 18u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[152u + lx]); let cu = vec4<f32>(codes_u[152u + lx]); let a = activations[ap_base + 19u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[160u + lx]); let cu = vec4<f32>(codes_u[160u + lx]); let a = activations[ap_base + 20u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[168u + lx]); let cu = vec4<f32>(codes_u[168u + lx]); let a = activations[ap_base + 21u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[176u + lx]); let cu = vec4<f32>(codes_u[176u + lx]); let a = activations[ap_base + 22u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[184u + lx]); let cu = vec4<f32>(codes_u[184u + lx]); let a = activations[ap_base + 23u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[192u + lx]); let cu = vec4<f32>(codes_u[192u + lx]); let a = activations[ap_base + 24u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[200u + lx]); let cu = vec4<f32>(codes_u[200u + lx]); let a = activations[ap_base + 25u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[208u + lx]); let cu = vec4<f32>(codes_u[208u + lx]); let a = activations[ap_base + 26u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[216u + lx]); let cu = vec4<f32>(codes_u[216u + lx]); let a = activations[ap_base + 27u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[224u + lx]); let cu = vec4<f32>(codes_u[224u + lx]); let a = activations[ap_base + 28u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[232u + lx]); let cu = vec4<f32>(codes_u[232u + lx]); let a = activations[ap_base + 29u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[240u + lx]); let cu = vec4<f32>(codes_u[240u + lx]); let a = activations[ap_base + 30u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[248u + lx]); let cu = vec4<f32>(codes_u[248u + lx]); let a = activations[ap_base + 31u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
+ 
+         let fbase = lx << 2u;
+         let fg = vec4<f32>(factors_g[fbase], factors_g[fbase + 1u], factors_g[fbase + 2u], factors_g[fbase + 3u]);
+         let fu = vec4<f32>(factors_u[fbase], factors_u[fbase + 1u], factors_u[fbase + 2u], factors_u[fbase + 3u]);
+         sg0 = fma(fg, pg0, sg0);
+         sg1 = fma(fg, pg1, sg1);
+-        sg2 = fma(fg, pg2, sg2);
+-        sg3 = fma(fg, pg3, sg3);
+         su0 = fma(fu, pu0, su0);
+         su1 = fma(fu, pu1, su1);
+-        su2 = fma(fu, pu2, su2);
+-        su3 = fma(fu, pu3, su3);
+         workgroupBarrier();
+     }
+ 
+     let out_row = row_start + (lx << 2u);
+     store_swiglu4(base_tok, out_row, sg0, su0);
+-    store_swiglu4(base_tok + 8u, out_row, sg1, su1);
+-    store_swiglu4(base_tok + 16u, out_row, sg2, su2);
+-    store_swiglu4(base_tok + 24u, out_row, sg3, su3);
++    store_swiglu4(base_tok + 16u, out_row, sg1, su1);
+ }
+diff --git a/vein/kernels/matmul_q4_prefill_swiglu_f16_subgroups.wgsl b/vein/kernels/matmul_q4_prefill_swiglu_f16_subgroups.wgsl
+index fa4c0d9..9d46bd7 100644
+--- a/vein/kernels/matmul_q4_prefill_swiglu_f16_subgroups.wgsl
++++ b/vein/kernels/matmul_q4_prefill_swiglu_f16_subgroups.wgsl
+@@ -1,7 +1,6 @@
+ // tile: 32 32
+ // shader-f16 + subgroup-accelerated fused Q4 prefill gate+up+SwiGLU (32 rows x 32 tokens).
+-// Shares activation loads across both gate and up projections (10.7 FMAs/TG-load)
+-// and fuses SwiGLU in registers.
++// 128 threads (8x16), 4 rows x 2 tokens per thread (32 float accumulators) to avoid spilling.
+ enable subgroups;
+ enable f16;
+ 
+@@ -36,13 +35,13 @@ fn store_swiglu4(token: u32, first_row: u32, g: vec4<f32>, u: vec4<f32>) {
+     }
+ }
+ 
+-var<workgroup> activations: array<vec4<f32>, 264>;
++var<workgroup> activations: array<vec2<f32>, 528>;
+ var<workgroup> codes_g: array<vec4<f16>, 256>;
+ var<workgroup> codes_u: array<vec4<f16>, 256>;
+ var<workgroup> factors_g: array<f32, 32>;
+ var<workgroup> factors_u: array<f32, 32>;
+ 
+-@compute @workgroup_size(8, 8)
++@compute @workgroup_size(8, 16)
+ fn main(
+     @builtin(workgroup_id) group: vec3<u32>,
+     @builtin(local_invocation_id) local: vec3<u32>,
+@@ -59,18 +58,13 @@ fn main(
+     let sg_quad = sg_lane & ~3u;
+     var sg0 = vec4<f32>(0.0);
+     var sg1 = vec4<f32>(0.0);
+-    var sg2 = vec4<f32>(0.0);
+-    var sg3 = vec4<f32>(0.0);
+     var su0 = vec4<f32>(0.0);
+     var su1 = vec4<f32>(0.0);
+-    var su2 = vec4<f32>(0.0);
+-    var su3 = vec4<f32>(0.0);
+ 
+     for (var block = 0u; block < blocks; block++) {
+-        for (var qi = 0u; qi < 2u; qi++) {
+-            let wi = tid + qi * 64u;
+-            let grp = wi >> 4u;
+-            let sub = wi & 15u;
++        {
++            let grp = tid >> 4u;
++            let sub = tid & 15u;
+             let rin = sub & 3u;
+             let wd = sub >> 2u;
+             let r = (grp << 2u) | rin;
+@@ -109,75 +103,63 @@ fn main(
+         {
+             let col4 = (block << 3u) + lx;
+             let a0 = load_act4(base_tok, col4);
+-            let a1 = load_act4(base_tok + 8u, col4);
+-            let a2 = load_act4(base_tok + 16u, col4);
+-            let a3 = load_act4(base_tok + 24u, col4);
++            let a1 = load_act4(base_tok + 16u, col4);
+             let ap = ap_base + (lx << 2u);
+-            activations[ap + 0u] = vec4<f32>(a0.x, a1.x, a2.x, a3.x);
+-            activations[ap + 1u] = vec4<f32>(a0.y, a1.y, a2.y, a3.y);
+-            activations[ap + 2u] = vec4<f32>(a0.z, a1.z, a2.z, a3.z);
+-            activations[ap + 3u] = vec4<f32>(a0.w, a1.w, a2.w, a3.w);
++            activations[ap + 0u] = vec2<f32>(a0.x, a1.x);
++            activations[ap + 1u] = vec2<f32>(a0.y, a1.y);
++            activations[ap + 2u] = vec2<f32>(a0.z, a1.z);
++            activations[ap + 3u] = vec2<f32>(a0.w, a1.w);
+         }
+         workgroupBarrier();
+ 
+         var pg0 = vec4<f32>(0.0);
+         var pg1 = vec4<f32>(0.0);
+-        var pg2 = vec4<f32>(0.0);
+-        var pg3 = vec4<f32>(0.0);
+         var pu0 = vec4<f32>(0.0);
+         var pu1 = vec4<f32>(0.0);
+-        var pu2 = vec4<f32>(0.0);
+-        var pu3 = vec4<f32>(0.0);
+-        { let cg = vec4<f32>(codes_g[0u + lx]); let cu = vec4<f32>(codes_u[0u + lx]); let a = activations[ap_base + 0u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[8u + lx]); let cu = vec4<f32>(codes_u[8u + lx]); let a = activations[ap_base + 1u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[16u + lx]); let cu = vec4<f32>(codes_u[16u + lx]); let a = activations[ap_base + 2u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[24u + lx]); let cu = vec4<f32>(codes_u[24u + lx]); let a = activations[ap_base + 3u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[32u + lx]); let cu = vec4<f32>(codes_u[32u + lx]); let a = activations[ap_base + 4u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[40u + lx]); let cu = vec4<f32>(codes_u[40u + lx]); let a = activations[ap_base + 5u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[48u + lx]); let cu = vec4<f32>(codes_u[48u + lx]); let a = activations[ap_base + 6u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[56u + lx]); let cu = vec4<f32>(codes_u[56u + lx]); let a = activations[ap_base + 7u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[64u + lx]); let cu = vec4<f32>(codes_u[64u + lx]); let a = activations[ap_base + 8u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[72u + lx]); let cu = vec4<f32>(codes_u[72u + lx]); let a = activations[ap_base + 9u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[80u + lx]); let cu = vec4<f32>(codes_u[80u + lx]); let a = activations[ap_base + 10u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[88u + lx]); let cu = vec4<f32>(codes_u[88u + lx]); let a = activations[ap_base + 11u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[96u + lx]); let cu = vec4<f32>(codes_u[96u + lx]); let a = activations[ap_base + 12u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[104u + lx]); let cu = vec4<f32>(codes_u[104u + lx]); let a = activations[ap_base + 13u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[112u + lx]); let cu = vec4<f32>(codes_u[112u + lx]); let a = activations[ap_base + 14u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[120u + lx]); let cu = vec4<f32>(codes_u[120u + lx]); let a = activations[ap_base + 15u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[128u + lx]); let cu = vec4<f32>(codes_u[128u + lx]); let a = activations[ap_base + 16u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[136u + lx]); let cu = vec4<f32>(codes_u[136u + lx]); let a = activations[ap_base + 17u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[144u + lx]); let cu = vec4<f32>(codes_u[144u + lx]); let a = activations[ap_base + 18u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[152u + lx]); let cu = vec4<f32>(codes_u[152u + lx]); let a = activations[ap_base + 19u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[160u + lx]); let cu = vec4<f32>(codes_u[160u + lx]); let a = activations[ap_base + 20u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[168u + lx]); let cu = vec4<f32>(codes_u[168u + lx]); let a = activations[ap_base + 21u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[176u + lx]); let cu = vec4<f32>(codes_u[176u + lx]); let a = activations[ap_base + 22u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[184u + lx]); let cu = vec4<f32>(codes_u[184u + lx]); let a = activations[ap_base + 23u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[192u + lx]); let cu = vec4<f32>(codes_u[192u + lx]); let a = activations[ap_base + 24u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[200u + lx]); let cu = vec4<f32>(codes_u[200u + lx]); let a = activations[ap_base + 25u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[208u + lx]); let cu = vec4<f32>(codes_u[208u + lx]); let a = activations[ap_base + 26u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[216u + lx]); let cu = vec4<f32>(codes_u[216u + lx]); let a = activations[ap_base + 27u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[224u + lx]); let cu = vec4<f32>(codes_u[224u + lx]); let a = activations[ap_base + 28u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[232u + lx]); let cu = vec4<f32>(codes_u[232u + lx]); let a = activations[ap_base + 29u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[240u + lx]); let cu = vec4<f32>(codes_u[240u + lx]); let a = activations[ap_base + 30u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
+-        { let cg = vec4<f32>(codes_g[248u + lx]); let cu = vec4<f32>(codes_u[248u + lx]); let a = activations[ap_base + 31u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pg2 = fma(vec4<f32>(a.z), cg, pg2); pg3 = fma(vec4<f32>(a.w), cg, pg3); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); pu2 = fma(vec4<f32>(a.z), cu, pu2); pu3 = fma(vec4<f32>(a.w), cu, pu3); }
++        { let cg = vec4<f32>(codes_g[0u + lx]); let cu = vec4<f32>(codes_u[0u + lx]); let a = activations[ap_base + 0u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[8u + lx]); let cu = vec4<f32>(codes_u[8u + lx]); let a = activations[ap_base + 1u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[16u + lx]); let cu = vec4<f32>(codes_u[16u + lx]); let a = activations[ap_base + 2u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[24u + lx]); let cu = vec4<f32>(codes_u[24u + lx]); let a = activations[ap_base + 3u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[32u + lx]); let cu = vec4<f32>(codes_u[32u + lx]); let a = activations[ap_base + 4u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[40u + lx]); let cu = vec4<f32>(codes_u[40u + lx]); let a = activations[ap_base + 5u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[48u + lx]); let cu = vec4<f32>(codes_u[48u + lx]); let a = activations[ap_base + 6u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[56u + lx]); let cu = vec4<f32>(codes_u[56u + lx]); let a = activations[ap_base + 7u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[64u + lx]); let cu = vec4<f32>(codes_u[64u + lx]); let a = activations[ap_base + 8u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[72u + lx]); let cu = vec4<f32>(codes_u[72u + lx]); let a = activations[ap_base + 9u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[80u + lx]); let cu = vec4<f32>(codes_u[80u + lx]); let a = activations[ap_base + 10u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[88u + lx]); let cu = vec4<f32>(codes_u[88u + lx]); let a = activations[ap_base + 11u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[96u + lx]); let cu = vec4<f32>(codes_u[96u + lx]); let a = activations[ap_base + 12u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[104u + lx]); let cu = vec4<f32>(codes_u[104u + lx]); let a = activations[ap_base + 13u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[112u + lx]); let cu = vec4<f32>(codes_u[112u + lx]); let a = activations[ap_base + 14u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[120u + lx]); let cu = vec4<f32>(codes_u[120u + lx]); let a = activations[ap_base + 15u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[128u + lx]); let cu = vec4<f32>(codes_u[128u + lx]); let a = activations[ap_base + 16u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[136u + lx]); let cu = vec4<f32>(codes_u[136u + lx]); let a = activations[ap_base + 17u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[144u + lx]); let cu = vec4<f32>(codes_u[144u + lx]); let a = activations[ap_base + 18u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[152u + lx]); let cu = vec4<f32>(codes_u[152u + lx]); let a = activations[ap_base + 19u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[160u + lx]); let cu = vec4<f32>(codes_u[160u + lx]); let a = activations[ap_base + 20u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[168u + lx]); let cu = vec4<f32>(codes_u[168u + lx]); let a = activations[ap_base + 21u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[176u + lx]); let cu = vec4<f32>(codes_u[176u + lx]); let a = activations[ap_base + 22u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[184u + lx]); let cu = vec4<f32>(codes_u[184u + lx]); let a = activations[ap_base + 23u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[192u + lx]); let cu = vec4<f32>(codes_u[192u + lx]); let a = activations[ap_base + 24u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[200u + lx]); let cu = vec4<f32>(codes_u[200u + lx]); let a = activations[ap_base + 25u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[208u + lx]); let cu = vec4<f32>(codes_u[208u + lx]); let a = activations[ap_base + 26u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[216u + lx]); let cu = vec4<f32>(codes_u[216u + lx]); let a = activations[ap_base + 27u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[224u + lx]); let cu = vec4<f32>(codes_u[224u + lx]); let a = activations[ap_base + 28u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[232u + lx]); let cu = vec4<f32>(codes_u[232u + lx]); let a = activations[ap_base + 29u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[240u + lx]); let cu = vec4<f32>(codes_u[240u + lx]); let a = activations[ap_base + 30u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
++        { let cg = vec4<f32>(codes_g[248u + lx]); let cu = vec4<f32>(codes_u[248u + lx]); let a = activations[ap_base + 31u]; pg0 = fma(vec4<f32>(a.x), cg, pg0); pg1 = fma(vec4<f32>(a.y), cg, pg1); pu0 = fma(vec4<f32>(a.x), cu, pu0); pu1 = fma(vec4<f32>(a.y), cu, pu1); }
+ 
+         let fbase = lx << 2u;
+         let fg = vec4<f32>(factors_g[fbase], factors_g[fbase + 1u], factors_g[fbase + 2u], factors_g[fbase + 3u]);
+         let fu = vec4<f32>(factors_u[fbase], factors_u[fbase + 1u], factors_u[fbase + 2u], factors_u[fbase + 3u]);
+         sg0 = fma(fg, pg0, sg0);
+         sg1 = fma(fg, pg1, sg1);
+-        sg2 = fma(fg, pg2, sg2);
+-        sg3 = fma(fg, pg3, sg3);
+         su0 = fma(fu, pu0, su0);
+         su1 = fma(fu, pu1, su1);
+-        su2 = fma(fu, pu2, su2);
+-        su3 = fma(fu, pu3, su3);
+         workgroupBarrier();
+     }
+ 
+     let out_row = row_start + (lx << 2u);
+     store_swiglu4(base_tok, out_row, sg0, su0);
+-    store_swiglu4(base_tok + 8u, out_row, sg1, su1);
+-    store_swiglu4(base_tok + 16u, out_row, sg2, su2);
+-    store_swiglu4(base_tok + 24u, out_row, sg3, su3);
++    store_swiglu4(base_tok + 16u, out_row, sg1, su1);
+ }
+diff --git a/vein/kernels/matmul_q4_prefill_swiglu_subgroups.wgsl b/vein/kernels/matmul_q4_prefill_swiglu_subgroups.wgsl
+index 8ed5960..b4c208c 100644
+--- a/vein/kernels/matmul_q4_prefill_swiglu_subgroups.wgsl
++++ b/vein/kernels/matmul_q4_prefill_swiglu_subgroups.wgsl
+@@ -1,5 +1,6 @@
+ // tile: 32 32
+ // Subgroup-accelerated fused Q4 prefill gate+up+SwiGLU without shader-f16 (32 rows x 32 tokens).
++// 128 threads (8x16), 4 rows x 2 tokens per thread (32 float accumulators).
+ enable subgroups;
+ 
+ struct Params {
+@@ -33,13 +34,13 @@ fn store_swiglu4(token: u32, first_row: u32, g: vec4<f32>, u: vec4<f32>) {
+     }
+ }
+ 
+-var<workgroup> activations: array<vec4<f32>, 264>;
++var<workgroup> activations: array<vec2<f32>, 528>;
+ var<workgroup> codes_g: array<vec4<u32>, 128>;
+ var<workgroup> codes_u: array<vec4<u32>, 128>;
+ var<workgroup> factors_g: array<f32, 32>;
+ var<workgroup> factors_u: array<f32, 32>;
+ 
+-@compute @workgroup_size(8, 8)
++@compute @workgroup_size(8, 16)
+ fn main(
+     @builtin(workgroup_id) group: vec3<u32>,
+     @builtin(local_invocation_id) local: vec3<u32>,
+@@ -56,18 +57,13 @@ fn main(
+     let sg_quad = sg_lane & ~3u;
+     var sg0 = vec4<f32>(0.0);
+     var sg1 = vec4<f32>(0.0);
+-    var sg2 = vec4<f32>(0.0);
+-    var sg3 = vec4<f32>(0.0);
+     var su0 = vec4<f32>(0.0);
+     var su1 = vec4<f32>(0.0);
+-    var su2 = vec4<f32>(0.0);
+-    var su3 = vec4<f32>(0.0);
+ 
+     for (var block = 0u; block < blocks; block++) {
+-        for (var qi = 0u; qi < 2u; qi++) {
+-            let wi = tid + qi * 64u;
+-            let grp = wi >> 4u;
+-            let sub = wi & 15u;
++        {
++            let grp = tid >> 4u;
++            let sub = tid & 15u;
+             let rin = sub & 3u;
+             let wd = sub >> 2u;
+             let r = (grp << 2u) | rin;
+@@ -114,25 +110,19 @@ fn main(
+         {
+             let col4 = (block << 3u) + lx;
+             let a0 = load_act4(base_tok, col4);
+-            let a1 = load_act4(base_tok + 8u, col4);
+-            let a2 = load_act4(base_tok + 16u, col4);
+-            let a3 = load_act4(base_tok + 24u, col4);
++            let a1 = load_act4(base_tok + 16u, col4);
+             let ap = ap_base + (lx << 2u);
+-            activations[ap + 0u] = vec4<f32>(a0.x, a1.x, a2.x, a3.x);
+-            activations[ap + 1u] = vec4<f32>(a0.y, a1.y, a2.y, a3.y);
+-            activations[ap + 2u] = vec4<f32>(a0.z, a1.z, a2.z, a3.z);
+-            activations[ap + 3u] = vec4<f32>(a0.w, a1.w, a2.w, a3.w);
++            activations[ap + 0u] = vec2<f32>(a0.x, a1.x);
++            activations[ap + 1u] = vec2<f32>(a0.y, a1.y);
++            activations[ap + 2u] = vec2<f32>(a0.z, a1.z);
++            activations[ap + 3u] = vec2<f32>(a0.w, a1.w);
+         }
+         workgroupBarrier();
+ 
+         var pg0 = vec4<f32>(0.0);
+         var pg1 = vec4<f32>(0.0);
+-        var pg2 = vec4<f32>(0.0);
+-        var pg3 = vec4<f32>(0.0);
+         var pu0 = vec4<f32>(0.0);
+         var pu1 = vec4<f32>(0.0);
+-        var pu2 = vec4<f32>(0.0);
+-        var pu3 = vec4<f32>(0.0);
+         for (var k = 0u; k < 16u; k++) {
+             let pkg = codes_g[k * 8u + lx];
+             let pku = codes_u[k * 8u + lx];
+@@ -141,42 +131,28 @@ fn main(
+             let alo = activations[ap_base + k];
+             pg0 = fma(vec4<f32>(alo.x), cg_lo, pg0);
+             pg1 = fma(vec4<f32>(alo.y), cg_lo, pg1);
+-            pg2 = fma(vec4<f32>(alo.z), cg_lo, pg2);
+-            pg3 = fma(vec4<f32>(alo.w), cg_lo, pg3);
+             pu0 = fma(vec4<f32>(alo.x), cu_lo, pu0);
+             pu1 = fma(vec4<f32>(alo.y), cu_lo, pu1);
+-            pu2 = fma(vec4<f32>(alo.z), cu_lo, pu2);
+-            pu3 = fma(vec4<f32>(alo.w), cu_lo, pu3);
+ 
+             let cg_hi = vec4<f32>(unpack2x16float(pkg.z), unpack2x16float(pkg.w));
+             let cu_hi = vec4<f32>(unpack2x16float(pku.z), unpack2x16float(pku.w));
+             let ahi = activations[ap_base + k + 16u];
+             pg0 = fma(vec4<f32>(ahi.x), cg_hi, pg0);
+             pg1 = fma(vec4<f32>(ahi.y), cg_hi, pg1);
+-            pg2 = fma(vec4<f32>(ahi.z), cg_hi, pg2);
+-            pg3 = fma(vec4<f32>(ahi.w), cg_hi, pg3);
+             pu0 = fma(vec4<f32>(ahi.x), cu_hi, pu0);
+             pu1 = fma(vec4<f32>(ahi.y), cu_hi, pu1);
+-            pu2 = fma(vec4<f32>(ahi.z), cu_hi, pu2);
+-            pu3 = fma(vec4<f32>(ahi.w), cu_hi, pu3);
+         }
+         let fbase = lx << 2u;
+         let fg = vec4<f32>(factors_g[fbase], factors_g[fbase + 1u], factors_g[fbase + 2u], factors_g[fbase + 3u]);
+         let fu = vec4<f32>(factors_u[fbase], factors_u[fbase + 1u], factors_u[fbase + 2u], factors_u[fbase + 3u]);
+         sg0 = fma(fg, pg0, sg0);
+         sg1 = fma(fg, pg1, sg1);
+-        sg2 = fma(fg, pg2, sg2);
+-        sg3 = fma(fg, pg3, sg3);
+         su0 = fma(fu, pu0, su0);
+         su1 = fma(fu, pu1, su1);
+-        su2 = fma(fu, pu2, su2);
+-        su3 = fma(fu, pu3, su3);
+         workgroupBarrier();
+     }
+ 
+     let out_row = row_start + (lx << 2u);
+     store_swiglu4(base_tok, out_row, sg0, su0);
+-    store_swiglu4(base_tok + 8u, out_row, sg1, su1);
+-    store_swiglu4(base_tok + 16u, out_row, sg2, su2);
+-    store_swiglu4(base_tok + 24u, out_row, sg3, su3);
++    store_swiglu4(base_tok + 16u, out_row, sg1, su1);
+ }

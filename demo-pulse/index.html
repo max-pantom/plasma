@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>plasma-pulse · local LLM inference in Blood, WebAssembly and WebGPU</title>
+<meta name="description" content="Plasma Pulse demo: Qwen2.5-0.5B-Instruct (4-bit GGUF) running in your browser with Blood compiled to WebAssembly and hand-written WebGPU kernels.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="mark" aria-hidden="true"></span>
+    <span class="name">plasma-pulse</span>
+    <span class="tag">Blood → WebAssembly · WebGPU</span>
+  </div>
+  <button id="theme" class="btn ghost icon" type="button" aria-label="Toggle dark mode"></button>
+</header>
+
+<main>
+  <section class="intro">
+    <h1>Run a language model in your browser.</h1>
+    <p>Qwen2.5-0.5B-Instruct (Q4_0) driven by Blood compiled to WebAssembly and hand-written WGSL shaders on WebGPU. Everything runs locally on your device.</p>
+  </section>
+
+  <div id="mock-banner" class="notice info" role="status" hidden>
+    <span class="ico" data-icon="gpu"></span>
+    <span>Mock engine active (<code>?mock=1</code>). Output and timings are simulated to exercise the engine interface.</span>
+  </div>
+
+  <div id="no-webgpu" class="notice err" role="alert" hidden>
+    <span class="ico" data-icon="warning"></span>
+    <div class="notice-body">
+      <strong>WebGPU is not available in this browser.</strong>
+      <p id="no-webgpu-detail">Pulse requires WebGPU to run model weights on your GPU. Try a current version of Chrome, Edge, or Safari with WebGPU enabled, or open <a href="?mock=1"><code>?mock=1</code></a> to preview the interface.</p>
+    </div>
+  </div>
+
+  <div id="device-lost" class="notice err" role="alert" hidden>
+    <span class="ico" data-icon="warning"></span>
+    <div class="notice-body">
+      <strong>WebGPU device was lost.</strong>
+      <p id="device-lost-detail">The browser reset the GPU context (for example due to GPU memory pressure or a driver reset). Reload the model to continue.</p>
+    </div>
+    <button id="reload-btn" class="btn" type="button"><span class="ico" data-icon="refresh"></span>Reload</button>
+  </div>
+
+  <div id="error" class="notice err" role="alert" hidden></div>
+
+  <section class="card load-card" aria-label="Model status">
+    <div class="head">
+      <div class="status-line">
+        <span class="ico" data-icon="download"></span>
+        <span id="load-stage" class="status-text">Checking WebGPU…</span>
+      </div>
+      <div class="row">
+        <span id="load-detail" class="muted mono"></span>
+        <button id="clear-cache" class="btn ghost sm" type="button" hidden><span class="ico" data-icon="trash"></span>Clear cache</button>
+      </div>
+    </div>
+    <div class="progress-track" role="progressbar" id="progress-bar" aria-label="Model load progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <div class="progress-fill" id="progress-fill"></div>
+    </div>
+    <div class="meta-line muted" id="adapter-line">Model: Qwen2.5-0.5B-Instruct (Q4_0, Apache-2.0) · about 284 MB of weights, fetched from Hugging Face and cached in your browser</div>
+  </section>
+
+  <section class="stats" aria-label="Metrics">
+    <div class="stat"><span class="k">Tokens / sec</span><span class="v" id="s-tps">–</span></div>
+    <div class="stat"><span class="k">Time to first token</span><span class="v" id="s-ttft">–</span></div>
+    <div class="stat"><span class="k">Load time</span><span class="v" id="s-load">–</span></div>
+    <div class="stat"><span class="k">Download size</span><span class="v" id="s-size">–</span></div>
+  </section>
+
+  <section class="card output-card" aria-label="Response">
+    <div class="head">
+      <h2>Output</h2>
+      <div class="row">
+        <span id="run-note" class="muted"></span>
+        <button id="copy" class="btn ghost sm" type="button" disabled><span class="ico" data-icon="copy"></span>Copy</button>
+        <button id="clear" class="btn ghost sm" type="button" disabled><span class="ico" data-icon="trash"></span>Clear</button>
+      </div>
+    </div>
+    <div id="transcript" class="transcript" aria-live="polite" tabindex="0">
+      <p class="placeholder">Ask a question below to start streaming tokens.</p>
+    </div>
+  </section>
+
+  <section class="card prompt-card" aria-label="Prompt">
+    <label class="field" for="prompt">
+      <span class="lbl">Prompt</span>
+      <textarea id="prompt" rows="3" placeholder="Ask Qwen2.5-0.5B-Instruct anything…" spellcheck="true"></textarea>
+    </label>
+
+    <div class="row samples-row">
+      <button class="btn sm" type="button" data-sample="webgpu">Explain WebGPU</button>
+      <button class="btn sm" type="button" data-sample="haiku">Write a haiku</button>
+      <button class="btn sm" type="button" data-sample="code">FizzBuzz in Blood</button>
+      <span class="grow"></span>
+      <span class="hint muted">Enter to send · Shift+Enter newline · Esc stop</span>
+    </div>
+
+    <details class="settings">
+      <summary><span class="ico" data-icon="settings"></span>Sampling parameters</summary>
+      <div class="controls">
+        <label class="field">
+          <span class="lbl">Temperature (0 = greedy)</span>
+          <input id="p-temp" type="number" min="0" max="2" step="0.1" value="0.7">
+        </label>
+        <label class="field">
+          <span class="lbl">Top-p</span>
+          <input id="p-topp" type="number" min="0" max="1" step="0.05" value="0.8">
+        </label>
+        <label class="field">
+          <span class="lbl">Max tokens</span>
+          <input id="p-max" type="number" min="1" max="2048" step="16" value="256">
+        </label>
+        <label class="field">
+          <span class="lbl">Seed</span>
+          <input id="p-seed" type="number" min="0" step="1" value="42">
+        </label>
+      </div>
+    </details>
+
+    <div class="row actions-row">
+      <span class="grow"></span>
+      <button id="stop" class="btn" type="button" disabled><span class="ico" data-icon="stop"></span>Stop</button>
+      <button id="send" class="btn primary" type="button" disabled><span class="ico" data-icon="send"></span>Generate</button>
+    </div>
+  </section>
+
+  <footer>
+    <p>Model: <a href="https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF">Qwen2.5-0.5B-Instruct Q4_0</a> (Apache-2.0, Alibaba Cloud), loaded directly from Hugging Face and cached in your browser. Icons: <a href="https://factory.primitive8.cc/icons">Primitive8 Icon Factory</a>. Source: <a href="https://github.com/max-pantom/plasma">plasma</a>. All metrics shown are measured in this browser tab on this device.</p>
+  </footer>
+</main>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+{
+  "name": "plasma-step2-bench",
+  "private": true,
+  "type": "module",
+  "description": "Step 2 benchmark harness and correctness runner (pinned versions)",
+  "dependencies": {
+    "@huggingface/transformers": "4.3.2",
+    "@mlc-ai/web-llm": "0.2.89",
+    "esbuild": "0.27.2",
+    "playwright-core": "1.63.0"
+  }
+}

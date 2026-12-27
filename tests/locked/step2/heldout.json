@@ -1,0 +1,110 @@
+[
+ {
+  "name": "h-german",
+  "messages": [
+   {
+    "role": "system",
+    "content": "You are a helpful assistant."
+   },
+   {
+    "role": "user",
+    "content": "Erkläre kurz, was ein Stapelspeicher ist."
+   }
+  ],
+  "maxTokens": 48,
+  "ignoreEos": true,
+  "logits": false
+ },
+ {
+  "name": "h-hindi",
+  "messages": [
+   {
+    "role": "system",
+    "content": "You are a helpful assistant."
+   },
+   {
+    "role": "user",
+    "content": "भारत की तीन प्रमुख नदियों के नाम बताइए।"
+   }
+  ],
+  "maxTokens": 48,
+  "ignoreEos": true,
+  "logits": true
+ },
+ {
+  "name": "h-rust",
+  "messages": [
+   {
+    "role": "system",
+    "content": "You are a helpful assistant."
+   },
+   {
+    "role": "user",
+    "content": "Show a Rust function that reverses a string without breaking UTF-8 characters."
+   }
+  ],
+  "maxTokens": 48,
+  "ignoreEos": true,
+  "logits": false
+ },
+ {
+  "name": "h-whitespace",
+  "messages": [
+   {
+    "role": "system",
+    "content": "You are a helpful assistant."
+   },
+   {
+    "role": "user",
+    "content": "Complete this YAML:\n\nservers:\n  - name: alpha\n    port: 80\n\t\t\n  - name:"
+   }
+  ],
+  "maxTokens": 48,
+  "ignoreEos": true,
+  "logits": true
+ },
+ {
+  "name": "h-numbers",
+  "messages": [
+   {
+    "role": "system",
+    "content": "You are a helpful assistant."
+   },
+   {
+    "role": "user",
+    "content": "Continue the sequence: 3, 9, 27, 81, 243,"
+   }
+  ],
+  "maxTokens": 48,
+  "ignoreEos": true,
+  "logits": false
+ },
+ {
+  "name": "h-long",
+  "messages": [
+   {
+    "role": "system",
+    "content": "You are a helpful assistant."
+   },
+   {
+    "role": "user",
+    "content": "Summarise the following notes in one sentence.\nOn day 1 the garden team planted 3 rows of beans and watered bed 2. On day 2 the garden team planted 4 rows of beans and watered bed 3. On day 3 the garden team planted 5 rows of beans and watered bed 4. On day 4 the garden team planted 6 rows of beans and watered bed 5. On day 5 the garden team planted 7 rows of beans and watered bed 1. On day 6 the garden team planted 8 rows of beans and watered bed 2. On day 7 the garden team planted 9 rows of beans and watered bed 3. On day 8 the garden team planted 10 rows of beans and watered bed 4. On day 9 the garden team planted 2 rows of beans and watered bed 5. On day 10 the garden team planted 3 rows of beans and watered bed 1. On day 11 the garden team planted 4 rows of beans and watered bed 2. On day 12 the garden team planted 5 rows of beans and watered bed 3. On day 13 the garden team planted 6 rows of beans and watered bed 4. On day 14 the garden team planted 7 rows of beans and watered bed 5. On day 15 the garden team planted 8 rows of beans and watered bed 1. On day 16 the garden team planted 9 rows of beans and watered bed 2. On day 17 the garden team planted 10 rows of beans and watered bed 3. On day 18 the garden team planted 2 rows of beans and watered bed 4. On day 19 the garden team planted 3 rows of beans and watered bed 5. On day 20 the garden team planted 4 rows of beans and watered bed 1. On day 21 the garden team planted 5 rows of beans and watered bed 2. On day 22 the garden team planted 6 rows of beans and watered bed 3. On day 23 the garden team planted 7 rows of beans and watered bed 4. On day 24 the garden team planted 8 rows of beans and watered bed 5. On day 25 the garden team planted 9 rows of beans and watered bed 1. On day 26 the garden team planted 10 rows of beans and watered bed 2. On day 27 the garden team planted 2 rows of beans and watered bed 3. On day 28 the garden team planted 3 rows of beans and watered bed 4. On day 29 the garden team planted 4 rows of beans and watered bed 5. On day 30 the garden team planted 5 rows of beans and watered bed 1. On day 31 the garden team planted 6 rows of beans and watered bed 2. On day 32 the garden team planted 7 rows of beans and watered bed 3. On day 33 the garden team planted 8 rows of beans and watered bed 4. On day 34 the garden team planted 9 rows of beans and watered bed 5. On day 35 the garden team planted 10 rows of beans and watered bed 1. On day 36 the garden team planted 2 rows of beans and watered bed 2. On day 37 the garden team planted 3 rows of beans and watered bed 3. On day 38 the garden team planted 4 rows of beans and watered bed 4. On day 39 the garden team planted 5 rows of beans and watered bed 5. On day 40 the garden team planted 6 rows of beans and watered bed 1. On day 41 the garden team planted 7 rows of beans and watered bed 2. On day 42 the garden team planted 8 rows of beans and watered bed 3. On day 43 the garden team planted 9 rows of beans and watered bed 4. On day 44 the garden team planted 10 rows of beans and watered bed 5."
+   }
+  ],
+  "maxTokens": 48,
+  "ignoreEos": true,
+  "logits": false
+ },
+ {
+  "name": "h-question-mark",
+  "messages": [
+   {
+    "role": "user",
+    "content": "?"
+   }
+  ],
+  "maxTokens": 48,
+  "ignoreEos": true,
+  "logits": false
+ }
+]

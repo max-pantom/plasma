@@ -1,0 +1,1545 @@
+[
+  {
+    "id": 1,
+    "name": "embedding_q4",
+    "file": "embedding_q4.wgsl",
+    "entry": "main",
+    "bindings": [
+      {
+        "name": "scales",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "quants",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "ids",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "output",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "p",
+        "access": "uniform",
+        "type": "Params"
+      }
+    ],
+    "params": [
+      {
+        "name": "width",
+        "type": "u32"
+      },
+      {
+        "name": "tokens",
+        "type": "u32"
+      },
+      {
+        "name": "row_base",
+        "type": "u32"
+      },
+      {
+        "name": "rows",
+        "type": "u32"
+      }
+    ]
+  },
+  {
+    "id": 2,
+    "name": "embedding_q8",
+    "file": "embedding_q8.wgsl",
+    "entry": "main",
+    "bindings": [
+      {
+        "name": "scales",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "quants",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "ids",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "output",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "p",
+        "access": "uniform",
+        "type": "Params"
+      }
+    ],
+    "params": [
+      {
+        "name": "width",
+        "type": "u32"
+      },
+      {
+        "name": "tokens",
+        "type": "u32"
+      },
+      {
+        "name": "row_base",
+        "type": "u32"
+      },
+      {
+        "name": "rows",
+        "type": "u32"
+      }
+    ]
+  },
+  {
+    "id": 3,
+    "name": "matmul_q4_decode",
+    "file": "matmul_q4_decode.wgsl",
+    "entry": "main",
+    "bindings": [
+      {
+        "name": "scales",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "quants",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "input",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "addend",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "output",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "p",
+        "access": "uniform",
+        "type": "Params"
+      }
+    ],
+    "params": [
+      {
+        "name": "width",
+        "type": "u32"
+      },
+      {
+        "name": "rows",
+        "type": "u32"
+      },
+      {
+        "name": "tokens",
+        "type": "u32"
+      },
+      {
+        "name": "input_token",
+        "type": "u32"
+      },
+      {
+        "name": "output_width",
+        "type": "u32"
+      },
+      {
+        "name": "row_base",
+        "type": "u32"
+      },
+      {
+        "name": "epilogue",
+        "type": "u32"
+      }
+    ]
+  },
+  {
+    "id": 4,
+    "name": "matmul_q8_decode",
+    "file": "matmul_q8_decode.wgsl",
+    "entry": "main",
+    "bindings": [
+      {
+        "name": "scales",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "quants",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "input",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "addend",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "output",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "p",
+        "access": "uniform",
+        "type": "Params"
+      }
+    ],
+    "params": [
+      {
+        "name": "width",
+        "type": "u32"
+      },
+      {
+        "name": "rows",
+        "type": "u32"
+      },
+      {
+        "name": "tokens",
+        "type": "u32"
+      },
+      {
+        "name": "input_token",
+        "type": "u32"
+      },
+      {
+        "name": "output_width",
+        "type": "u32"
+      },
+      {
+        "name": "row_base",
+        "type": "u32"
+      },
+      {
+        "name": "epilogue",
+        "type": "u32"
+      }
+    ]
+  },
+  {
+    "id": 5,
+    "name": "matmul_q4_prefill",
+    "file": "matmul_q4_prefill.wgsl",
+    "entry": "main",
+    "bindings": [
+      {
+        "name": "scales",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "quants",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "input",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "addend",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "output",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "p",
+        "access": "uniform",
+        "type": "Params"
+      }
+    ],
+    "params": [
+      {
+        "name": "width",
+        "type": "u32"
+      },
+      {
+        "name": "rows",
+        "type": "u32"
+      },
+      {
+        "name": "tokens",
+        "type": "u32"
+      },
+      {
+        "name": "input_token",
+        "type": "u32"
+      },
+      {
+        "name": "output_width",
+        "type": "u32"
+      },
+      {
+        "name": "row_base",
+        "type": "u32"
+      },
+      {
+        "name": "epilogue",
+        "type": "u32"
+      }
+    ]
+  },
+  {
+    "id": 6,
+    "name": "matmul_q8_prefill",
+    "file": "matmul_q8_prefill.wgsl",
+    "entry": "main",
+    "bindings": [
+      {
+        "name": "scales",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "quants",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "input",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "addend",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "output",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "p",
+        "access": "uniform",
+        "type": "Params"
+      }
+    ],
+    "params": [
+      {
+        "name": "width",
+        "type": "u32"
+      },
+      {
+        "name": "rows",
+        "type": "u32"
+      },
+      {
+        "name": "tokens",
+        "type": "u32"
+      },
+      {
+        "name": "input_token",
+        "type": "u32"
+      },
+      {
+        "name": "output_width",
+        "type": "u32"
+      },
+      {
+        "name": "row_base",
+        "type": "u32"
+      },
+      {
+        "name": "epilogue",
+        "type": "u32"
+      }
+    ]
+  },
+  {
+    "id": 7,
+    "name": "rmsnorm",
+    "file": "rmsnorm.wgsl",
+    "entry": "main",
+    "bindings": [
+      {
+        "name": "input",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "weight",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "output",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "p",
+        "access": "uniform",
+        "type": "Params"
+      }
+    ],
+    "params": [
+      {
+        "name": "width",
+        "type": "u32"
+      },
+      {
+        "name": "input_token",
+        "type": "u32"
+      },
+      {
+        "name": "epsilon",
+        "type": "f32"
+      }
+    ]
+  },
+  {
+    "id": 8,
+    "name": "rope_cache",
+    "file": "rope_cache.wgsl",
+    "entry": "main",
+    "bindings": [
+      {
+        "name": "q",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "k",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "v",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "cache_k",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "cache_v",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "p",
+        "access": "uniform",
+        "type": "Params"
+      }
+    ],
+    "params": [
+      {
+        "name": "q_heads",
+        "type": "u32"
+      },
+      {
+        "name": "kv_heads",
+        "type": "u32"
+      },
+      {
+        "name": "head_dim",
+        "type": "u32"
+      },
+      {
+        "name": "rotary_dim",
+        "type": "u32"
+      },
+      {
+        "name": "position",
+        "type": "u32"
+      },
+      {
+        "name": "tokens",
+        "type": "u32"
+      },
+      {
+        "name": "theta",
+        "type": "f32"
+      }
+    ]
+  },
+  {
+    "id": 9,
+    "name": "attention",
+    "file": "attention.wgsl",
+    "entry": "main",
+    "bindings": [
+      {
+        "name": "q",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "cache_k",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "cache_v",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "output",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "p",
+        "access": "uniform",
+        "type": "Params"
+      }
+    ],
+    "params": [
+      {
+        "name": "q_heads",
+        "type": "u32"
+      },
+      {
+        "name": "kv_heads",
+        "type": "u32"
+      },
+      {
+        "name": "head_dim",
+        "type": "u32"
+      },
+      {
+        "name": "position",
+        "type": "u32"
+      },
+      {
+        "name": "scale",
+        "type": "f32"
+      }
+    ]
+  },
+  {
+    "id": 10,
+    "name": "bias_add",
+    "file": "bias_add.wgsl",
+    "entry": "main",
+    "bindings": [
+      {
+        "name": "left",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "right",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "output",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "p",
+        "access": "uniform",
+        "type": "Params"
+      }
+    ],
+    "params": [
+      {
+        "name": "width",
+        "type": "u32"
+      },
+      {
+        "name": "tokens",
+        "type": "u32"
+      }
+    ]
+  },
+  {
+    "id": 11,
+    "name": "swiglu",
+    "file": "swiglu.wgsl",
+    "entry": "main",
+    "bindings": [
+      {
+        "name": "left",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "right",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "output",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "p",
+        "access": "uniform",
+        "type": "Params"
+      }
+    ],
+    "params": [
+      {
+        "name": "width",
+        "type": "u32"
+      },
+      {
+        "name": "tokens",
+        "type": "u32"
+      }
+    ]
+  },
+  {
+    "id": 12,
+    "name": "residual_add",
+    "file": "residual_add.wgsl",
+    "entry": "main",
+    "bindings": [
+      {
+        "name": "left",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "right",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "output",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "p",
+        "access": "uniform",
+        "type": "Params"
+      }
+    ],
+    "params": [
+      {
+        "name": "width",
+        "type": "u32"
+      },
+      {
+        "name": "tokens",
+        "type": "u32"
+      }
+    ]
+  },
+  {
+    "id": 13,
+    "name": "select_tiles",
+    "file": "select_tiles.wgsl",
+    "entry": "main",
+    "bindings": [
+      {
+        "name": "logits",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "tiles",
+        "access": "read_write",
+        "type": "u32"
+      },
+      {
+        "name": "p",
+        "access": "uniform",
+        "type": "Params"
+      }
+    ],
+    "params": [
+      {
+        "name": "vocab",
+        "type": "u32"
+      },
+      {
+        "name": "k",
+        "type": "u32"
+      }
+    ]
+  },
+  {
+    "id": 14,
+    "name": "select_merge",
+    "file": "select_merge.wgsl",
+    "entry": "main",
+    "bindings": [
+      {
+        "name": "tiles",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "selected",
+        "access": "read_write",
+        "type": "u32"
+      },
+      {
+        "name": "p",
+        "access": "uniform",
+        "type": "Params"
+      }
+    ],
+    "params": [
+      {
+        "name": "tile_count",
+        "type": "u32"
+      },
+      {
+        "name": "k",
+        "type": "u32"
+      }
+    ]
+  },
+  {
+    "id": 15,
+    "name": "matmul_q4_decode_subgroups",
+    "file": "matmul_q4_decode_subgroups.wgsl",
+    "entry": "main",
+    "bindings": [
+      {
+        "name": "scales",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "quants",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "input",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "addend",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "output",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "p",
+        "access": "uniform",
+        "type": "Params"
+      }
+    ],
+    "params": [
+      {
+        "name": "width",
+        "type": "u32"
+      },
+      {
+        "name": "rows",
+        "type": "u32"
+      },
+      {
+        "name": "tokens",
+        "type": "u32"
+      },
+      {
+        "name": "input_token",
+        "type": "u32"
+      },
+      {
+        "name": "output_width",
+        "type": "u32"
+      },
+      {
+        "name": "row_base",
+        "type": "u32"
+      },
+      {
+        "name": "epilogue",
+        "type": "u32"
+      }
+    ],
+    "requires": [
+      "subgroups"
+    ],
+    "languageFeatures": [
+      "subgroup_id"
+    ]
+  },
+  {
+    "id": 16,
+    "name": "matmul_q8_decode_subgroups",
+    "file": "matmul_q8_decode_subgroups.wgsl",
+    "entry": "main",
+    "bindings": [
+      {
+        "name": "scales",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "quants",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "input",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "addend",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "output",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "p",
+        "access": "uniform",
+        "type": "Params"
+      }
+    ],
+    "params": [
+      {
+        "name": "width",
+        "type": "u32"
+      },
+      {
+        "name": "rows",
+        "type": "u32"
+      },
+      {
+        "name": "tokens",
+        "type": "u32"
+      },
+      {
+        "name": "input_token",
+        "type": "u32"
+      },
+      {
+        "name": "output_width",
+        "type": "u32"
+      },
+      {
+        "name": "row_base",
+        "type": "u32"
+      },
+      {
+        "name": "epilogue",
+        "type": "u32"
+      }
+    ],
+    "requires": [
+      "subgroups"
+    ],
+    "languageFeatures": [
+      "subgroup_id"
+    ]
+  },
+  {
+    "id": 30,
+    "name": "attention_64",
+    "file": "attention_64.wgsl",
+    "entry": "main",
+    "bindings": [
+      {
+        "name": "q",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "cache_k",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "cache_v",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "output",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "p",
+        "access": "uniform",
+        "type": "Params"
+      }
+    ],
+    "params": [
+      {
+        "name": "q_heads",
+        "type": "u32"
+      },
+      {
+        "name": "kv_heads",
+        "type": "u32"
+      },
+      {
+        "name": "head_dim",
+        "type": "u32"
+      },
+      {
+        "name": "position",
+        "type": "u32"
+      },
+      {
+        "name": "scale",
+        "type": "f32"
+      }
+    ]
+  },
+  {
+    "id": 17,
+    "name": "matmul_q4_prefill_f16",
+    "file": "matmul_q4_prefill_f16.wgsl",
+    "entry": "main",
+    "bindings": [
+      {
+        "name": "scales",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "quants",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "input",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "addend",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "output",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "p",
+        "access": "uniform",
+        "type": "Params"
+      }
+    ],
+    "params": [
+      {
+        "name": "width",
+        "type": "u32"
+      },
+      {
+        "name": "rows",
+        "type": "u32"
+      },
+      {
+        "name": "tokens",
+        "type": "u32"
+      },
+      {
+        "name": "input_token",
+        "type": "u32"
+      },
+      {
+        "name": "output_width",
+        "type": "u32"
+      },
+      {
+        "name": "row_base",
+        "type": "u32"
+      },
+      {
+        "name": "epilogue",
+        "type": "u32"
+      }
+    ],
+    "requires": [
+      "shader-f16"
+    ]
+  },
+  {
+    "id": 31,
+    "name": "attention_64_prefill",
+    "file": "attention_64_prefill.wgsl",
+    "entry": "main",
+    "bindings": [
+      {
+        "name": "q",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "cache_k",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "cache_v",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "output",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "p",
+        "access": "uniform",
+        "type": "Params"
+      }
+    ],
+    "params": [
+      {
+        "name": "q_heads",
+        "type": "u32"
+      },
+      {
+        "name": "kv_heads",
+        "type": "u32"
+      },
+      {
+        "name": "head_dim",
+        "type": "u32"
+      },
+      {
+        "name": "position",
+        "type": "u32"
+      },
+      {
+        "name": "scale",
+        "type": "f32"
+      },
+      {
+        "name": "tokens",
+        "type": "u32"
+      }
+    ]
+  },
+  {
+    "id": 32,
+    "name": "attention_64_prefill_subgroups",
+    "file": "attention_64_prefill_subgroups.wgsl",
+    "entry": "main",
+    "bindings": [
+      {
+        "name": "q",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "cache_k",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "cache_v",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "output",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "p",
+        "access": "uniform",
+        "type": "Params"
+      }
+    ],
+    "params": [
+      {
+        "name": "q_heads",
+        "type": "u32"
+      },
+      {
+        "name": "kv_heads",
+        "type": "u32"
+      },
+      {
+        "name": "head_dim",
+        "type": "u32"
+      },
+      {
+        "name": "position",
+        "type": "u32"
+      },
+      {
+        "name": "scale",
+        "type": "f32"
+      },
+      {
+        "name": "tokens",
+        "type": "u32"
+      }
+    ],
+    "requires": [
+      "subgroups"
+    ]
+  },
+  {
+    "id": 18,
+    "name": "matmul_q4_prefill_subgroups",
+    "file": "matmul_q4_prefill_subgroups.wgsl",
+    "entry": "main",
+    "bindings": [
+      {
+        "name": "scales",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "quants",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "input",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "addend",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "output",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "p",
+        "access": "uniform",
+        "type": "Params"
+      }
+    ],
+    "params": [
+      {
+        "name": "width",
+        "type": "u32"
+      },
+      {
+        "name": "rows",
+        "type": "u32"
+      },
+      {
+        "name": "tokens",
+        "type": "u32"
+      },
+      {
+        "name": "input_token",
+        "type": "u32"
+      },
+      {
+        "name": "output_width",
+        "type": "u32"
+      },
+      {
+        "name": "row_base",
+        "type": "u32"
+      },
+      {
+        "name": "epilogue",
+        "type": "u32"
+      }
+    ],
+    "requires": [
+      "subgroups"
+    ]
+  },
+  {
+    "id": 19,
+    "name": "matmul_q4_prefill_f16_subgroups",
+    "file": "matmul_q4_prefill_f16_subgroups.wgsl",
+    "entry": "main",
+    "bindings": [
+      {
+        "name": "scales",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "quants",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "input",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "addend",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "output",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "p",
+        "access": "uniform",
+        "type": "Params"
+      }
+    ],
+    "params": [
+      {
+        "name": "width",
+        "type": "u32"
+      },
+      {
+        "name": "rows",
+        "type": "u32"
+      },
+      {
+        "name": "tokens",
+        "type": "u32"
+      },
+      {
+        "name": "input_token",
+        "type": "u32"
+      },
+      {
+        "name": "output_width",
+        "type": "u32"
+      },
+      {
+        "name": "row_base",
+        "type": "u32"
+      },
+      {
+        "name": "epilogue",
+        "type": "u32"
+      }
+    ],
+    "requires": [
+      "shader-f16",
+      "subgroups"
+    ]
+  },
+  {
+    "id": 20,
+    "name": "matmul_q4_prefill_swiglu",
+    "file": "matmul_q4_prefill_swiglu.wgsl",
+    "entry": "main",
+    "bindings": [
+      {
+        "name": "gate_scales",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "gate_quants",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "up_scales",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "up_quants",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "input",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "output",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "p",
+        "access": "uniform",
+        "type": "Params"
+      }
+    ],
+    "params": [
+      {
+        "name": "width",
+        "type": "u32"
+      },
+      {
+        "name": "rows",
+        "type": "u32"
+      },
+      {
+        "name": "tokens",
+        "type": "u32"
+      },
+      {
+        "name": "input_token",
+        "type": "u32"
+      },
+      {
+        "name": "output_width",
+        "type": "u32"
+      },
+      {
+        "name": "row_base",
+        "type": "u32"
+      }
+    ]
+  },
+  {
+    "id": 21,
+    "name": "matmul_q4_prefill_swiglu_subgroups",
+    "file": "matmul_q4_prefill_swiglu_subgroups.wgsl",
+    "entry": "main",
+    "bindings": [
+      {
+        "name": "gate_scales",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "gate_quants",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "up_scales",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "up_quants",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "input",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "output",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "p",
+        "access": "uniform",
+        "type": "Params"
+      }
+    ],
+    "params": [
+      {
+        "name": "width",
+        "type": "u32"
+      },
+      {
+        "name": "rows",
+        "type": "u32"
+      },
+      {
+        "name": "tokens",
+        "type": "u32"
+      },
+      {
+        "name": "input_token",
+        "type": "u32"
+      },
+      {
+        "name": "output_width",
+        "type": "u32"
+      },
+      {
+        "name": "row_base",
+        "type": "u32"
+      }
+    ],
+    "requires": [
+      "subgroups"
+    ]
+  },
+  {
+    "id": 22,
+    "name": "matmul_q4_prefill_swiglu_f16",
+    "file": "matmul_q4_prefill_swiglu_f16.wgsl",
+    "entry": "main",
+    "bindings": [
+      {
+        "name": "gate_scales",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "gate_quants",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "up_scales",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "up_quants",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "input",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "output",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "p",
+        "access": "uniform",
+        "type": "Params"
+      }
+    ],
+    "params": [
+      {
+        "name": "width",
+        "type": "u32"
+      },
+      {
+        "name": "rows",
+        "type": "u32"
+      },
+      {
+        "name": "tokens",
+        "type": "u32"
+      },
+      {
+        "name": "input_token",
+        "type": "u32"
+      },
+      {
+        "name": "output_width",
+        "type": "u32"
+      },
+      {
+        "name": "row_base",
+        "type": "u32"
+      }
+    ],
+    "requires": [
+      "shader-f16"
+    ]
+  },
+  {
+    "id": 23,
+    "name": "matmul_q4_prefill_swiglu_f16_subgroups",
+    "file": "matmul_q4_prefill_swiglu_f16_subgroups.wgsl",
+    "entry": "main",
+    "bindings": [
+      {
+        "name": "gate_scales",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "gate_quants",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "up_scales",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "up_quants",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "input",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "output",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "p",
+        "access": "uniform",
+        "type": "Params"
+      }
+    ],
+    "params": [
+      {
+        "name": "width",
+        "type": "u32"
+      },
+      {
+        "name": "rows",
+        "type": "u32"
+      },
+      {
+        "name": "tokens",
+        "type": "u32"
+      },
+      {
+        "name": "input_token",
+        "type": "u32"
+      },
+      {
+        "name": "output_width",
+        "type": "u32"
+      },
+      {
+        "name": "row_base",
+        "type": "u32"
+      }
+    ],
+    "requires": [
+      "shader-f16",
+      "subgroups"
+    ]
+  }
+]

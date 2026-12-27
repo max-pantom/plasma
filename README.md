@@ -1,5 +1,7 @@
 # plasma-tok
 
+This repository is **Plasma**, the full stack: **Cell** (the tokenizer, package `plasma-tok`), **Pulse** (the inference engine), **Vein** (the GPU layer) and **Capillary** (the JavaScript bridge to WebGPU). The sections below are about Cell until [Step 2: Pulse and Vein](#step-2-pulse-and-vein).
+
 A byte-level BPE tokenizer written in [Blood](https://github.com/anomalyco/blood) (Anomaly's systems language, v0.0.23). It reads Hugging Face `tokenizer.json` and tiktoken `.tiktoken` vocabularies and produces the same ids as `tokenizers` 1.0.1 and `tiktoken` 0.14.0 on every locked test, and rejects (instead of ignoring) vocabulary features it does not implement. It is a CLI, a Blood library, and a ~224 KB (gzip) WebAssembly module with a JS wrapper.
 
 **Demo:** https://plasma-tok-demo.pages.dev (runs in your browser; GPT-2 and Qwen 2.5 vocabularies, or your own file).
@@ -153,3 +155,132 @@ The page was meant to use Primitive Systems (P8); that library's hosted API and 
 * tiktoken encodings (gpt2, cl100k_base, o200k_base): MIT.
 * Benchmark corpus: wikitext-103 (CC BY-SA 3.0), downloaded into the gitignored `data/` by `scripts/setup.sh`.
 * Regex engine: Blood's `regex` package (Unicode 16.0.0 tables). NFC tables: Python `unicodedata`, Unicode 17.0.0.
+
+## Step 2: Pulse and Vein
+
+**Pulse** runs Qwen2.5-0.5B-Instruct (4-bit, Q4_0) in the browser. Model loading, the run plan, the chat template and sampling are written in Blood and compiled to WebAssembly; Cell does the tokenizing. **Vein** is the GPU layer: hand-written WGSL kernels in `vein/kernels/`. **Capillary** (`vein/js/capillary.js`) is the small JavaScript bridge that creates the WebGPU device and replays the command lists Pulse records. Step 2 is finished, with some targets missed (see [Results](#results)).
+
+### Build
+
+Run `scripts/setup.sh` once (see [Build](#build) above; it installs or checks Blood and `wasm-ld` and fetches the Qwen 2.5 vocabulary). Then:
+
+```sh
+scripts/deploy-pulse-demo.sh --build-only     # builds pulse.wasm and assembles demo-pulse/dist
+```
+
+The script looks for the vocabulary in `$PULSE_DATA/vocab/`, then `data/vocab/`. Without `--build-only` it deploys to the Cloudflare Pages project `plasma-pulse-demo` (credentials from the environment, `.env.local` or `wrangler login`; it refuses to overwrite an existing project unless `FORCE_REUSE=1`).
+
+### Run the demo locally
+
+```sh
+python3 -m http.server 8000 --bind 127.0.0.1 --directory demo-pulse/dist
+```
+
+Open http://localhost:8000 in a browser with WebGPU. WebGPU needs localhost or HTTPS. On first load the page downloads about 284 MB of the model from Hugging Face and keeps it in Cache Storage when it can. `?mock=1` runs the page with a mock engine and no model.
+
+### Use from JavaScript
+
+The paths below are those of `demo-pulse/dist`. `pulse.js` imports `vein/js/capillary.js` by relative path, so keep that layout.
+
+```js
+import { load } from "./pulse-wasm/js/pulse.js";
+
+const engine = await load({
+  wasmUrl: "pulse.wasm",
+  tokenizerUrl: "vocab/qwen2.5.tokenizer.json",
+  kernelsUrl: "vein/kernels/manifest.json",
+  modelUrl: "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_0.gguf",
+  tiedOutput: true,       // the default
+  subgroups: "auto",      // the default
+  onProgress: ({ stage, loaded, total }) => console.log(stage, loaded, total),
+  onDeviceLost: error => console.error(error.message),
+});
+
+const stop = new AbortController();               // call stop.abort() to cancel
+const result = await engine.generate({
+  messages: [{ role: "user", content: "What is the capital of France?" }],
+  maxTokens: 64,          // default 128
+  temperature: 0,         // default 0, which is greedy
+  signal: stop.signal,
+  onToken: ({ text }) => console.log(text),
+});
+console.log(result.text, result.finishReason, result.stats);   // "stop", "length" or "abort"
+engine.unload();
+```
+
+* **`load`.** Also takes `contextLength` (default 4096), `prefillBatchSize` (default 128), `cacheWeights` (default `true`), `f16` (default `true`), `bindingLimit` and `profile`. It has no abort signal.
+* **`generate`.** Takes `messages` or `promptIds` (a `Uint32Array`), and also `topK`, `topP`, `seed` and `ignoreEos`. One request runs at a time, and each request starts with an empty KV cache.
+* **Abort.** An aborted request resolves with `finishReason: "abort"` and the tokens produced so far. It does not throw.
+* **`tiedOutput`.** `true` computes logits with the 4-bit embedding and skips the file's 8-bit output layer with HTTP Range requests (284 MB instead of 429 MB). `false` loads that layer; it gives different logits and predicts text somewhat better.
+* **`subgroups`.** `"auto"` uses the subgroup kernels only if the device has them and their logits pass a check against the base kernels at load. `false` forces the base kernels. `true` makes `load` fail if the subgroup path is not available or fails the check.
+
+More detail: [Pulse engine guide](pulse-wasm/README.md).
+
+### Tests
+
+```sh
+. scripts/env.sh
+blood test pulse                               # no GPU
+blood check && blood lint                      # no GPU
+(cd bench/step2 && npm ci)                     # once; the Pulse browser tests need it
+tests/unit/vein/run.sh                         # each kernel against a CPU calculation (GPU)
+tests/unit/pulse/run.sh --reference            # CPU fixtures; needs build/pulse and llama.cpp
+tests/unit/pulse/run.sh                        # engine in Chromium (GPU); also --full, --split, --subgroups, --no-f16, --demo
+tests/unit/pulse/tied.sh --reference           # CPU fixtures for the tied output layer
+tests/unit/pulse/tied.sh                       # tied loading, cache and engine checks (GPU)
+tests/locked/step2/run.sh                      # locked correctness proof (GPU)
+```
+
+Build `build/pulse` with `blood build pulse.main --opt 3 -o build/pulse`. The GPU tests need the GGUF file and Playwright's Chromium. By default they look for the model in `~/Desktop/code/plasma/data/models/`; the unit tests accept `PULSE_DATA`, `PULSE_MODEL` or `VEIN_GGUF`, and `bench/step2/fetch_models.py` accepts `PLASMA_MODELS`.
+
+The locked proof compares 13 development and 7 held-out prompts with a CPU llama.cpp reference for the tied model, within the tolerances in `tests/locked/step2/tolerance.json` ([how it works](docs/step-2-bench.md)).
+
+### Benchmark
+
+```sh
+python3 bench/step2/fetch_models.py                  # pinned model and rival files, about 2 GB, SHA-256 checked
+sh bench/step2/run.sh --tools plasma,webllm          # runs the locked correctness proof first
+```
+
+It also needs Node and Homebrew's `llama.cpp`. Reports go to `build/step2/results/` (gitignored), and each run overwrites the last.
+
+### Results
+
+**Provisional:** Apple M4, Chromium 158, 2026-12-27, two alternating runs, Low Power Mode on, shared machine. Both engines run Qwen2.5-0.5B-Instruct in 4-bit (WebLLM 0.2.89 uses its `q4f16_1` build). Speed and time ratios are Pulse divided by WebLLM.
+
+| measure | Pulse compared with WebLLM | goal | result |
+|---|---|---|---|
+| decode speed, 128-token prompt | 1.68-1.82x | at least 1.2x | met |
+| decode speed, 512-token prompt | 1.86-1.89x | at least 1.2x | met |
+| prefill speed, 128 tokens | 0.87-0.96x | at least 1.2x | **missed** |
+| prefill speed, 512 tokens | 0.97-1.02x | at least 1.2x | **missed** |
+| time to first token, 128 tokens | 1.05-1.15x | at most 0.8x | **missed** |
+| peak memory | 725 MB vs 1258 MB (0.58x) | at most 0.8x | met |
+| engine size, gzip | 0.30 MB vs 3.05 MB | at most 1 MB | met |
+| weights downloaded | 284.2 MB vs 278.0 MB | no larger | **missed by 2%** |
+| load to ready | about 1.53 s vs 1.83 s | none | |
+| raw load | about 1.44 s vs 1.17 s | none | Pulse loads more slowly and reaches ready sooner |
+
+**Reading prompts is not faster than WebLLM.** About 94% of the GPU time is in exact 4-bit matrix multiplication with f32 activations, while WebLLM uses f16 activations. Using f16 activations would fail Pulse's error tolerance. The project owner accepted this miss. The gap is larger when each engine runs alone instead of alternating: Pulse then reads prompts at 0.82-0.89x of WebLLM's speed at 128 tokens and 0.76-0.90x at 512.
+
+Full account: [step 2 report](docs/step-2-report.md). History and profiles: [prefill](docs/step-2-prefill.md), [decode](docs/step-2-decode.md).
+
+### Limits
+
+* One model has been tested: Qwen2.5-0.5B-Instruct Q4_0. The loader accepts only the `qwen2` architecture.
+* Measured and tested on one Apple M4 in Chromium. **Safari has not been tested by hand yet.** Other GPUs and browsers are untested.
+* The default tied output is worse at next-token prediction than the 8-bit output: perplexity is 1.9% to 6.1% higher on the four text samples ([quality report](docs/step-2-quality.md)).
+* One request at a time, with no KV cache reuse between requests.
+* There is no native GPU path.
+* The download misses WebLLM's size mostly because the GGUF header, about 6 MB of tokenizer tables that Pulse does not use, comes with it ([tied model](docs/step-2-tied-model.md)).
+
+### Model file
+
+| | |
+|---|---|
+| file | `qwen2.5-0.5b-instruct-q4_0.gguf`, 428,730,208 bytes (about 284 MB is downloaded with the tied output) |
+| source | [Qwen/Qwen2.5-0.5B-Instruct-GGUF](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/tree/9217f5db79a29953eb74d5343926648285ec7e67), revision `9217f5d` |
+| SHA-256 | `7671c0c304e6ce5a7fc577bcb12aba01e2c155cc2efd29b2213c95b18edaf6ed` |
+| licence | Apache-2.0 (Alibaba Cloud) |
+
+The model is not stored in this repository or in the demo build. The demo page fetches it from the pinned Hugging Face revision `9217f5db79a29953eb74d5343926648285ec7e67`, and the engine does not check the SHA-256. The vocabulary the demo hosts is listed under [Third-party licences and data](#third-party-licences-and-data).

@@ -1,0 +1,22 @@
+[
+  "**Better.** C gives the correct organ in one sentence and drops B's erroneous claim that the pancreas produces bile.",
+  "Identical. Both answer Mars. The correct answer is Jupiter. [NASA on Jupiter](https://science.nasa.gov/jupiter/jupiter-facts/)",
+  "**Better.** Both misspell Achebe and add wrong dates. C drops B's description of the novel as an account of the African American experience. [Oxford on Chinua Achebe](https://academic.oup.com/reference/62328/reference-article-abstract/553807702)",
+  "No clear change. Both hit the cap during the calculation and omit 16:22.",
+  "No clear change. Both hit the cap before reaching $39.60.",
+  "No clear change. Both hit the cap without listing the two solutions.",
+  "**Worse.** Both show a working function for hashable items, but C adds a partial test call and leaves the code block open at the cap.",
+  "No clear change. Both provide equivalent JavaScript for string inputs.",
+  "No clear change. Both describe the right operation and hit the cap before giving [0, 4, 16]. Neither follows the one-sentence constraint.",
+  "**Worse.** B leaves one English word in an otherwise recognizable translation. C changes the destination to a shop and loses the meaning of walking.",
+  "No clear change. C repeats “shut,” but both preserve the meaning.",
+  "No clear change. Both give inaccurate accounts of lunar phases and use one sentence instead of two. [NASA on lunar phases](https://science.nasa.gov/moon/moon-phases/)",
+  "No clear change. Both preserve the closure, return exception, and closed book drop in one sentence.",
+  "**Worse.** C says the weekend closure prompted a Saturday launch and gives the wrong reason for the move. B gets the Monday decision and its reason right.",
+  "Identical. Both name three legumes but include prose beyond the comma-separated list.",
+  "Identical. Both substitute four unrelated words.",
+  "**Worse.** B gives two sentences and introduces a missing umbrella. C gives one sentence and leaves the mystery unspecified.",
+  "No clear change. Both miss the joke about “roll” and exceed three lines. B also hits the cap.",
+  "**Worse.** Neither gives the keyboard shortcuts before the cap. B at least identifies copy and paste, while C repeats copy.",
+  "Identical. Both give the right fields and values but wrap multiline JSON in a code fence."
+]

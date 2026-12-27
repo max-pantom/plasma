@@ -1,0 +1,2298 @@
+{
+ "date": "2026-12-27T17:34:05.364Z",
+ "runs": 5,
+ "provisional": true,
+ "machine": {
+  "chip": "Apple M4",
+  "memoryGB": 16,
+  "os": "macOS 27.0.1"
+ },
+ "commit": "58c9823",
+ "results": [
+  {
+   "tool": "plasma",
+   "browser": "Chromium 158.0.8127.18 (Playwright chromium-1254, headless, full build)",
+   "flags": [
+    "--disable-field-trial-config",
+    "--disable-background-networking",
+    "--disable-background-timer-throttling",
+    "--disable-backgrounding-occluded-windows",
+    "--disable-back-forward-cache",
+    "--disable-breakpad",
+    "--disable-client-side-phishing-detection",
+    "--disable-component-extensions-with-background-pages",
+    "--disable-component-update",
+    "--no-default-browser-check",
+    "--disable-default-apps",
+    "--disable-dev-shm-usage",
+    "--disable-edgeupdater",
+    "--disable-extensions",
+    "--disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,BlockOriginHeaderModificationOnRedirect,Translate,AutoDeElevate,OptimizationHints,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion",
+    "--enable-features=CDPScreenshotNewSurface",
+    "--allow-pre-commit-input",
+    "--disable-hang-monitor",
+    "--disable-ipc-flooding-protection",
+    "--disable-popup-blocking",
+    "--disable-prompt-on-repost",
+    "--disable-renderer-backgrounding",
+    "--disable-updater-scheduler",
+    "--force-color-profile=srgb",
+    "--metrics-recording-only",
+    "--no-first-run",
+    "--password-store=basic",
+    "--use-mock-keychain",
+    "--no-service-autorun",
+    "--export-tagged-pdf",
+    "--disable-search-engine-choice-screen",
+    "--unsafely-disable-devtools-self-xss-warnings",
+    "--edge-skip-compat-layer-relaunch",
+    "--disable-infobars",
+    "--disable-search-engine-choice-screen",
+    "--disable-sync",
+    "--enable-unsafe-swiftshader",
+    "--headless",
+    "--hide-scrollbars",
+    "--mute-audio",
+    "--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4",
+    "--no-sandbox",
+    "--enable-gpu",
+    "--use-angle=metal",
+    "--disable-background-timer-throttling",
+    "--disable-renderer-backgrounding",
+    "--disable-backgrounding-occluded-windows",
+    "--remote-debugging-pipe about:blank"
+   ],
+   "adapter": {
+    "vendor": "apple",
+    "architecture": "metal-3",
+    "description": "",
+    "fallback": false,
+    "shaderF16": true,
+    "maxBufferSize": 4294967292,
+    "maxStorageBufferBindingSize": 4294967292,
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+   },
+   "info": {
+    "model": "qwen2.5-0.5b-instruct",
+    "adapter": "apple metal-3",
+    "features": [
+     "core-features-and-limits",
+     "subgroups",
+     "shader-f16"
+    ],
+    "limits": {
+     "maxBufferSize": 4294967292,
+     "maxStorageBufferBindingSize": 4294967292,
+     "maxComputeWorkgroupsPerDimension": 65535,
+     "minStorageBufferOffsetAlignment": 256
+    },
+    "gpuBytes": 390480896,
+    "wasmBytes": 737411,
+    "wasmMemoryBytes": 93454336,
+    "loadMs": 1430.2550000008196,
+    "downloadBytes": 284168704,
+    "cached": false,
+    "cacheAvailable": true,
+    "subgroup": true,
+    "decodeSubgroups": true,
+    "prefillSubgroups": true,
+    "attentionSubgroups": true,
+    "contextLength": 4096,
+    "prefillBatchSize": 128,
+    "engineUrl": "/repo/pulse-wasm/js/pulse.js"
+   },
+   "sanity": "The capital of France is Paris.<|im_end|>\n<|endoftext|>Human resources",
+   "memory": {
+    "peakMB": 725.1,
+    "lifetimeMaxMB": 751.5,
+    "lastMB": 722.8,
+    "samples": 236,
+    "processes": 7,
+    "blankPageMB": 268.6
+   },
+   "download": {
+    "weightsBytes": 284168704,
+    "tokenizerAndConfigBytes": 7031645,
+    "engineBytes": 954609,
+    "engineGzipBytes": 303830,
+    "engineFiles": [
+     "/repo/pulse-wasm/js/pulse.js",
+     "/repo/vein/js/capillary.js",
+     "/repo/build/step2/pulse.wasm",
+     "/repo/vein/kernels/manifest.json",
+     "/repo/vein/kernels/embedding_q4.wgsl",
+     "/repo/vein/kernels/embedding_q8.wgsl",
+     "/repo/vein/kernels/matmul_q4_decode.wgsl",
+     "/repo/vein/kernels/matmul_q8_decode.wgsl",
+     "/repo/vein/kernels/matmul_q4_prefill.wgsl",
+     "/repo/vein/kernels/matmul_q8_prefill.wgsl",
+     "/repo/vein/kernels/rmsnorm.wgsl",
+     "/repo/vein/kernels/rope_cache.wgsl",
+     "/repo/vein/kernels/attention.wgsl",
+     "/repo/vein/kernels/bias_add.wgsl",
+     "/repo/vein/kernels/swiglu.wgsl",
+     "/repo/vein/kernels/residual_add.wgsl",
+     "/repo/vein/kernels/select_tiles.wgsl",
+     "/repo/vein/kernels/select_merge.wgsl",
+     "/repo/vein/kernels/matmul_q4_decode_subgroups.wgsl",
+     "/repo/vein/kernels/matmul_q8_decode_subgroups.wgsl",
+     "/repo/vein/kernels/attention_64.wgsl",
+     "/repo/vein/kernels/matmul_q4_prefill_f16.wgsl",
+     "/repo/vein/kernels/attention_64_prefill.wgsl",
+     "/repo/vein/kernels/attention_64_prefill_subgroups.wgsl",
+     "/repo/vein/kernels/matmul_q4_prefill_subgroups.wgsl",
+     "/repo/vein/kernels/matmul_q4_prefill_f16_subgroups.wgsl",
+     "/repo/vein/kernels/matmul_q4_prefill_swiglu.wgsl",
+     "/repo/vein/kernels/matmul_q4_prefill_swiglu_subgroups.wgsl",
+     "/repo/vein/kernels/matmul_q4_prefill_swiglu_f16.wgsl",
+     "/repo/vein/kernels/matmul_q4_prefill_swiglu_f16_subgroups.wgsl"
+    ]
+   },
+   "soloWorkloads": {
+    "p128": {
+     "promptTokens": 128,
+     "newTokens": 128,
+     "decodeTps": {
+      "median": 139.71935113015442,
+      "min": 137.72536261352855,
+      "max": 140.5955939332395,
+      "n": 5
+     },
+     "ttftMs": {
+      "median": 83.98499999940395,
+      "min": 82.00499999895692,
+      "max": 85.46499999985099,
+      "n": 5
+     },
+     "prefillTps": {
+      "median": 1524.0816812634212,
+      "min": 1497.689112504805,
+      "max": 1560.8804341397247,
+      "n": 5
+     },
+     "selfDecodeTps": {
+      "median": 139.71858257166525,
+      "min": 137.72536261352855,
+      "max": 140.59559393352941,
+      "n": 5
+     },
+     "selfTtftMs": {
+      "median": 83.98499999940395,
+      "min": 81.99500000104308,
+      "max": 85.4550000000745,
+      "n": 5
+     },
+     "selfPrefillTps": null,
+     "textSample": "In the first five weeks of the survey, the river survey recorded a total of 11 herons near the old stone bridge in week 1, 18 herons in week 2, 25 herons in wee"
+    },
+    "p512": {
+     "promptTokens": 512,
+     "newTokens": 128,
+     "decodeTps": {
+      "median": 132.06880056582457,
+      "min": 131.63281699414827,
+      "max": 132.540871117007,
+      "n": 5
+     },
+     "ttftMs": {
+      "median": 324.1399999987334,
+      "min": 322.14499999955297,
+      "max": 328.84999999962747,
+      "n": 5
+     },
+     "prefillTps": {
+      "median": 1579.564385765412,
+      "min": 1556.9408544946937,
+      "max": 1589.346412332057,
+      "n": 5
+     },
+     "selfDecodeTps": {
+      "median": 132.06811386975173,
+      "min": 131.63281699414827,
+      "max": 132.54017950308065,
+      "n": 5
+     },
+     "selfTtftMs": {
+      "median": 324.1399999987334,
+      "min": 322.1399999987334,
+      "max": 328.839999999851,
+      "n": 5
+     },
+     "selfPrefillTps": null,
+     "textSample": "The survey notes for the river survey show a consistent pattern of heron sightings over the years. In the first 15 years (1-15), the survey recorded 11 herons e"
+    },
+    "code": {
+     "promptTokens": 40,
+     "newTokens": 128,
+     "decodeTps": {
+      "median": 141.92481337448163,
+      "min": 139.80471373056128,
+      "max": 142.57568018128796,
+      "n": 5
+     },
+     "ttftMs": {
+      "median": 46.62999999895692,
+      "min": 45.49000000022352,
+      "max": 47.08500000089407,
+      "n": 5
+     },
+     "prefillTps": {
+      "median": 857.8168561204112,
+      "min": 849.5274503396084,
+      "max": 879.3141349703992,
+      "n": 5
+     },
+     "selfDecodeTps": {
+      "median": 141.92481337448163,
+      "min": 139.80548323691892,
+      "max": 142.5748798778929,
+      "n": 5
+     },
+     "selfTtftMs": {
+      "median": 46.61500000022352,
+      "min": 45.49000000022352,
+      "max": 47.080000000074506,
+      "n": 5
+     },
+     "selfPrefillTps": null,
+     "textSample": "To create a fixed-size ring buffer in Python, you can use a list to store the elements and a list to keep track of the buffer's size. Here's a simple implementa"
+    },
+    "french": {
+     "promptTokens": 42,
+     "newTokens": 128,
+     "decodeTps": {
+      "median": 141.83209090643473,
+      "min": 139.29486089688734,
+      "max": 142.186992688912,
+      "n": 5
+     },
+     "ttftMs": {
+      "median": 48.05499999970198,
+      "min": 46.16000000014901,
+      "max": 48.38499999977648,
+      "n": 5
+     },
+     "prefillTps": {
+      "median": 873.9985433411814,
+      "min": 868.037614967325,
+      "max": 909.8786828393505,
+      "n": 5
+     },
+     "selfDecodeTps": {
+      "median": 141.83288289266085,
+      "min": 139.29409700130395,
+      "max": 142.186992688912,
+      "n": 5
+     },
+     "selfTtftMs": {
+      "median": 48.05499999970198,
+      "min": 46.15499999932945,
+      "max": 48.37000000104308,
+      "n": 5
+     },
+     "selfPrefillTps": null,
+     "textSample": "Je suis désolé, mais je ne peux pas créer de contenu sexual ou pornographique. Je m'excuse pour toute confusion.<|im_end|>\n<|endoftext|>Human resources are the "
+    }
+   },
+   "soloSamples": [
+    {
+     "workload": "p128",
+     "ttftMs": 84.36999999918044,
+     "totalMs": 987.730000000447,
+     "callbacks": 128,
+     "promptTokens": 128,
+     "newTokens": 128,
+     "decodeTps": 140.5955939332395,
+     "prefillTps": 1517.1269408704916,
+     "self": {
+      "ttftMs": 84.35500000044703,
+      "decodeTps": 140.59559393352941,
+      "prefillMs": 84.10999999940395,
+      "gpuBytes": 390480900
+     },
+     "text": "In the first five weeks of the survey, the river survey recorded a total of 11 herons near the old stone bridge in week 1, 18 herons in week 2, 25 herons in wee"
+    },
+    {
+     "workload": "p512",
+     "ttftMs": 323.48000000044703,
+     "totalMs": 1285.2050000000745,
+     "callbacks": 128,
+     "promptTokens": 512,
+     "newTokens": 128,
+     "decodeTps": 132.06880056582457,
+     "prefillTps": 1582.787189313999,
+     "self": {
+      "ttftMs": 323.4699999988079,
+      "decodeTps": 132.06811386975173,
+      "prefillMs": 323.25,
+      "gpuBytes": 390480900
+     },
+     "text": "The survey notes for the river survey show a consistent pattern of heron sightings over the years. In the first 15 years (1-15), the survey recorded 11 herons e"
+    },
+    {
+     "workload": "code",
+     "ttftMs": 46.62999999895692,
+     "totalMs": 937.4900000002235,
+     "callbacks": 128,
+     "promptTokens": 40,
+     "newTokens": 128,
+     "decodeTps": 142.57568018128796,
+     "prefillTps": 857.8168561204112,
+     "self": {
+      "ttftMs": 46.61500000022352,
+      "decodeTps": 142.5748798778929,
+      "prefillMs": 46.42500000074506,
+      "gpuBytes": 390480900
+     },
+     "text": "To create a fixed-size ring buffer in Python, you can use a list to store the elements and a list to keep track of the buffer's size. Here's a simple implementa"
+    },
+    {
+     "workload": "french",
+     "ttftMs": 48.28000000119209,
+     "totalMs": 941.6900000013411,
+     "callbacks": 128,
+     "promptTokens": 42,
+     "newTokens": 128,
+     "decodeTps": 142.16948393614564,
+     "prefillTps": 869.925434941238,
+     "self": {
+      "ttftMs": 48.28000000119209,
+      "decodeTps": 142.1702796948495,
+      "prefillMs": 47.05499999970198,
+      "gpuBytes": 390480900
+     },
+     "text": "Je suis désolé, mais je ne peux pas créer de contenu sexual ou pornographique. Je m'excuse pour toute confusion.<|im_end|>\n<|endoftext|>Human resources are the "
+    },
+    {
+     "workload": "p128",
+     "ttftMs": 82.61500000022352,
+     "totalMs": 1004.820000000298,
+     "callbacks": 128,
+     "promptTokens": 128,
+     "newTokens": 128,
+     "decodeTps": 137.72536261352855,
+     "prefillTps": 1549.3554439224558,
+     "self": {
+      "ttftMs": 82.60999999940395,
+      "decodeTps": 137.72536261352855,
+      "prefillMs": 82.30000000074506,
+      "gpuBytes": 390480900
+     },
+     "text": "In the first five weeks of the survey, the river survey recorded a total of 11 herons near the old stone bridge in week 1, 18 herons in week 2, 25 herons in wee"
+    },
+    {
+     "workload": "p512",
+     "ttftMs": 328.84999999962747,
+     "totalMs": 1287.1149999983609,
+     "callbacks": 128,
+     "promptTokens": 512,
+     "newTokens": 128,
+     "decodeTps": 132.540871117007,
+     "prefillTps": 1556.9408544946937,
+     "self": {
+      "ttftMs": 328.839999999851,
+      "decodeTps": 132.54017950308065,
+      "prefillMs": 328.3799999989569,
+      "gpuBytes": 390480900
+     },
+     "text": "The survey notes for the river survey show a consistent pattern of heron sightings over the years. In the first 15 years (1-15), the survey recorded 11 herons e"
+    },
+    {
+     "workload": "code",
+     "ttftMs": 47.08500000089407,
+     "totalMs": 942.9749999996275,
+     "callbacks": 128,
+     "promptTokens": 40,
+     "newTokens": 128,
+     "decodeTps": 141.7758824712486,
+     "prefillTps": 849.5274503396084,
+     "self": {
+      "ttftMs": 47.080000000074506,
+      "decodeTps": 141.7758824712486,
+      "prefillMs": 46.86499999836087,
+      "gpuBytes": 390480900
+     },
+     "text": "To create a fixed-size ring buffer in Python, you can use a list to store the elements and a list to keep track of the buffer's size. Here's a simple implementa"
+    },
+    {
+     "workload": "french",
+     "ttftMs": 47.46499999985099,
+     "totalMs": 951.0099999997765,
+     "callbacks": 128,
+     "promptTokens": 42,
+     "newTokens": 128,
+     "decodeTps": 140.56836105044673,
+     "prefillTps": 884.8625302882515,
+     "self": {
+      "ttftMs": 47.455000000074506,
+      "decodeTps": 140.56758312296583,
+      "prefillMs": 45.44499999843538,
+      "gpuBytes": 390480900
+     },
+     "text": "Je suis désolé, mais je ne peux pas créer de contenu sexual ou pornographique. Je m'excuse pour toute confusion.<|im_end|>\n<|endoftext|>Human resources are the "
+    },
+    {
+     "workload": "p128",
+     "ttftMs": 82.00499999895692,
+     "totalMs": 991.0449999999255,
+     "callbacks": 128,
+     "promptTokens": 128,
+     "newTokens": 128,
+     "decodeTps": 139.71935113015442,
+     "prefillTps": 1560.8804341397247,
+     "self": {
+      "ttftMs": 81.99500000104308,
+      "decodeTps": 139.71858257166525,
+      "prefillMs": 81.82000000029802,
+      "gpuBytes": 390480900
+     },
+     "text": "In the first five weeks of the survey, the river survey recorded a total of 11 herons near the old stone bridge in week 1, 18 herons in week 2, 25 herons in wee"
+    },
+    {
+     "workload": "p512",
+     "ttftMs": 322.14499999955297,
+     "totalMs": 1281.804999999702,
+     "callbacks": 128,
+     "promptTokens": 512,
+     "newTokens": 128,
+     "decodeTps": 132.34405285411094,
+     "prefillTps": 1589.346412332057,
+     "self": {
+      "ttftMs": 322.1399999987334,
+      "decodeTps": 132.34405285411094,
+      "prefillMs": 321.7000000011176,
+      "gpuBytes": 390480900
+     },
+     "text": "The survey notes for the river survey show a consistent pattern of heron sightings over the years. In the first 15 years (1-15), the survey recorded 11 herons e"
+    },
+    {
+     "workload": "code",
+     "ttftMs": 45.61500000022352,
+     "totalMs": 939.8650000002235,
+     "callbacks": 128,
+     "promptTokens": 40,
+     "newTokens": 128,
+     "decodeTps": 142.03036318411802,
+     "prefillTps": 876.9045270153239,
+     "self": {
+      "ttftMs": 45.6100000012666,
+      "decodeTps": 142.03036318411802,
+      "prefillMs": 45.53000000119209,
+      "gpuBytes": 390480900
+     },
+     "text": "To create a fixed-size ring buffer in Python, you can use a list to store the elements and a list to keep track of the buffer's size. Here's a simple implementa"
+    },
+    {
+     "workload": "french",
+     "ttftMs": 48.05499999970198,
+     "totalMs": 943.535000000149,
+     "callbacks": 128,
+     "promptTokens": 42,
+     "newTokens": 128,
+     "decodeTps": 141.83209090643473,
+     "prefillTps": 873.9985433411814,
+     "self": {
+      "ttftMs": 48.05499999970198,
+      "decodeTps": 141.83288289266085,
+      "prefillMs": 46.03500000014901,
+      "gpuBytes": 390480900
+     },
+     "text": "Je suis désolé, mais je ne peux pas créer de contenu sexual ou pornographique. Je m'excuse pour toute confusion.<|im_end|>\n<|endoftext|>Human resources are the "
+    },
+    {
+     "workload": "p128",
+     "ttftMs": 85.46499999985099,
+     "totalMs": 997.730000000447,
+     "callbacks": 128,
+     "promptTokens": 128,
+     "newTokens": 128,
+     "decodeTps": 139.2230913007379,
+     "prefillTps": 1497.689112504805,
+     "self": {
+      "ttftMs": 85.4550000000745,
+      "decodeTps": 139.2230913007379,
+      "prefillMs": 85.30000000074506,
+      "gpuBytes": 390480900
+     },
+     "text": "In the first five weeks of the survey, the river survey recorded a total of 11 herons near the old stone bridge in week 1, 18 herons in week 2, 25 herons in wee"
+    },
+    {
+     "workload": "p512",
+     "ttftMs": 324.1399999987334,
+     "totalMs": 1287.4900000002235,
+     "callbacks": 128,
+     "promptTokens": 512,
+     "newTokens": 128,
+     "decodeTps": 131.8418935402153,
+     "prefillTps": 1579.564385765412,
+     "self": {
+      "ttftMs": 324.1399999987334,
+      "decodeTps": 131.8425778855496,
+      "prefillMs": 323.85999999940395,
+      "gpuBytes": 390480900
+     },
+     "text": "The survey notes for the river survey show a consistent pattern of heron sightings over the years. In the first 15 years (1-15), the survey recorded 11 herons e"
+    },
+    {
+     "workload": "code",
+     "ttftMs": 47.05499999970198,
+     "totalMs": 941.945000000298,
+     "callbacks": 128,
+     "promptTokens": 40,
+     "newTokens": 128,
+     "decodeTps": 141.92481337448163,
+     "prefillTps": 850.0690681171681,
+     "self": {
+      "ttftMs": 47.05499999970198,
+      "decodeTps": 141.92481337448163,
+      "prefillMs": 46.79999999888241,
+      "gpuBytes": 390480900
+     },
+     "text": "To create a fixed-size ring buffer in Python, you can use a list to store the elements and a list to keep track of the buffer's size. Here's a simple implementa"
+    },
+    {
+     "workload": "french",
+     "ttftMs": 46.16000000014901,
+     "totalMs": 939.4150000009686,
+     "callbacks": 128,
+     "promptTokens": 42,
+     "newTokens": 128,
+     "decodeTps": 142.186992688912,
+     "prefillTps": 909.8786828393505,
+     "self": {
+      "ttftMs": 46.15499999932945,
+      "decodeTps": 142.186992688912,
+      "prefillMs": 45.19500000029802,
+      "gpuBytes": 390480900
+     },
+     "text": "Je suis désolé, mais je ne peux pas créer de contenu sexual ou pornographique. Je m'excuse pour toute confusion.<|im_end|>\n<|endoftext|>Human resources are the "
+    },
+    {
+     "workload": "p128",
+     "ttftMs": 83.98499999940395,
+     "totalMs": 991.25,
+     "callbacks": 128,
+     "promptTokens": 128,
+     "newTokens": 128,
+     "decodeTps": 139.993496365049,
+     "prefillTps": 1524.0816812634212,
+     "self": {
+      "ttftMs": 83.98499999940395,
+      "decodeTps": 139.993496365049,
+      "prefillMs": 83.75999999977648,
+      "gpuBytes": 390480900
+     },
+     "text": "In the first five weeks of the survey, the river survey recorded a total of 11 herons near the old stone bridge in week 1, 18 herons in week 2, 25 herons in wee"
+    },
+    {
+     "workload": "p512",
+     "ttftMs": 325.19999999925494,
+     "totalMs": 1290.0649999994785,
+     "callbacks": 128,
+     "promptTokens": 512,
+     "newTokens": 128,
+     "decodeTps": 131.63281699414827,
+     "prefillTps": 1574.4157441610487,
+     "self": {
+      "ttftMs": 325.195000000298,
+      "decodeTps": 131.63281699414827,
+      "prefillMs": 324.72000000067055,
+      "gpuBytes": 390480900
+     },
+     "text": "The survey notes for the river survey show a consistent pattern of heron sightings over the years. In the first 15 years (1-15), the survey recorded 11 herons e"
+    },
+    {
+     "workload": "code",
+     "ttftMs": 45.49000000022352,
+     "totalMs": 953.980000000447,
+     "callbacks": 128,
+     "promptTokens": 40,
+     "newTokens": 128,
+     "decodeTps": 139.80471373056128,
+     "prefillTps": 879.3141349703992,
+     "self": {
+      "ttftMs": 45.49000000022352,
+      "decodeTps": 139.80548323691892,
+      "prefillMs": 45.30500000156462,
+      "gpuBytes": 390480900
+     },
+     "text": "To create a fixed-size ring buffer in Python, you can use a list to store the elements and a list to keep track of the buffer's size. Here's a simple implementa"
+    },
+    {
+     "workload": "french",
+     "ttftMs": 48.38499999977648,
+     "totalMs": 960.1650000009686,
+     "callbacks": 128,
+     "promptTokens": 42,
+     "newTokens": 128,
+     "decodeTps": 139.29486089688734,
+     "prefillTps": 868.037614967325,
+     "self": {
+      "ttftMs": 48.37000000104308,
+      "decodeTps": 139.29409700130395,
+      "prefillMs": 46.380000000819564,
+      "gpuBytes": 390480900
+     },
+     "text": "Je suis désolé, mais je ne peux pas créer de contenu sexual ou pornographique. Je m'excuse pour toute confusion.<|im_end|>\n<|endoftext|>Human resources are the "
+    }
+   ],
+   "loadMs": {
+    "median": 1435.054999999702,
+    "min": 1423.515000000596,
+    "max": 1492.254999998957,
+    "n": 5
+   },
+   "readyMs": {
+    "median": 1525.675000000745,
+    "min": 1512.1899999994785,
+    "max": 1580.9599999990314,
+    "n": 5
+   },
+   "workloads": {
+    "p128": {
+     "promptTokens": 128,
+     "newTokens": 128,
+     "decodeTps": {
+      "median": 139.45316789265857,
+      "min": 133.03583587347032,
+      "max": 154.1084462351837,
+      "n": 5
+     },
+     "ttftMs": {
+      "median": 93.00999999977648,
+      "min": 75.41500000096858,
+      "max": 95.2649999987334,
+      "n": 5
+     },
+     "prefillTps": {
+      "median": 1376.1961079486894,
+      "min": 1343.6204272471718,
+      "max": 1697.2750778804755,
+      "n": 5
+     },
+     "selfDecodeTps": {
+      "median": 139.45316789265857,
+      "min": 133.03583587347032,
+      "max": 154.10751122443563,
+      "n": 5
+     },
+     "selfTtftMs": {
+      "median": 93,
+      "min": 75.40000000037253,
+      "max": 95.24000000022352,
+      "n": 5
+     },
+     "selfPrefillTps": null,
+     "textSample": "In the first five weeks of the survey, the river survey recorded a total of 11 herons near the old stone bridge in week 1, 18 herons in week 2, 25 herons in wee"
+    },
+    "p512": {
+     "promptTokens": 512,
+     "newTokens": 128,
+     "decodeTps": {
+      "median": 128.128168523814,
+      "min": 124.02767672724994,
+      "max": 130.12095100989478,
+      "n": 5
+     },
+     "ttftMs": {
+      "median": 334.964999999851,
+      "min": 313.85999999940395,
+      "max": 413.2199999988079,
+      "n": 5
+     },
+     "prefillTps": {
+      "median": 1528.5179048564112,
+      "min": 1239.0494167791421,
+      "max": 1631.300579879476,
+      "n": 5
+     },
+     "selfDecodeTps": {
+      "median": 128.1275221954151,
+      "min": 124.02767672724994,
+      "max": 130.12028442046082,
+      "n": 5
+     },
+     "selfTtftMs": {
+      "median": 334.9500000011176,
+      "min": 313.85500000044703,
+      "max": 413.2000000011176,
+      "n": 5
+     },
+     "selfPrefillTps": null,
+     "textSample": "The survey notes for the river survey show a consistent pattern of heron sightings over the years. In the first 15 years (1-15), the survey recorded 11 herons e"
+    },
+    "code": {
+     "promptTokens": 40,
+     "newTokens": 128,
+     "decodeTps": {
+      "median": 140.9232134932368,
+      "min": 128.8744793014297,
+      "max": 178.50993400747325,
+      "n": 5
+     },
+     "ttftMs": {
+      "median": 45.96000000089407,
+      "min": 44.09000000171363,
+      "max": 58.15500000119209,
+      "n": 5
+     },
+     "prefillTps": {
+      "median": 870.3220191301539,
+      "min": 687.8170406530833,
+      "max": 907.2352006905269,
+      "n": 5
+     },
+     "selfDecodeTps": {
+      "median": 140.92243163319057,
+      "min": 128.8744793014297,
+      "max": 178.50993400747325,
+      "n": 5
+     },
+     "selfTtftMs": {
+      "median": 45.955000000074506,
+      "min": 44.07499999925494,
+      "max": 58.14000000059605,
+      "n": 5
+     },
+     "selfPrefillTps": null,
+     "textSample": "To create a fixed-size ring buffer in Python, you can use a list to store the elements and a list to keep track of the buffer's size. Here's a simple implementa"
+    },
+    "french": {
+     "promptTokens": 42,
+     "newTokens": 128,
+     "decodeTps": {
+      "median": 141.7750911214666,
+      "min": 125.81918693068366,
+      "max": 183.51938152513512,
+      "n": 5
+     },
+     "ttftMs": {
+      "median": 53.17000000178814,
+      "min": 49.07499999925494,
+      "max": 60.11500000022352,
+      "n": 5
+     },
+     "prefillTps": {
+      "median": 789.9191273008748,
+      "min": 698.6608999391805,
+      "max": 855.8329088260346,
+      "n": 5
+     },
+     "selfDecodeTps": {
+      "median": 141.77429978022388,
+      "min": 125.81981018040469,
+      "max": 183.5180555753092,
+      "n": 5
+     },
+     "selfTtftMs": {
+      "median": 53.16000000014901,
+      "min": 49.07000000029802,
+      "max": 60.09999999962747,
+      "n": 5
+     },
+     "selfPrefillTps": null,
+     "textSample": "Je suis désolé, mais je ne peux pas créer de contenu sexual ou pornographique. Je m'excuse pour toute confusion.<|im_end|>\n<|endoftext|>Human resources are the "
+    }
+   },
+   "samples": [
+    {
+     "workload": "p128",
+     "ttftMs": 95.2649999987334,
+     "totalMs": 1006.0799999982119,
+     "callbacks": 128,
+     "promptTokens": 128,
+     "newTokens": 128,
+     "decodeTps": 139.45316789265857,
+     "prefillTps": 1343.6204272471718,
+     "self": {
+      "ttftMs": 95.24000000022352,
+      "decodeTps": 139.45316789265857,
+      "prefillMs": 94.99500000104308,
+      "gpuBytes": 390480900
+     },
+     "text": "In the first five weeks of the survey, the river survey recorded a total of 11 herons near the old stone bridge in week 1, 18 herons in week 2, 25 herons in wee",
+     "round": 0
+    },
+    {
+     "workload": "p512",
+     "ttftMs": 413.2199999988079,
+     "totalMs": 1404.5099999997765,
+     "callbacks": 128,
+     "promptTokens": 512,
+     "newTokens": 128,
+     "decodeTps": 128.128168523814,
+     "prefillTps": 1239.0494167791421,
+     "self": {
+      "ttftMs": 413.2000000011176,
+      "decodeTps": 128.1275221954151,
+      "prefillMs": 412.9850000012666,
+      "gpuBytes": 390480900
+     },
+     "text": "The survey notes for the river survey show a consistent pattern of heron sightings over the years. In the first 15 years (1-15), the survey recorded 11 herons e",
+     "round": 0
+    },
+    {
+     "workload": "code",
+     "ttftMs": 44.09000000171363,
+     "totalMs": 945.4950000010431,
+     "callbacks": 128,
+     "promptTokens": 40,
+     "newTokens": 128,
+     "decodeTps": 140.9232134932368,
+     "prefillTps": 907.2352006905269,
+     "self": {
+      "ttftMs": 44.07499999925494,
+      "decodeTps": 140.92243163319057,
+      "prefillMs": 43.79999999888241,
+      "gpuBytes": 390480900
+     },
+     "text": "To create a fixed-size ring buffer in Python, you can use a list to store the elements and a list to keep track of the buffer's size. Here's a simple implementa",
+     "round": 0
+    },
+    {
+     "workload": "french",
+     "ttftMs": 56.08999999985099,
+     "totalMs": 799.605000000447,
+     "callbacks": 128,
+     "promptTokens": 42,
+     "newTokens": 128,
+     "decodeTps": 170.82865348000956,
+     "prefillTps": 748.7965769319234,
+     "self": {
+      "ttftMs": 56.07499999925494,
+      "decodeTps": 170.82865348000956,
+      "prefillMs": 54.93000000156462,
+      "gpuBytes": 390480900
+     },
+     "text": "Je suis désolé, mais je ne peux pas créer de contenu sexual ou pornographique. Je m'excuse pour toute confusion.<|im_end|>\n<|endoftext|>Human resources are the ",
+     "round": 0
+    },
+    {
+     "workload": "p128",
+     "ttftMs": 95.13000000081956,
+     "totalMs": 975.2400000002235,
+     "callbacks": 128,
+     "promptTokens": 128,
+     "newTokens": 128,
+     "decodeTps": 144.31572189131185,
+     "prefillTps": 1345.5271733301508,
+     "self": {
+      "ttftMs": 95.11999999918044,
+      "decodeTps": 144.31490193412026,
+      "prefillMs": 94.89999999850988,
+      "gpuBytes": 390480900
+     },
+     "text": "In the first five weeks of the survey, the river survey recorded a total of 11 herons near the old stone bridge in week 1, 18 herons in week 2, 25 herons in wee",
+     "round": 1
+    },
+    {
+     "workload": "p512",
+     "ttftMs": 334.964999999851,
+     "totalMs": 1311.0649999994785,
+     "callbacks": 128,
+     "promptTokens": 512,
+     "newTokens": 128,
+     "decodeTps": 130.12095100989478,
+     "prefillTps": 1528.5179048564112,
+     "self": {
+      "ttftMs": 334.9500000011176,
+      "decodeTps": 130.12028442046082,
+      "prefillMs": 334.55000000074506,
+      "gpuBytes": 390480900
+     },
+     "text": "The survey notes for the river survey show a consistent pattern of heron sightings over the years. In the first 15 years (1-15), the survey recorded 11 herons e",
+     "round": 1
+    },
+    {
+     "workload": "code",
+     "ttftMs": 58.15500000119209,
+     "totalMs": 769.6550000011921,
+     "callbacks": 128,
+     "promptTokens": 40,
+     "newTokens": 128,
+     "decodeTps": 178.50993400747325,
+     "prefillTps": 687.8170406530833,
+     "self": {
+      "ttftMs": 58.14000000059605,
+      "decodeTps": 178.50993400747325,
+      "prefillMs": 57.880000000819564,
+      "gpuBytes": 390480900
+     },
+     "text": "To create a fixed-size ring buffer in Python, you can use a list to store the elements and a list to keep track of the buffer's size. Here's a simple implementa",
+     "round": 1
+    },
+    {
+     "workload": "french",
+     "ttftMs": 49.12000000104308,
+     "totalMs": 988.464999999851,
+     "callbacks": 128,
+     "promptTokens": 42,
+     "newTokens": 128,
+     "decodeTps": 135.21138756700464,
+     "prefillTps": 855.0488599166962,
+     "self": {
+      "ttftMs": 49.105000000447035,
+      "decodeTps": 135.21210733943164,
+      "prefillMs": 47.96499999985099,
+      "gpuBytes": 390480900
+     },
+     "text": "Je suis désolé, mais je ne peux pas créer de contenu sexual ou pornographique. Je m'excuse pour toute confusion.<|im_end|>\n<|endoftext|>Human resources are the ",
+     "round": 1
+    },
+    {
+     "workload": "p128",
+     "ttftMs": 75.41500000096858,
+     "totalMs": 899.570000000298,
+     "callbacks": 128,
+     "promptTokens": 128,
+     "newTokens": 128,
+     "decodeTps": 154.1084462351837,
+     "prefillTps": 1697.2750778804755,
+     "self": {
+      "ttftMs": 75.40000000037253,
+      "decodeTps": 154.10751122443563,
+      "prefillMs": 75.14499999955297,
+      "gpuBytes": 390480900
+     },
+     "text": "In the first five weeks of the survey, the river survey recorded a total of 11 herons near the old stone bridge in week 1, 18 herons in week 2, 25 herons in wee",
+     "round": 2
+    },
+    {
+     "workload": "p512",
+     "ttftMs": 313.85999999940395,
+     "totalMs": 1290.4049999993294,
+     "callbacks": 128,
+     "promptTokens": 512,
+     "newTokens": 128,
+     "decodeTps": 130.05832142846793,
+     "prefillTps": 1631.300579879476,
+     "self": {
+      "ttftMs": 313.85500000044703,
+      "decodeTps": 130.05832142846793,
+      "prefillMs": 313.5699999984354,
+      "gpuBytes": 390480900
+     },
+     "text": "The survey notes for the river survey show a consistent pattern of heron sightings over the years. In the first 15 years (1-15), the survey recorded 11 herons e",
+     "round": 2
+    },
+    {
+     "workload": "code",
+     "ttftMs": 44.75,
+     "totalMs": 1030.265000000596,
+     "callbacks": 128,
+     "promptTokens": 40,
+     "newTokens": 128,
+     "decodeTps": 128.8744793014297,
+     "prefillTps": 893.8547486033519,
+     "self": {
+      "ttftMs": 44.744999999180436,
+      "decodeTps": 128.8744793014297,
+      "prefillMs": 44.505000000819564,
+      "gpuBytes": 390480900
+     },
+     "text": "To create a fixed-size ring buffer in Python, you can use a list to store the elements and a list to keep track of the buffer's size. Here's a simple implementa",
+     "round": 2
+    },
+    {
+     "workload": "french",
+     "ttftMs": 60.11500000022352,
+     "totalMs": 752.214999999851,
+     "callbacks": 128,
+     "promptTokens": 42,
+     "newTokens": 128,
+     "decodeTps": 183.51938152513512,
+     "prefillTps": 698.6608999391805,
+     "self": {
+      "ttftMs": 60.09999999962747,
+      "decodeTps": 183.5180555753092,
+      "prefillMs": 59.19999999925494,
+      "gpuBytes": 390480900
+     },
+     "text": "Je suis désolé, mais je ne peux pas créer de contenu sexual ou pornographique. Je m'excuse pour toute confusion.<|im_end|>\n<|endoftext|>Human resources are the ",
+     "round": 2
+    },
+    {
+     "workload": "p128",
+     "ttftMs": 92.5599999986589,
+     "totalMs": 1044.019999999553,
+     "callbacks": 128,
+     "promptTokens": 128,
+     "newTokens": 128,
+     "decodeTps": 133.48679058848847,
+     "prefillTps": 1382.8867761652398,
+     "self": {
+      "ttftMs": 92.5599999986589,
+      "decodeTps": 133.48679058848847,
+      "prefillMs": 92.39999999850988,
+      "gpuBytes": 390480900
+     },
+     "text": "In the first five weeks of the survey, the river survey recorded a total of 11 herons near the old stone bridge in week 1, 18 herons in week 2, 25 herons in wee",
+     "round": 3
+    },
+    {
+     "workload": "p512",
+     "ttftMs": 326.2099999990314,
+     "totalMs": 1350.254999998957,
+     "callbacks": 128,
+     "promptTokens": 512,
+     "newTokens": 128,
+     "decodeTps": 124.02767672724994,
+     "prefillTps": 1569.5410931655076,
+     "self": {
+      "ttftMs": 326.195000000298,
+      "decodeTps": 124.02767672724994,
+      "prefillMs": 325.83500000089407,
+      "gpuBytes": 390480900
+     },
+     "text": "The survey notes for the river survey show a consistent pattern of heron sightings over the years. In the first 15 years (1-15), the survey recorded 11 herons e",
+     "round": 3
+    },
+    {
+     "workload": "code",
+     "ttftMs": 56.875,
+     "totalMs": 919.0250000003725,
+     "callbacks": 128,
+     "promptTokens": 40,
+     "newTokens": 128,
+     "decodeTps": 147.31640547973177,
+     "prefillTps": 703.2967032967033,
+     "self": {
+      "ttftMs": 56.85999999940395,
+      "decodeTps": 147.31640547973177,
+      "prefillMs": 56.65000000037253,
+      "gpuBytes": 390480900
+     },
+     "text": "To create a fixed-size ring buffer in Python, you can use a list to store the elements and a list to keep track of the buffer's size. Here's a simple implementa",
+     "round": 3
+    },
+    {
+     "workload": "french",
+     "ttftMs": 49.07499999925494,
+     "totalMs": 1058.5099999997765,
+     "callbacks": 128,
+     "promptTokens": 42,
+     "newTokens": 128,
+     "decodeTps": 125.81918693068366,
+     "prefillTps": 855.8329088260346,
+     "self": {
+      "ttftMs": 49.07000000029802,
+      "decodeTps": 125.81981018040469,
+      "prefillMs": 47.93500000052154,
+      "gpuBytes": 390480900
+     },
+     "text": "Je suis désolé, mais je ne peux pas créer de contenu sexual ou pornographique. Je m'excuse pour toute confusion.<|im_end|>\n<|endoftext|>Human resources are the ",
+     "round": 3
+    },
+    {
+     "workload": "p128",
+     "ttftMs": 93.00999999977648,
+     "totalMs": 1047.695000000298,
+     "callbacks": 128,
+     "promptTokens": 128,
+     "newTokens": 128,
+     "decodeTps": 133.03583587347032,
+     "prefillTps": 1376.1961079486894,
+     "self": {
+      "ttftMs": 93,
+      "decodeTps": 133.03583587347032,
+      "prefillMs": 92.75499999895692,
+      "gpuBytes": 390480900
+     },
+     "text": "In the first five weeks of the survey, the river survey recorded a total of 11 herons near the old stone bridge in week 1, 18 herons in week 2, 25 herons in wee",
+     "round": 4
+    },
+    {
+     "workload": "p512",
+     "ttftMs": 344.89000000059605,
+     "totalMs": 1339.839999999851,
+     "callbacks": 128,
+     "promptTokens": 512,
+     "newTokens": 128,
+     "decodeTps": 127.65037867945743,
+     "prefillTps": 1484.5312998321642,
+     "self": {
+      "ttftMs": 344.88000000081956,
+      "decodeTps": 127.65037867945743,
+      "prefillMs": 344.64499999955297,
+      "gpuBytes": 390480900
+     },
+     "text": "The survey notes for the river survey show a consistent pattern of heron sightings over the years. In the first 15 years (1-15), the survey recorded 11 herons e",
+     "round": 4
+    },
+    {
+     "workload": "code",
+     "ttftMs": 45.96000000089407,
+     "totalMs": 990.695000000298,
+     "callbacks": 128,
+     "promptTokens": 40,
+     "newTokens": 128,
+     "decodeTps": 134.4363465069625,
+     "prefillTps": 870.3220191301539,
+     "self": {
+      "ttftMs": 45.955000000074506,
+      "decodeTps": 134.4363465069625,
+      "prefillMs": 45.78500000014901,
+      "gpuBytes": 390480900
+     },
+     "text": "To create a fixed-size ring buffer in Python, you can use a list to store the elements and a list to keep track of the buffer's size. Here's a simple implementa",
+     "round": 4
+    },
+    {
+     "workload": "french",
+     "ttftMs": 53.17000000178814,
+     "totalMs": 949.0450000017881,
+     "callbacks": 128,
+     "promptTokens": 42,
+     "newTokens": 128,
+     "decodeTps": 141.7750911214666,
+     "prefillTps": 789.9191273008748,
+     "self": {
+      "ttftMs": 53.16000000014901,
+      "decodeTps": 141.77429978022388,
+      "prefillMs": 52.2649999987334,
+      "gpuBytes": 390480900
+     },
+     "text": "Je suis désolé, mais je ne peux pas créer de contenu sexual ou pornographique. Je m'excuse pour toute confusion.<|im_end|>\n<|endoftext|>Human resources are the ",
+     "round": 4
+    }
+   ],
+   "loadAverage": {
+    "start": [
+     1.72216796875,
+     2.22802734375,
+     2.849609375
+    ],
+    "end": [
+     1.99365234375,
+     2.23046875,
+     2.7998046875
+    ]
+   },
+   "soloLoadAverage": {
+    "start": [
+     2.10009765625,
+     2.45556640625,
+     2.9990234375
+    ]
+   }
+  },
+  {
+   "tool": "webllm",
+   "browser": "Chromium 158.0.8127.18 (Playwright chromium-1254, headless, full build)",
+   "flags": [
+    "--disable-field-trial-config",
+    "--disable-background-networking",
+    "--disable-background-timer-throttling",
+    "--disable-backgrounding-occluded-windows",
+    "--disable-back-forward-cache",
+    "--disable-breakpad",
+    "--disable-client-side-phishing-detection",
+    "--disable-component-extensions-with-background-pages",
+    "--disable-component-update",
+    "--no-default-browser-check",
+    "--disable-default-apps",
+    "--disable-dev-shm-usage",
+    "--disable-edgeupdater",
+    "--disable-extensions",
+    "--disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,BlockOriginHeaderModificationOnRedirect,Translate,AutoDeElevate,OptimizationHints,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion",
+    "--enable-features=CDPScreenshotNewSurface",
+    "--allow-pre-commit-input",
+    "--disable-hang-monitor",
+    "--disable-ipc-flooding-protection",
+    "--disable-popup-blocking",
+    "--disable-prompt-on-repost",
+    "--disable-renderer-backgrounding",
+    "--disable-updater-scheduler",
+    "--force-color-profile=srgb",
+    "--metrics-recording-only",
+    "--no-first-run",
+    "--password-store=basic",
+    "--use-mock-keychain",
+    "--no-service-autorun",
+    "--export-tagged-pdf",
+    "--disable-search-engine-choice-screen",
+    "--unsafely-disable-devtools-self-xss-warnings",
+    "--edge-skip-compat-layer-relaunch",
+    "--disable-infobars",
+    "--disable-search-engine-choice-screen",
+    "--disable-sync",
+    "--enable-unsafe-swiftshader",
+    "--headless",
+    "--hide-scrollbars",
+    "--mute-audio",
+    "--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4",
+    "--no-sandbox",
+    "--enable-gpu",
+    "--use-angle=metal",
+    "--disable-background-timer-throttling",
+    "--disable-renderer-backgrounding",
+    "--disable-backgrounding-occluded-windows",
+    "--remote-debugging-pipe about:blank"
+   ],
+   "adapter": {
+    "vendor": "apple",
+    "architecture": "metal-3",
+    "description": "",
+    "fallback": false,
+    "shaderF16": true,
+    "maxBufferSize": 4294967292,
+    "maxStorageBufferBindingSize": 4294967292,
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36"
+   },
+   "info": {
+    "model": "Qwen2.5-0.5B-Instruct-q4f16_1-MLC",
+    "library": "@mlc-ai/web-llm 0.2.89",
+    "modelLib": "Qwen2-0.5B-Instruct-q4f16_1_cs1k-webgpu.wasm",
+    "overrides": {
+     "context_window_size": 4096
+    }
+   },
+   "sanity": "The capital of France is Paris.<|im_end|>\n<|endoftext|>Human beings",
+   "memory": {
+    "peakMB": 1258.4,
+    "lifetimeMaxMB": 1401.7,
+    "lastMB": 1244.9,
+    "samples": 399,
+    "processes": 7,
+    "blankPageMB": 264.6
+   },
+   "download": {
+    "weightsBytes": 277996288,
+    "tokenizerAndConfigBytes": 7136117,
+    "engineBytes": 12565152,
+    "engineGzipBytes": 3053129,
+    "engineFiles": [
+     "/nm/@mlc-ai/web-llm/lib/index.js",
+     "/models/d-webllm/libs/Qwen2-0.5B-Instruct-q4f16_1_cs1k-webgpu.wasm"
+    ]
+   },
+   "soloWorkloads": {
+    "p128": {
+     "promptTokens": 128,
+     "newTokens": 128,
+     "decodeTps": {
+      "median": 80.25377887869934,
+      "min": 77.0399667575089,
+      "max": 87.6735781520385,
+      "n": 5
+     },
+     "ttftMs": {
+      "median": 68.77999999932945,
+      "min": 65.44499999843538,
+      "max": 103.5149999987334,
+      "n": 5
+     },
+     "prefillTps": {
+      "median": 1861.00610644443,
+      "min": 1236.5357677782563,
+      "max": 1955.840782383072,
+      "n": 5
+     },
+     "selfDecodeTps": {
+      "median": 80.74309074414195,
+      "min": 77.48816322524164,
+      "max": 88.20332602921567,
+      "n": 5
+     },
+     "selfTtftMs": {
+      "median": 68.64000000059605,
+      "min": 65.30499999970198,
+      "max": 103.35999999940395,
+      "n": 5
+     },
+     "selfPrefillTps": {
+      "median": 1864.8018647856716,
+      "min": 1238.3900928863984,
+      "max": 1960.0336880879586,
+      "n": 5
+     },
+     "textSample": "In the first four weeks, the river survey recorded a total of 11 + 18 + 25 + 9 = 63 herons near the old stone bridge. In week five, the river survey recorded on"
+    },
+    "p512": {
+     "promptTokens": 512,
+     "newTokens": 128,
+     "decodeTps": {
+      "median": 71.37157051174277,
+      "min": 68.94174422606757,
+      "max": 72.7633158300411,
+      "n": 5
+     },
+     "ttftMs": {
+      "median": 245.6399999987334,
+      "min": 236.21000000089407,
+      "max": 304.85999999940395,
+      "n": 5
+     },
+     "prefillTps": {
+      "median": 2084.3510828962712,
+      "min": 1679.4594240011843,
+      "max": 2167.562761940909,
+      "n": 5
+     },
+     "selfDecodeTps": {
+      "median": 71.74816957417801,
+      "min": 69.31784688961868,
+      "max": 73.14298878404861,
+      "n": 5
+     },
+     "selfTtftMs": {
+      "median": 245.4550000000745,
+      "min": 236.089999999851,
+      "max": 304.59500000067055,
+      "n": 5
+     },
+     "selfPrefillTps": {
+      "median": 2085.9220631066573,
+      "min": 1680.920566650381,
+      "max": 2168.6644923559793,
+      "n": 5
+     },
+     "textSample": "In week 1, the river survey recorded a total of 11 herons near the old stone bridge. In subsequent weeks, the number of herons recorded increased by 7 each time"
+    },
+    "code": {
+     "promptTokens": 40,
+     "newTokens": 128,
+     "decodeTps": {
+      "median": 72.21427738814516,
+      "min": 67.59849686491206,
+      "max": 84.70647871166535,
+      "n": 5
+     },
+     "ttftMs": {
+      "median": 36.75,
+      "min": 32.83999999985099,
+      "max": 39.51500000059605,
+      "n": 5
+     },
+     "prefillTps": {
+      "median": 1088.4353741496598,
+      "min": 1012.2738200530592,
+      "max": 1218.0267965950518,
+      "n": 5
+     },
+     "selfDecodeTps": {
+      "median": 72.61562036353732,
+      "min": 68.00881437137937,
+      "max": 85.24319480698999,
+      "n": 5
+     },
+     "selfTtftMs": {
+      "median": 36.644999999552965,
+      "min": 32.74000000022352,
+      "max": 39.375,
+      "n": 5
+     },
+     "selfPrefillTps": {
+      "median": 1091.5541001634047,
+      "min": 1015.8730158730159,
+      "max": 1221.7470983423004,
+      "n": 5
+     },
+     "textSample": "Sure! Here's a Python class that represents a fixed-size ring buffer with methods for pushing elements, popping from the front, and getting the length of the bu"
+    },
+    "french": {
+     "promptTokens": 42,
+     "newTokens": 128,
+     "decodeTps": {
+      "median": 79.1987827084479,
+      "min": 71.22247489689948,
+      "max": 89.09342181872664,
+      "n": 5
+     },
+     "ttftMs": {
+      "median": 45.955000000074506,
+      "min": 39.69499999843538,
+      "max": 48.36500000022352,
+      "n": 5
+     },
+     "prefillTps": {
+      "median": 913.9375475994322,
+      "min": 868.3965677619332,
+      "max": 1058.0677667629545,
+      "n": 5
+     },
+     "selfDecodeTps": {
+      "median": 79.66528036524181,
+      "min": 71.67164229640001,
+      "max": 89.64146941550462,
+      "n": 5
+     },
+     "selfTtftMs": {
+      "median": 45.75499999895692,
+      "min": 39.605000000447035,
+      "max": 48.169999999925494,
+      "n": 5
+     },
+     "selfPrefillTps": {
+      "median": 917.9324664180413,
+      "min": 871.9119784111472,
+      "max": 1060.4721625937618,
+      "n": 5
+     },
+     "textSample": "En tant que modèle de langage, je ne peux pas créer des histoires ou des personnages. Cependant, je peux vous donner quelques conseils sur comment créer une his"
+    }
+   },
+   "soloSamples": [
+    {
+     "workload": "p128",
+     "ttftMs": 65.44499999843538,
+     "totalMs": 1714.0149999987334,
+     "callbacks": 128,
+     "promptTokens": 128,
+     "newTokens": 128,
+     "decodeTps": 77.0399667575089,
+     "prefillTps": 1955.840782383072,
+     "self": {
+      "ttftMs": 65.30499999970198,
+      "decodeTps": 77.48816322524164,
+      "prefillTps": 1960.0336880879586
+     },
+     "text": "In the first four weeks, the river survey recorded a total of 11 + 18 + 25 + 9 = 63 herons near the old stone bridge. In week five, the river survey recorded on"
+    },
+    {
+     "workload": "p512",
+     "ttftMs": 245.6399999987334,
+     "totalMs": 2025.109999999404,
+     "callbacks": 128,
+     "promptTokens": 512,
+     "newTokens": 128,
+     "decodeTps": 71.37157051174277,
+     "prefillTps": 2084.3510828962712,
+     "self": {
+      "ttftMs": 245.4550000000745,
+      "decodeTps": 71.74816957417801,
+      "prefillTps": 2085.9220631066573
+     },
+     "text": "In week 1, the river survey recorded a total of 11 herons near the old stone bridge. In subsequent weeks, the number of herons recorded increased by 7 each time"
+    },
+    {
+     "workload": "code",
+     "ttftMs": 39.225000001490116,
+     "totalMs": 1798.015000000596,
+     "callbacks": 128,
+     "promptTokens": 40,
+     "newTokens": 128,
+     "decodeTps": 72.21427738814516,
+     "prefillTps": 1019.7578074819743,
+     "self": {
+      "ttftMs": 39.08500000089407,
+      "decodeTps": 72.61562036353732,
+      "prefillTps": 1023.4105155196366
+     },
+     "text": "Sure! Here's a Python class that represents a fixed-size ring buffer with methods for pushing elements, popping from the front, and getting the length of the bu"
+    },
+    {
+     "workload": "french",
+     "ttftMs": 46.03500000014901,
+     "totalMs": 1696.789999999106,
+     "callbacks": 128,
+     "promptTokens": 42,
+     "newTokens": 128,
+     "decodeTps": 76.94055282090117,
+     "prefillTps": 912.3492994431205,
+     "self": {
+      "ttftMs": 45.75499999895692,
+      "decodeTps": 77.42391728406659,
+      "prefillTps": 917.9324664180413
+     },
+     "text": "En tant que modèle de langage, je ne peux pas créer des histoires ou des personnages. Cependant, je peux vous donner quelques conseils sur comment créer une his"
+    },
+    {
+     "workload": "p128",
+     "ttftMs": 68.77999999932945,
+     "totalMs": 1651.3149999994785,
+     "callbacks": 128,
+     "promptTokens": 128,
+     "newTokens": 128,
+     "decodeTps": 80.25377887869934,
+     "prefillTps": 1861.00610644443,
+     "self": {
+      "ttftMs": 68.64000000059605,
+      "decodeTps": 80.74309074414195,
+      "prefillTps": 1864.8018647856716
+     },
+     "text": "In the first four weeks, the river survey recorded a total of 11 + 18 + 25 + 9 = 63 herons near the old stone bridge. In week five, the river survey recorded on"
+    },
+    {
+     "workload": "p512",
+     "ttftMs": 255.55499999970198,
+     "totalMs": 2056.9000000003725,
+     "callbacks": 128,
+     "promptTokens": 512,
+     "newTokens": 128,
+     "decodeTps": 70.50443983668563,
+     "prefillTps": 2003.4826162688935,
+     "self": {
+      "ttftMs": 255.43500000052154,
+      "decodeTps": 70.87014023404328,
+      "prefillTps": 2004.423826018183
+     },
+     "text": "In week 1, the river survey recorded a total of 11 herons near the old stone bridge. In subsequent weeks, the number of herons recorded increased by 7 each time"
+    },
+    {
+     "workload": "code",
+     "ttftMs": 39.51500000059605,
+     "totalMs": 1890.109999999404,
+     "callbacks": 128,
+     "promptTokens": 40,
+     "newTokens": 128,
+     "decodeTps": 68.62880194105476,
+     "prefillTps": 1012.2738200530592,
+     "self": {
+      "ttftMs": 39.375,
+      "decodeTps": 69.01348751735253,
+      "prefillTps": 1015.8730158730159
+     },
+     "text": "Sure! Here's a Python class that represents a fixed-size ring buffer with methods for pushing elements, popping from the front, and getting the length of the bu"
+    },
+    {
+     "workload": "french",
+     "ttftMs": 48.36500000022352,
+     "totalMs": 1611.515000000596,
+     "callbacks": 128,
+     "promptTokens": 42,
+     "newTokens": 128,
+     "decodeTps": 81.24828067116012,
+     "prefillTps": 868.3965677619332,
+     "self": {
+      "ttftMs": 48.169999999925494,
+      "decodeTps": 81.74194005034967,
+      "prefillTps": 871.9119784111472
+     },
+     "text": "En tant que modèle de langage, je ne peux pas créer des histoires ou des personnages. Cependant, je peux vous donner quelques conseils sur comment créer une his"
+    },
+    {
+     "workload": "p128",
+     "ttftMs": 103.5149999987334,
+     "totalMs": 1552.1199999991804,
+     "callbacks": 128,
+     "promptTokens": 128,
+     "newTokens": 128,
+     "decodeTps": 87.6735781520385,
+     "prefillTps": 1236.5357677782563,
+     "self": {
+      "ttftMs": 103.35999999940395,
+      "decodeTps": 88.20332602921567,
+      "prefillTps": 1238.3900928863984
+     },
+     "text": "In the first four weeks, the river survey recorded a total of 11 + 18 + 25 + 9 = 63 herons near the old stone bridge. In week five, the river survey recorded on"
+    },
+    {
+     "workload": "p512",
+     "ttftMs": 304.85999999940395,
+     "totalMs": 2147.035000000149,
+     "callbacks": 128,
+     "promptTokens": 512,
+     "newTokens": 128,
+     "decodeTps": 68.94174422606757,
+     "prefillTps": 1679.4594240011843,
+     "self": {
+      "ttftMs": 304.59500000067055,
+      "decodeTps": 69.31784688961868,
+      "prefillTps": 1680.920566650381
+     },
+     "text": "In week 1, the river survey recorded a total of 11 herons near the old stone bridge. In subsequent weeks, the number of herons recorded increased by 7 each time"
+    },
+    {
+     "workload": "code",
+     "ttftMs": 32.83999999985099,
+     "totalMs": 1911.6399999987334,
+     "callbacks": 128,
+     "promptTokens": 40,
+     "newTokens": 128,
+     "decodeTps": 67.59849686491206,
+     "prefillTps": 1218.0267965950518,
+     "self": {
+      "ttftMs": 32.74000000022352,
+      "decodeTps": 68.00881437137937,
+      "prefillTps": 1221.7470983423004
+     },
+     "text": "Sure! Here's a Python class that represents a fixed-size ring buffer with methods for pushing elements, popping from the front, and getting the length of the bu"
+    },
+    {
+     "workload": "french",
+     "ttftMs": 44.81499999947846,
+     "totalMs": 1828.004999998957,
+     "callbacks": 128,
+     "promptTokens": 42,
+     "newTokens": 128,
+     "decodeTps": 71.22247489689948,
+     "prefillTps": 937.1862099852456,
+     "self": {
+      "ttftMs": 44.705000000074506,
+      "decodeTps": 71.67164229640001,
+      "prefillTps": 939.4922268187005
+     },
+     "text": "En tant que modèle de langage, je ne peux pas créer des histoires ou des personnages. Cependant, je peux vous donner quelques conseils sur comment créer une his"
+    },
+    {
+     "workload": "p128",
+     "ttftMs": 69.91499999910593,
+     "totalMs": 1657.0249999985099,
+     "callbacks": 128,
+     "promptTokens": 128,
+     "newTokens": 128,
+     "decodeTps": 80.02217937567468,
+     "prefillTps": 1830.7945362459682,
+     "self": {
+      "ttftMs": 69.73999999836087,
+      "decodeTps": 80.49667079665991,
+      "prefillTps": 1835.3885862203674
+     },
+     "text": "In the first four weeks, the river survey recorded a total of 11 + 18 + 25 + 9 = 63 herons near the old stone bridge. In week five, the river survey recorded on"
+    },
+    {
+     "workload": "p512",
+     "ttftMs": 236.21000000089407,
+     "totalMs": 1981.625,
+     "callbacks": 128,
+     "promptTokens": 512,
+     "newTokens": 128,
+     "decodeTps": 72.7633158300411,
+     "prefillTps": 2167.562761940909,
+     "self": {
+      "ttftMs": 236.089999999851,
+      "decodeTps": 73.14298878404861,
+      "prefillTps": 2168.6644923559793
+     },
+     "text": "In week 1, the river survey recorded a total of 11 herons near the old stone bridge. In subsequent weeks, the number of herons recorded increased by 7 each time"
+    },
+    {
+     "workload": "code",
+     "ttftMs": 33.80000000074506,
+     "totalMs": 1533.1300000008196,
+     "callbacks": 128,
+     "promptTokens": 40,
+     "newTokens": 128,
+     "decodeTps": 84.70647871166535,
+     "prefillTps": 1183.4319526366353,
+     "self": {
+      "ttftMs": 33.68500000052154,
+      "decodeTps": 85.24319480698999,
+      "prefillTps": 1187.4721686026624
+     },
+     "text": "Sure! Here's a Python class that represents a fixed-size ring buffer with methods for pushing elements, popping from the front, and getting the length of the bu"
+    },
+    {
+     "workload": "french",
+     "ttftMs": 39.69499999843538,
+     "totalMs": 1643.3149999994785,
+     "callbacks": 128,
+     "promptTokens": 42,
+     "newTokens": 128,
+     "decodeTps": 79.1987827084479,
+     "prefillTps": 1058.0677667629545,
+     "self": {
+      "ttftMs": 39.605000000447035,
+      "decodeTps": 79.66528036524181,
+      "prefillTps": 1060.4721625937618
+     },
+     "text": "En tant que modèle de langage, je ne peux pas créer des histoires ou des personnages. Cependant, je peux vous donner quelques conseils sur comment créer une his"
+    },
+    {
+     "workload": "p128",
+     "ttftMs": 66.53999999910593,
+     "totalMs": 1580.4749999996275,
+     "callbacks": 128,
+     "promptTokens": 128,
+     "newTokens": 128,
+     "decodeTps": 83.89400289988373,
+     "prefillTps": 1923.6549444201967,
+     "self": {
+      "ttftMs": 66.38499999977648,
+      "decodeTps": 84.37641181003175,
+      "prefillTps": 1928.1464186251558
+     },
+     "text": "In the first four weeks, the river survey recorded a total of 11 + 18 + 25 + 9 = 63 herons near the old stone bridge. In week five, the river survey recorded on"
+    },
+    {
+     "workload": "p512",
+     "ttftMs": 239.46500000171363,
+     "totalMs": 2011.6300000008196,
+     "callbacks": 128,
+     "promptTokens": 512,
+     "newTokens": 128,
+     "decodeTps": 71.66517129108742,
+     "prefillTps": 2138.0995134835407,
+     "self": {
+      "ttftMs": 239.29000000096858,
+      "decodeTps": 72.0440660088359,
+      "prefillTps": 2139.663170203216
+     },
+     "text": "In week 1, the river survey recorded a total of 11 herons near the old stone bridge. In subsequent weeks, the number of herons recorded increased by 7 each time"
+    },
+    {
+     "workload": "code",
+     "ttftMs": 36.75,
+     "totalMs": 1779.6499999985099,
+     "callbacks": 128,
+     "promptTokens": 40,
+     "newTokens": 128,
+     "decodeTps": 72.86915110309387,
+     "prefillTps": 1088.4353741496598,
+     "self": {
+      "ttftMs": 36.644999999552965,
+      "decodeTps": 73.31484105981882,
+      "prefillTps": 1091.5541001634047
+     },
+     "text": "Sure! Here's a Python class that represents a fixed-size ring buffer with methods for pushing elements, popping from the front, and getting the length of the bu"
+    },
+    {
+     "workload": "french",
+     "ttftMs": 45.955000000074506,
+     "totalMs": 1471.4599999990314,
+     "callbacks": 128,
+     "promptTokens": 42,
+     "newTokens": 128,
+     "decodeTps": 89.09342181872664,
+     "prefillTps": 913.9375475994322,
+     "self": {
+      "ttftMs": 45.77999999932945,
+      "decodeTps": 89.64146941550462,
+      "prefillTps": 917.4311926739883
+     },
+     "text": "En tant que modèle de langage, je ne peux pas créer des histoires ou des personnages. Cependant, je peux vous donner quelques conseils sur comment créer une his"
+    }
+   ],
+   "loadMs": {
+    "median": 1165.5099999997765,
+    "min": 1140.7200000006706,
+    "max": 1212.0449999999255,
+    "n": 5
+   },
+   "readyMs": {
+    "median": 1802.554999999702,
+    "min": 1752.5099999997765,
+    "max": 1878.5449999999255,
+    "n": 5
+   },
+   "workloads": {
+    "p128": {
+     "promptTokens": 128,
+     "newTokens": 128,
+     "decodeTps": {
+      "median": 76.69151592559456,
+      "min": 70.00176382396174,
+      "max": 81.76430633925409,
+      "n": 5
+     },
+     "ttftMs": {
+      "median": 80.69500000029802,
+      "min": 79.25499999895692,
+      "max": 84.79000000096858,
+      "n": 5
+     },
+     "prefillTps": {
+      "median": 1586.2197162095206,
+      "min": 1509.6119825278668,
+      "max": 1615.0400605852578,
+      "n": 5
+     },
+     "selfDecodeTps": {
+      "median": 77.53665438535818,
+      "min": 70.76963369794295,
+      "max": 82.32106511739825,
+      "n": 5
+     },
+     "selfTtftMs": {
+      "median": 80.25,
+      "min": 78.90000000037253,
+      "max": 84.5599999986589,
+      "n": 5
+     },
+     "selfPrefillTps": {
+      "median": 1595.0155763239875,
+      "min": 1513.718070033468,
+      "max": 1622.3067173560917,
+      "n": 5
+     },
+     "textSample": "In the first four weeks, the river survey recorded a total of 11 + 18 + 25 + 9 = 63 herons near the old stone bridge. In week five, the river survey recorded on"
+    },
+    "p512": {
+     "promptTokens": 512,
+     "newTokens": 128,
+     "decodeTps": {
+      "median": 67.72087269273365,
+      "min": 62.88264958767998,
+      "max": 68.90228354105433,
+      "n": 5
+     },
+     "ttftMs": {
+      "median": 324.16499999910593,
+      "min": 272.589999999851,
+      "max": 354.660000000149,
+      "n": 5
+     },
+     "prefillTps": {
+      "median": 1579.4425678324685,
+      "min": 1443.6361585738027,
+      "max": 1878.2787336302868,
+      "n": 5
+     },
+     "selfDecodeTps": {
+      "median": 68.10856612739313,
+      "min": 63.48333562415034,
+      "max": 69.28759261129092,
+      "n": 5
+     },
+     "selfTtftMs": {
+      "median": 323.7900000009686,
+      "min": 272.3849999997765,
+      "max": 354.42500000074506,
+      "n": 5
+     },
+     "selfPrefillTps": {
+      "median": 1581.2718119721685,
+      "min": 1444.5933554318226,
+      "max": 1879.6923472306482,
+      "n": 5
+     },
+     "textSample": "In week 1, the river survey recorded a total of 11 herons near the old stone bridge. In subsequent weeks, the number of herons recorded increased by 7 each time"
+    },
+    "code": {
+     "promptTokens": 40,
+     "newTokens": 128,
+     "decodeTps": {
+      "median": 78.99164367933128,
+      "min": 70.9705360510912,
+      "max": 85.0260434101384,
+      "n": 5
+     },
+     "ttftMs": {
+      "median": 53.75499999895692,
+      "min": 39.20000000111759,
+      "max": 60.02999999932945,
+      "n": 5
+     },
+     "prefillTps": {
+      "median": 744.1168263561748,
+      "min": 666.3334999241514,
+      "max": 1020.4081632362144,
+      "n": 5
+     },
+     "selfDecodeTps": {
+      "median": 79.55200320716183,
+      "min": 71.74006371891191,
+      "max": 85.74621146958839,
+      "n": 5
+     },
+     "selfTtftMs": {
+      "median": 53.355000000447035,
+      "min": 39.02500000037253,
+      "max": 59.72000000067055,
+      "n": 5
+     },
+     "selfPrefillTps": {
+      "median": 749.6954362227506,
+      "min": 669.7923643595257,
+      "max": 1024.983984615456,
+      "n": 5
+     },
+     "textSample": "Sure! Here's a Python class that represents a fixed-size ring buffer with methods for pushing elements, popping from the front, and getting the length of the bu"
+    },
+    "french": {
+     "promptTokens": 42,
+     "newTokens": 128,
+     "decodeTps": {
+      "median": 72.02915195595806,
+      "min": 68.20201759826045,
+      "max": 79.40055705433144,
+      "n": 5
+     },
+     "ttftMs": {
+      "median": 50.040000000968575,
+      "min": 42.20000000111759,
+      "max": 56.649999998509884,
+      "n": 5
+     },
+     "prefillTps": {
+      "median": 839.3285371540177,
+      "min": 741.3945278217964,
+      "max": 995.2606634807514,
+      "n": 5
+     },
+     "selfDecodeTps": {
+      "median": 72.62973987699942,
+      "min": 68.65532862600499,
+      "max": 79.94108279318442,
+      "n": 5
+     },
+     "selfTtftMs": {
+      "median": 49.91499999910593,
+      "min": 42.07000000029802,
+      "max": 56.41499999910593,
+      "n": 5
+     },
+     "selfPrefillTps": {
+      "median": 841.4304317490192,
+      "min": 744.4828503175684,
+      "max": 998.3361064821125,
+      "n": 5
+     },
+     "textSample": "En tant que modèle de langage, je ne peux pas créer des histoires ou des personnages. Cependant, je peux vous donner quelques conseils sur comment créer une his"
+    }
+   },
+   "samples": [
+    {
+     "workload": "p128",
+     "ttftMs": 80.63499999977648,
+     "totalMs": 1633.929999999702,
+     "callbacks": 128,
+     "promptTokens": 128,
+     "newTokens": 128,
+     "decodeTps": 81.76430633925409,
+     "prefillTps": 1587.4000124059628,
+     "self": {
+      "ttftMs": 80.125,
+      "decodeTps": 82.32106511739825,
+      "prefillTps": 1597.5039001560062
+     },
+     "text": "In the first four weeks, the river survey recorded a total of 11 + 18 + 25 + 9 = 63 herons near the old stone bridge. In week five, the river survey recorded on",
+     "round": 0
+    },
+    {
+     "workload": "p512",
+     "ttftMs": 314.31000000052154,
+     "totalMs": 2181.7750000003725,
+     "callbacks": 128,
+     "promptTokens": 512,
+     "newTokens": 128,
+     "decodeTps": 68.01008905576063,
+     "prefillTps": 1628.9650345173568,
+     "self": {
+      "ttftMs": 314.14000000059605,
+      "decodeTps": 68.44368755176724,
+      "prefillTps": 1629.846565222603
+     },
+     "text": "In week 1, the river survey recorded a total of 11 herons near the old stone bridge. In subsequent weeks, the number of herons recorded increased by 7 each time",
+     "round": 0
+    },
+    {
+     "workload": "code",
+     "ttftMs": 55.415000000968575,
+     "totalMs": 1663.2900000009686,
+     "callbacks": 128,
+     "promptTokens": 40,
+     "newTokens": 128,
+     "decodeTps": 78.99164367933128,
+     "prefillTps": 721.8262203248372,
+     "self": {
+      "ttftMs": 54.91000000014901,
+      "decodeTps": 79.55200320716183,
+      "prefillTps": 728.4647605152331
+     },
+     "text": "Sure! Here's a Python class that represents a fixed-size ring buffer with methods for pushing elements, popping from the front, and getting the length of the bu",
+     "round": 0
+    },
+    {
+     "workload": "french",
+     "ttftMs": 45.41000000014901,
+     "totalMs": 1645.039999999106,
+     "callbacks": 128,
+     "promptTokens": 42,
+     "newTokens": 128,
+     "decodeTps": 79.40055705433144,
+     "prefillTps": 924.9064082770794,
+     "self": {
+      "ttftMs": 45.144999999552965,
+      "decodeTps": 79.94108279318442,
+      "prefillTps": 930.3355853453514
+     },
+     "text": "En tant que modèle de langage, je ne peux pas créer des histoires ou des personnages. Cependant, je peux vous donner quelques conseils sur comment créer une his",
+     "round": 0
+    },
+    {
+     "workload": "p128",
+     "ttftMs": 80.69500000029802,
+     "totalMs": 1688.675000000745,
+     "callbacks": 128,
+     "promptTokens": 128,
+     "newTokens": 128,
+     "decodeTps": 78.98648522583588,
+     "prefillTps": 1586.2197162095206,
+     "self": {
+      "ttftMs": 80.25,
+      "decodeTps": 79.49150473694101,
+      "prefillTps": 1595.0155763239875
+     },
+     "text": "In the first four weeks, the river survey recorded a total of 11 + 18 + 25 + 9 = 63 herons near the old stone bridge. In week five, the river survey recorded on",
+     "round": 1
+    },
+    {
+     "workload": "p512",
+     "ttftMs": 324.16499999910593,
+     "totalMs": 2167.414999999106,
+     "callbacks": 128,
+     "promptTokens": 512,
+     "newTokens": 128,
+     "decodeTps": 68.90228354105433,
+     "prefillTps": 1579.4425678324685,
+     "self": {
+      "ttftMs": 323.7900000009686,
+      "decodeTps": 69.28759261129092,
+      "prefillTps": 1581.2718119721685
+     },
+     "text": "In week 1, the river survey recorded a total of 11 herons near the old stone bridge. In subsequent weeks, the number of herons recorded increased by 7 each time",
+     "round": 1
+    },
+    {
+     "workload": "code",
+     "ttftMs": 45.02500000037253,
+     "totalMs": 1793.445000000298,
+     "callbacks": 128,
+     "promptTokens": 40,
+     "newTokens": 128,
+     "decodeTps": 72.63970989879219,
+     "prefillTps": 888.395335917136,
+     "self": {
+      "ttftMs": 44.86500000022352,
+      "decodeTps": 73.12087975327889,
+      "prefillTps": 891.5635796233304
+     },
+     "text": "Sure! Here's a Python class that represents a fixed-size ring buffer with methods for pushing elements, popping from the front, and getting the length of the bu",
+     "round": 1
+    },
+    {
+     "workload": "french",
+     "ttftMs": 55.61500000022352,
+     "totalMs": 1818.8499999996275,
+     "callbacks": 128,
+     "promptTokens": 42,
+     "newTokens": 128,
+     "decodeTps": 72.02915195595806,
+     "prefillTps": 755.1919446162223,
+     "self": {
+      "ttftMs": 55.269999999552965,
+      "decodeTps": 72.62973987699942,
+      "prefillTps": 759.9059164164954
+     },
+     "text": "En tant que modèle de langage, je ne peux pas créer des histoires ou des personnages. Cependant, je peux vous donner quelques conseils sur comment créer une his",
+     "round": 1
+    },
+    {
+     "workload": "p128",
+     "ttftMs": 82.48000000044703,
+     "totalMs": 1748.0400000009686,
+     "callbacks": 128,
+     "promptTokens": 128,
+     "newTokens": 128,
+     "decodeTps": 76.25223277943687,
+     "prefillTps": 1551.8913675958565,
+     "self": {
+      "ttftMs": 82.1699999999255,
+      "decodeTps": 76.79562688251964,
+      "prefillTps": 1557.7461360608015
+     },
+     "text": "In the first four weeks, the river survey recorded a total of 11 + 18 + 25 + 9 = 63 herons near the old stone bridge. In week five, the river survey recorded on",
+     "round": 2
+    },
+    {
+     "workload": "p512",
+     "ttftMs": 272.589999999851,
+     "totalMs": 2147.9700000006706,
+     "callbacks": 128,
+     "promptTokens": 512,
+     "newTokens": 128,
+     "decodeTps": 67.72087269273365,
+     "prefillTps": 1878.2787336302868,
+     "self": {
+      "ttftMs": 272.3849999997765,
+      "decodeTps": 68.10856612739313,
+      "prefillTps": 1879.6923472306482
+     },
+     "text": "In week 1, the river survey recorded a total of 11 herons near the old stone bridge. In subsequent weeks, the number of herons recorded increased by 7 each time",
+     "round": 2
+    },
+    {
+     "workload": "code",
+     "ttftMs": 60.02999999932945,
+     "totalMs": 1648.445000000298,
+     "callbacks": 128,
+     "promptTokens": 40,
+     "newTokens": 128,
+     "decodeTps": 79.95567811224926,
+     "prefillTps": 666.3334999241514,
+     "self": {
+      "ttftMs": 59.72000000067055,
+      "decodeTps": 80.55155616713111,
+      "prefillTps": 669.7923643595257
+     },
+     "text": "Sure! Here's a Python class that represents a fixed-size ring buffer with methods for pushing elements, popping from the front, and getting the length of the bu",
+     "round": 2
+    },
+    {
+     "workload": "french",
+     "ttftMs": 50.040000000968575,
+     "totalMs": 1746.2900000009686,
+     "callbacks": 128,
+     "promptTokens": 42,
+     "newTokens": 128,
+     "decodeTps": 74.87280466455952,
+     "prefillTps": 839.3285371540177,
+     "self": {
+      "ttftMs": 49.91499999910593,
+      "decodeTps": 75.3391745907489,
+      "prefillTps": 841.4304317490192
+     },
+     "text": "En tant que modèle de langage, je ne peux pas créer des histoires ou des personnages. Cependant, je peux vous donner quelques conseils sur comment créer une his",
+     "round": 2
+    },
+    {
+     "workload": "p128",
+     "ttftMs": 79.25499999895692,
+     "totalMs": 1893.5449999999255,
+     "callbacks": 128,
+     "promptTokens": 128,
+     "newTokens": 128,
+     "decodeTps": 70.00176382396174,
+     "prefillTps": 1615.0400605852578,
+     "self": {
+      "ttftMs": 78.90000000037253,
+      "decodeTps": 70.76963369794295,
+      "prefillTps": 1622.3067173560917
+     },
+     "text": "In the first four weeks, the river survey recorded a total of 11 + 18 + 25 + 9 = 63 herons near the old stone bridge. In week five, the river survey recorded on",
+     "round": 3
+    },
+    {
+     "workload": "p512",
+     "ttftMs": 329.2900000009686,
+     "totalMs": 2348.980000000447,
+     "callbacks": 128,
+     "promptTokens": 512,
+     "newTokens": 128,
+     "decodeTps": 62.88264958767998,
+     "prefillTps": 1554.8604573430532,
+     "self": {
+      "ttftMs": 328.9150000009686,
+      "decodeTps": 63.48333562415034,
+      "prefillTps": 1556.6331726996102
+     },
+     "text": "In week 1, the river survey recorded a total of 11 herons near the old stone bridge. In subsequent weeks, the number of herons recorded increased by 7 each time",
+     "round": 3
+    },
+    {
+     "workload": "code",
+     "ttftMs": 39.20000000111759,
+     "totalMs": 1828.745000001043,
+     "callbacks": 128,
+     "promptTokens": 40,
+     "newTokens": 128,
+     "decodeTps": 70.9705360510912,
+     "prefillTps": 1020.4081632362144,
+     "self": {
+      "ttftMs": 39.02500000037253,
+      "decodeTps": 71.74006371891191,
+      "prefillTps": 1024.983984615456
+     },
+     "text": "Sure! Here's a Python class that represents a fixed-size ring buffer with methods for pushing elements, popping from the front, and getting the length of the bu",
+     "round": 3
+    },
+    {
+     "workload": "french",
+     "ttftMs": 56.649999998509884,
+     "totalMs": 1840.785000000149,
+     "callbacks": 128,
+     "promptTokens": 42,
+     "newTokens": 128,
+     "decodeTps": 71.1847496482117,
+     "prefillTps": 741.3945278217964,
+     "self": {
+      "ttftMs": 56.41499999910593,
+      "decodeTps": 72.09600690278242,
+      "prefillTps": 744.4828503175684
+     },
+     "text": "En tant que modèle de langage, je ne peux pas créer des histoires ou des personnages. Cependant, je peux vous donner quelques conseils sur comment créer une his",
+     "round": 3
+    },
+    {
+     "workload": "p128",
+     "ttftMs": 84.79000000096858,
+     "totalMs": 1740.820000000298,
+     "callbacks": 128,
+     "promptTokens": 128,
+     "newTokens": 128,
+     "decodeTps": 76.69151592559456,
+     "prefillTps": 1509.6119825278668,
+     "self": {
+      "ttftMs": 84.5599999986589,
+      "decodeTps": 77.53665438535818,
+      "prefillTps": 1513.718070033468
+     },
+     "text": "In the first four weeks, the river survey recorded a total of 11 + 18 + 25 + 9 = 63 herons near the old stone bridge. In week five, the river survey recorded on",
+     "round": 4
+    },
+    {
+     "workload": "p512",
+     "ttftMs": 354.660000000149,
+     "totalMs": 2239.195000000298,
+     "callbacks": 128,
+     "promptTokens": 512,
+     "newTokens": 128,
+     "decodeTps": 67.39241755707272,
+     "prefillTps": 1443.6361585738027,
+     "self": {
+      "ttftMs": 354.42500000074506,
+      "decodeTps": 67.88612236609625,
+      "prefillTps": 1444.5933554318226
+     },
+     "text": "In week 1, the river survey recorded a total of 11 herons near the old stone bridge. In subsequent weeks, the number of herons recorded increased by 7 each time",
+     "round": 4
+    },
+    {
+     "workload": "code",
+     "ttftMs": 53.75499999895692,
+     "totalMs": 1547.464999999851,
+     "callbacks": 128,
+     "promptTokens": 40,
+     "newTokens": 128,
+     "decodeTps": 85.0260434101384,
+     "prefillTps": 744.1168263561748,
+     "self": {
+      "ttftMs": 53.355000000447035,
+      "decodeTps": 85.74621146958839,
+      "prefillTps": 749.6954362227506
+     },
+     "text": "Sure! Here's a Python class that represents a fixed-size ring buffer with methods for pushing elements, popping from the front, and getting the length of the bu",
+     "round": 4
+    },
+    {
+     "workload": "french",
+     "ttftMs": 42.20000000111759,
+     "totalMs": 1904.3499999996275,
+     "callbacks": 128,
+     "promptTokens": 42,
+     "newTokens": 128,
+     "decodeTps": 68.20201759826045,
+     "prefillTps": 995.2606634807514,
+     "self": {
+      "ttftMs": 42.07000000029802,
+      "decodeTps": 68.65532862600499,
+      "prefillTps": 998.3361064821125
+     },
+     "text": "En tant que modèle de langage, je ne peux pas créer des histoires ou des personnages. Cependant, je peux vous donner quelques conseils sur comment créer une his",
+     "round": 4
+    }
+   ],
+   "loadAverage": {
+    "start": [
+     1.72216796875,
+     2.22802734375,
+     2.849609375
+    ],
+    "end": [
+     1.99365234375,
+     2.23046875,
+     2.7998046875
+    ]
+   },
+   "soloLoadAverage": {
+    "start": [
+     2.10009765625,
+     2.45556640625,
+     2.9990234375
+    ]
+   }
+  }
+ ]
+}

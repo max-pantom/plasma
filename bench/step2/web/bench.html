@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Plasma step 2 benchmark</title>
+<style>body{font:14px/1.5 ui-monospace,monospace;margin:24px;max-width:80ch}button{font:inherit;margin-right:8px}pre{white-space:pre-wrap}</style>
+<script type="importmap">
+{"imports":{
+  "@huggingface/transformers":"/nm/@huggingface/transformers/dist/transformers.web.min.js",
+  "onnxruntime-web/webgpu":"/nm/onnxruntime-web/dist/ort.webgpu.bundle.min.mjs",
+  "onnxruntime-common":"/nm/onnxruntime-common/dist/esm/index.js",
+  "@mlc-ai/web-llm":"/nm/@mlc-ai/web-llm/lib/index.js"
+}}
+</script>
+<p>Run in Safari or by hand: <button data-tool="webllm">WebLLM</button><button data-tool="transformersjs">Transformers.js</button><button data-tool="plasma">Plasma</button><button data-tool="mock">Mock</button></p>
+<pre id="log">idle</pre>
+<script type="module">
+import { run } from "./bench.js";
+const q = new URLSearchParams(location.search);
+const log = document.getElementById("log");
+const say = (s) => (log.textContent += "\n" + s);
+async function go(tool) {
+  const out = await run(tool, { runs: Number(q.get("runs") || 5), say, engine: q.get("engine") }).catch((e) => ({ error: String(e?.stack || e) }));
+  say(JSON.stringify(out, null, 1));
+  if (q.has("post")) await fetch("/result", { method: "POST", body: JSON.stringify(out) });
+}
+for (const b of document.querySelectorAll("button")) b.onclick = () => go(b.dataset.tool);
+window.bench = { run };
+if (q.has("auto")) go(q.get("tool"));
+</script>
