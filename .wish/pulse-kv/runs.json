@@ -5,10 +5,10 @@
   "unit": "ms",
   "lowerIsBetter": true,
   "baseline": 1405,
-  "final": 10.3,
+  "final": 10.8,
   "lockSha": "0374ac0d4630b3ecf9c31f0d394ac4dd67a14024",
   "scale": "auto",
-  "status": "running",
+  "status": "hit",
   "startedAt": "2026-12-27T18:58:59Z",
   "budget": "1 hour or 20 tries",
   "rungs": [
@@ -66,28 +66,28 @@
       "name": "repeat 3900",
       "unit": "ms",
       "before": 3124,
-      "after": 13.6,
+      "after": 12,
       "lowerIsBetter": true
     },
     {
       "name": "chat",
       "unit": "ms",
       "before": 1631,
-      "after": 43.6,
+      "after": 43.3,
       "lowerIsBetter": true
     },
     {
       "name": "disk 2000",
       "unit": "ms",
       "before": 1280,
-      "after": 106.8,
+      "after": 109.4,
       "lowerIsBetter": true
     },
     {
       "name": "new 2000",
       "unit": "ms",
       "before": 1518,
-      "after": 1383.7,
+      "after": 1559.7,
       "lowerIsBetter": true
     }
   ]
