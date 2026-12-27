@@ -9,7 +9,7 @@ The names Cell, Pulse, Vein and Capillary are final (confirmed by Max, 2026-12-2
 ## Rules for this build
 
 - Only build because Max said go. If you were not told that, stop and report.
-- Builder model: Claude Sonnet 5.5 at medium effort (`claude --model claude-sonnet-5-5 --effort medium`). Review: Opus 5.5 at low effort (`--model claude-opus-5-5 --effort low`). Never use Opus to write code. Never use Claude Fable.
+- Builders (Max, 2026-12-27), in parallel: GPT-6.3 Astra (low), GPT-6.2 Sol (medium), Claude Sonnet 5.6 on Claude-hub and on Claude (medium), Gemini Neon (medium). The split and shared interfaces are in `docs/step-2-contract.md`. Review: Opus 5.5 at low effort. Never use Opus to write code. Never use Claude Fable.
 - Work in `~/Desktop/code/plasma/` on Max's Mac (base M4 Mac mini, 16 GB unified memory, macOS 27). Step 1 is merged into `main` (merge commit `7561835`).
 - Work on the branch `step-2-pulse` (already created from `main`). Commit and push finished work on that branch. **Do not merge into `main` unless Max asks.**
 - Commit as max-pantom with his GitHub noreply email:
