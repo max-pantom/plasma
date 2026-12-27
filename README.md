@@ -1,10 +1,10 @@
 # plasma-tok
 
-A byte-level BPE tokenizer written in [Blood](https://github.com/anomalyco/blood) (Anomaly's systems language, v0.0.23). It reads Hugging Face `tokenizer.json` and tiktoken `.tiktoken` vocabularies and produces the same ids as `tokenizers` 1.0.1 and `tiktoken` 0.14.0 on every locked test, and rejects (instead of ignoring) vocabulary features it does not implement. It is a CLI, a Blood library, and a ~222 KB (gzip) WebAssembly module with a JS wrapper.
+A byte-level BPE tokenizer written in [Blood](https://github.com/anomalyco/blood) (Anomaly's systems language, v0.0.23). It reads Hugging Face `tokenizer.json` and tiktoken `.tiktoken` vocabularies and produces the same ids as `tokenizers` 1.0.1 and `tiktoken` 0.14.0 on every locked test, and rejects (instead of ignoring) vocabulary features it does not implement. It is a CLI, a Blood library, and a ~224 KB (gzip) WebAssembly module with a JS wrapper.
 
 **Demo:** https://plasma-tok-demo.pages.dev (runs in your browser; GPT-2 and Qwen 2.5 vocabularies, or your own file).
 
-Status: step 1 of `ROADMAP.md`. Correct on every locked test. With all cores it is faster than the rivals on every vocabulary measured (2.0-14.5x). On one thread it is faster than `tiktoken` (cl100k 7.2x, o200k 3.1x) but **slower than Hugging Face `tokenizers` on every vocabulary HF can load (0.56-0.76x), including GPT-2 in tiktoken format** (see [Benchmarks](#benchmarks)).
+Status: step 1 of `ROADMAP.md`, speed round 2 (fair benchmark, `bench/results/report-fair.md`). Correct on every locked test. Far faster than `tiktoken` on every vocabulary, and at or above Hugging Face `tokenizers` (with Python id lists) on one core, but **still slower than HF's engine-only path on one core (0.66-0.84x) and about level with it on all cores (0.60-1.22x)**: the 1.5x targets are missed on every vocabulary (see [Benchmarks](#benchmarks)).
 
 ## Build
 
@@ -13,7 +13,7 @@ Needs Blood 0.0.23, and `wasm-ld` for the WebAssembly build. `scripts/setup.sh` 
 ```sh
 . scripts/env.sh                          # PATH, BLOOD_WASM_LD, SDKROOT (see below)
 blood build plasma_tok.main -o build/plasma-tok
-blood build plasma_tok_wasm --target wasm32-unknown-unknown --emit cdylib -o demo/dist/plasma_tok.wasm
+blood build plasma_tok_wasm --target wasm32-unknown-unknown --emit cdylib --opt 3 --lto full -o demo/dist/plasma_tok.wasm
 ```
 
 macOS note: the Command Line Tools SDK of macOS 27 has a `libSystem.tbd` that Apple's linker cannot read; `scripts/env.sh` points `SDKROOT` at the Xcode 26.5 SDK. WebAssembly builds are not affected. `wasm-ld` comes from `brew install lld` (`BLOOD_WASM_LD`).
@@ -49,14 +49,16 @@ Core code does no file access, so the same code runs natively and in WASM. Inval
 ```js
 import { load } from "./plasma-tok.js";
 const tok = await load(await fetch("plasma_tok.wasm"));
-tok.loadVocab(new Uint8Array(await (await fetch("vocab/gpt2.tokenizer.json")).arrayBuffer()), { name: "gpt2.tokenizer.json" });
-const ids = tok.encode("Hello, world!");      // Uint32Array
+tok.loadVocab(vocabBytes, { name: "gpt2.tokenizer.json", table: wwtBytes /* optional */ });
+const ids = tok.encode("Hello, world!");      // Uint32Array VIEW into the module's memory
 tok.decode(ids);                               // "Hello, world!"
 ```
 
-Blood has no process-wide state, so the WASM exports are stateless: the loaded tokenizer lives in four flat arrays in linear memory that the wrapper passes to every call (one boundary crossing per call). Each call re-creates the regex scanner. WASM reaches 0.28-0.35x of native speed in the benchmark report; how much of that gap is the per-call scanner setup has not been measured. WASM is single-threaded.
-
-The wrapper validates what it is given: `decode` accepts only integers in 0..4294967295 (numbers or BigInts) and throws on anything else instead of letting typed-array coercion wrap or truncate it, and load/encode/decode failures throw an `Error` carrying Plasma's message.
+* **Result views.** `encode` / `encodeBytes` return a `Uint32Array` that is a view of the module's linear memory: no copy and no string is created on the way out. A view is valid only until the next `encode`, `encodeBytes`, `decode`, `decodeBytes`, `loadVocab` or `free` call on the same tokenizer (any of them may overwrite the output buffer or grow memory, which detaches views). Copy it with `.slice()` or pass `{ copy: true }` to keep it. `encodeBytes` takes UTF-8 bytes; `encode(text)` writes the string into the input buffer with `TextEncoder.encodeInto`.
+* **Whole-word table.** The module is the same for every vocabulary. The optional table is a separate file (`data/tables/<sha256 of the vocabulary file>.wwt`, 18 MB) passed as `table`; it is accepted only for the byte-identical vocabulary it was built from, and ids are identical with or without it (tested), only the speed differs.
+* **Build.** `--opt 3 --lto full`; the module is 658 KB, 229 KB gzip. SIMD128 is on (default for wasm32) and used by the block pre-tokenizer: confirmed by disassembling the module (`llvm-objdump -d --mattr=+simd128`; 137 SIMD instructions in `encode_pieces`, which inlines the splitter). Vocabulary and table lookups are scalar hash probes.
+* **Statelessness and its cost.** Blood has no process-wide state, so the exports are stateless: the tokenizer lives in four flat arrays in linear memory that the wrapper passes to every call. The regex scanner cannot be kept between calls (its tables are private in Blood's `regex` package), so it is compiled lazily, once per call, when the fast path cannot decide: a short ASCII prompt costs 5 us (was 620 us), but any document with non-ASCII text still pays about 0.6 ms (o200k's pattern more) per call. This is the measured reason WASM stays at 0.17-0.33x of native on the 64 KB wikitext chunks (**target 0.8x: missed**). A Unicode-aware scalar pre-tokenizer that never needs the regex is the next step, not done.
+* WASM is single-threaded. The wrapper validates what it is given: `decode` accepts only integers in 0..4294967295 (numbers or BigInts), and load/encode/decode failures throw an `Error` carrying Plasma's message.
 
 ## Tests
 
@@ -67,33 +69,41 @@ tests/locked/run.sh      # goldens (6 vocabularies x 92 cases + 120 MB hashes), 
 blood test               # Blood unit tests (plasma-tok/src/tokenizer_tests.blood)
 python3 -I tests/unit/test_loader.py     # loader / CLI regressions on synthetic vocabularies (id bounds, decode ids, ignored HF fields, duplicate ids, template ids)
 node tests/unit/test_wasm_wrapper.mjs    # WASM wrapper: decode id validation, output capacity, load errors reaching JS
+node tests/unit/test_wasm_table.mjs      # WASM table file, result views, copy option
+data/venv/bin/python tests/unit/test_batch.py tests/unit/test_nfc_spans.py   # chunked threading (all thread counts); 120k adversarial NFC strings vs HF
 blood check && blood lint                # both must pass
 ```
 
-Latest run: goldens 14,632 checks / 0 mismatches (1 large case skipped because tiktoken itself fails on o200k with 1 MB of spaces: "Max stack size exceeded"; Plasma's ids for it decode back to the input), errors 16 cases / 0 failures, batch parity 0 mismatches, differential 1,200,000 comparisons / 0 mismatches, WASM parity 8,916 comparisons / 0 mismatches, 9 Blood unit tests pass, plus 48 loader cases (tests/unit/test_loader.py) and 31 WASM wrapper cases (tests/unit/test_wasm_wrapper.mjs).
+Latest run (all pass): locked run.sh (goldens 14,632 checks / 0 mismatches, errors 16 cases, batch parity, differential 1,200,000 comparisons / 0 mismatches, WASM parity 8,916 / 0), unit: batch 120, loader 48, splitter 10, word table 54, NFC spans 120,000 strings, WASM wrapper 31, WASM table 21; `blood test` 10, `blood check`, `blood lint` clean.
 
 ## Benchmarks
 
-`bench/run.sh --publish` writes `bench/results/report.md` (full tables, machine, load, versions). Highlights (Apple M4, 10 cores, wikitext-103 first 120 MB, 64 KiB chunks):
+`bench/run.sh` runs the locked harness (lock commit `039c397`, the fair benchmark: HF `tokenizers` also on cl100k/o200k, identical explicit thread counts, the faster of HF's Python-list path and its engine-only path as the rival). The committed result of this round is `bench/results/report-fair.md` (+ `.json`); the older `report.md` is left as it was. Apple M4 (4 performance + 6 efficiency cores), shared machine, load average 3.4-3.6 at the start and end, wikitext-103 first 120 MB, 64 KiB chunks, Python 3 rivals `tokenizers` 1.0.1 / `tiktoken` 0.14.0.
 
-| | Plasma | best rival | ratio |
-|---|---|---|---|
-| GPT-2 (tokenizer.json), 1 thread | 75 MB/s | HF 128 MB/s | **0.58x (target 1.5x: missed)** |
-| GPT-2 (tokenizer.json), 10 threads | 553 MB/s | HF 253 MB/s | 2.19x (met) |
-| GPT-2 (.tiktoken), 1 thread | 95 MB/s | HF 126 MB/s (tiktoken 15) | **0.76x (missed)**; 6.4x over tiktoken |
-| GPT-2 (.tiktoken), 10 threads | 678 MB/s | HF 246 MB/s | 2.75x (met) |
-| cl100k, 1 / 10 threads | 88 / 626 MB/s | tiktoken 12 / 43 | 7.2x / 14.5x |
-| o200k, 1 / 10 threads | 56 / 395 MB/s | tiktoken 18 / 63 | 3.1x / 6.3x |
-| Llama 3, 1 / 10 threads | 81 / 582 MB/s | HF 119 / 218 | 0.68x (missed) / 2.66x |
-| Qwen 2.5, 1 / 10 threads | 61 / 450 MB/s | HF 109 / 226 | 0.56x (missed) / 1.99x |
-| load time (all vocabularies) | 0.02-0.10 s | 0.09-0.41 s | 0.19-0.57x (met) |
-| peak memory | 321-375 MB | 751-1232 MB | 0.30-0.51x (met) |
-| WASM size | 217 KB gzip | | met (<= 300 KB) |
-| WASM vs best JS/WASM rival (Node) | 20-31 MB/s | 1.2-6.6 MB/s | 3.6-17x (met); vs native 0.28-0.35x (target 0.8x: missed) |
+| MB/s | Plasma 1T | best rival 1T | ratio | Plasma 10T | best rival 10T | ratio | baseline 1T -> now |
+|---|---|---|---|---|---|---|---|
+| GPT-2 (tokenizer.json) | 158 | HF engine-only 215 | **0.74x** | 1646 | HF engine-only 1597 | **1.03x** | 72.6 -> 158 |
+| GPT-2 (.tiktoken) | 151 | HF engine-only 231 | **0.66x** | 1098 | HF engine-only 1844 | **0.60x** | 91.4 -> 151 |
+| cl100k | 147 | HF engine-only 180 | **0.82x** | 1356 | HF engine-only 1109 | **1.22x** | 93.4 -> 147 |
+| o200k | 121 | HF engine-only 145 | **0.84x** | 1144 | HF engine-only 1244 | **0.92x** | 69.0 -> 121 |
+| Llama 3 | 130 | HF engine-only 170 | **0.77x** | 1196 | HF engine-only 1200 | **1.00x** | 81.5 -> 130 |
+| Qwen 2.5 | 124 | HF engine-only 153 | **0.81x** | 1189 | HF engine-only 1011 | **1.18x** | 60.3 -> 124 |
 
-The benchmark report header says `Blood: None`: the harness could not read the compiler version. The compiler used was Blood 0.0.23 (see the `Plasma` row of the same header and `workspace.blood`).
+Against the same rivals as the Python-list path (what a Python user gets from `tokenizers`), Plasma 1T is 1.2-1.3x HF (e.g. cl100k 147 vs 114, Qwen 124 vs 100) and 7-12x `tiktoken`. The 1.5x target is missed everywhere: HF's engine-only path (no Python id list) is faster than Plasma on one core, and about equal on all cores.
 
-Misses, plainly: single-thread throughput against HF on GPT-2 (both formats), Llama 3 and Qwen 2.5 (0.56-0.76x), short-input latency on the same four vocabularies (10.6-15.2 us p50 vs 7.3-8.2 us for HF), WASM vs native, and 0.005 allocations per call for Qwen (NFC normalization of non-ASCII prompts allocates). 34 of 51 target checks are met. The speed work is logged in `.wish/plasma-tok-speed/log.md`. What is left in the profile is BPE merging of rare words (pair-table lookups) and the pre-tokenizer.
+| other targets | result |
+|---|---|
+| latency p50 / p99 (~1 KB prompts), Plasma vs HF | p50 5.5-7.3 us vs 8.0-9.2 (0.69-0.91x; target 0.67x: **missed on all six**, closest cl100k 0.69, gpt2-tt 0.72, o200k 0.72); p99 17-37 us vs 13-25 (1.15-1.83x: **missed**, Plasma's tail is worse) |
+| vocabulary load | 0.007-0.018 s vs 0.044-0.42 s (0.04-0.23x: met) |
+| peak memory (1 thread) | 291-331 MB vs 678-1152 MB (0.42-0.47x: met) |
+| allocations per call | 0 on all six, Qwen included (met) |
+| WASM gzip | 224 KB (met, <= 300 KB) |
+| WASM vs the JS/WASM tokenizers tested (`@huggingface/tokenizers`, `js-tiktoken`, `tiktoken` wasm), in Node 22 | 4.4-22x (met, >= 2x). Browsers were not measured |
+| WASM vs native | 0.17-0.33x (**target 0.8x: missed**; see the JavaScript / WASM section) |
+
+23 of 51 target checks are met. The cold first pass on one core equals the warm one within noise (the piece cache is rebuilt per call and the word table is static). With a vocabulary parsed at runtime (no compiled image) loading takes 0.04-0.11 s instead of 0.007-0.018 s; with the word table attached throughput is the same as with the image, without it 1T drops to 71-121 MB/s (single noisy runs). The word table is 500k pieces, 18.3 MB per vocabulary, built from an open corpus (not WikiText, English Wikipedia or any benchmark input); hit rate on the benchmark text 95.7-95.9% of pieces, on held-out text 97.7-98.2% (English web), 81.9-88.8% (multilingual web), 89.9-95.0% (code). Per-wish numbers, equivalence checks and the ideas that were reverted (backtracking BPE: 1.7x slower on table misses) are in `.wish/plasma-tok-speed-2/log.md`.
+
+What is left in the profile (one core, cl100k): the block pre-tokenizer, piece-cache probe and table lookup are 62% of the time and BPE merging of the ~4% of pieces that miss the table is 31%. Closing the gap to HF's engine-only path needs another structural change, not polish.
 
 ## Layout
 
