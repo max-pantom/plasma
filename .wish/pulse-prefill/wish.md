@@ -18,3 +18,6 @@ Ladder: 2x baseline (510) -> WebLLM (1503) -> 1.2x WebLLM (1804).
 Equivalence: `tests/locked/step2/run.sh` must pass for every kept try, with subgroups on and off, plus tests/unit/vein and tests/unit/pulse. Held-out prompts are never inspected.
 Allowed: vein/, pulse/, pulse-text/, pulse-wasm/, tests/unit/, docs/. Off-limits: bench/, tests/locked/, plasma-tok*/, the GGUF file and its weights, the tolerance.
 Budget: 1 hour or 20 tries (Max's .wish.json). Report viz: on.
+
+## Continued (round 2)
+Round 1 used 4 of 20 tries: 255 -> 635 tok/s at 128 tokens (0.43x WebLLM). 16 tries remain. Untried: f16, subgroup matmul, activations kept in registers, larger batches. Attention moved to its own wish, `pulse-attention`.
