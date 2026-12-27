@@ -1,0 +1,22 @@
+[
+  ["fact", "Which organ produces insulin in humans? Answer in one sentence."],
+  ["fact", "Which planet has the shortest day in our solar system? Give only its name."],
+  ["fact", "Who wrote Things Fall Apart? Give the author's name and country of birth."],
+  ["math", "A train leaves at 14:35 and takes 1 hour 47 minutes. When does it arrive? Show the calculation."],
+  ["math", "A $48 item is discounted by 25%, then taxed at 10% on the discounted price. What is the final price?"],
+  ["math", "Find all integer solutions of x² = 49. Give only the solutions."],
+  ["code", "Write a Python function that returns the first repeated item in a list, or None. Ignore items after the first repeat. Return code only."],
+  ["code", "Write a JavaScript function that returns true exactly when a string is empty or contains only whitespace. Return code only."],
+  ["code", "What does this Python expression return? Explain why in one sentence. [n*n for n in range(5) if n % 2 == 0]"],
+  ["translation", "Translate to Spanish: Although it was raining, we walked to the market."],
+  ["translation", "Translate to English: 请把窗户关上，外面太吵了。"],
+  ["multilingual", "用两句话解释月亮为什么看起来会改变形状。"],
+  ["summary", "Summarize in one sentence: The library will close on Tuesday for repairs. Books due on Tuesday may be returned on Wednesday with no late fee. The book drop will also be closed."],
+  ["summary", "Summarize the decision and its reason in one sentence: The team considered a Saturday launch. The support desk is closed on weekends, so Maya moved the launch to Monday. The release contents are unchanged."],
+  ["list", "Give exactly three foods that are legumes. Separate them with commas. No introduction."],
+  ["list", "Sort these words alphabetically and output only the sorted list: pear, peach, plum, pineapple."],
+  ["story", "Write a two-sentence story for a child in which an umbrella causes a small mystery. Set it at a bus stop."],
+  ["story", "Write three short lines of dialogue between a baker and a robot. The robot should misunderstand the word roll."],
+  ["instructions", "In exactly two numbered steps, explain how to make a copy of a file on macOS using Finder and keyboard shortcuts."],
+  ["instructions", "Output one line of valid JSON with keys city and days, using Kyoto and the integer 3. No markdown."]
+]
