@@ -55,6 +55,13 @@ async function run({ full, subgroup, f16, split, tied }) {
       if (first.ids.length !== 3 || !first.ids.every((id, i) => id === second.ids[i]))
         throw Error(`Pulse sampling is not deterministic for topK=${topK}`);
     }
+    const firstIds = new Set();
+    for (const seed of [0, 1, 2, 3, 4, 5, 6, 7]) {
+      const { ids } = await engine.generate({ promptIds, maxTokens: 1, temperature: 1, seed, ignoreEos: true });
+      if (ids.length !== 1) throw Error(`Missing sampled token for seed ${seed}`);
+      firstIds.add(ids[0]);
+    }
+    if (firstIds.size < 2) throw Error("Temperature 1 produced the same token for every seed");
     if (full) await compare(engine, fixtures);
     const timing = { promptIds: Uint32Array.from({ length: 128 }, (_, i) => promptIds[i % promptIds.length]),
       maxTokens: 24, ignoreEos: true };
@@ -150,12 +157,20 @@ async function compare(engine, fixtures) {
     }
     return { peak, relative };
   };
-  for (let i = 0; i < prefillTrace.activations.length; i++) {
-    const { name, values } = prefillTrace.activations[i];
-    const target = await floats(`trace/${i}_${name}.f32`);
+  const index = await fetch(fixtures + "trace/index.tsv");
+  if (!index.ok) throw Error("Missing CPU trace index");
+  const rows = (await index.text()).trimEnd().split("\n").slice(1).map(row => row.split("\t"));
+  const activations = rows.filter(([, name]) => name !== "logits");
+  if (prefillTrace.activations.length !== activations.length || decodeTrace.activations.length !== activations.length)
+    throw Error(`Expected ${activations.length} activations, got prefill ${prefillTrace.activations.length}, decode ${decodeTrace.activations.length}`);
+  for (const [i, [file, name]] of activations.entries()) {
+    const prefillActivation = prefillTrace.activations[i];
+    const decodeActivation = decodeTrace.activations[i];
+    if (prefillActivation.name !== name || decodeActivation.name !== name) throw Error(`Expected activation ${name} at index ${i}`);
+    const { values } = prefillActivation;
+    const target = await floats(`trace/${file}`);
     const prefill = discrepancy(values, target);
-    const decode = discrepancy(decodeTrace.activations[i].values,
-      target.subarray(-decodeTrace.activations[i].values.length));
+    const decode = discrepancy(decodeActivation.values, target.subarray(-decodeActivation.values.length));
     console.log(name, JSON.stringify({ prefill, decode }));
     if (!(prefill.relative < 0.003 && decode.relative < 0.003)) throw Error(`Activation mismatch at ${name}`);
   }

@@ -34,7 +34,7 @@ the tensor table, so it is never loaded and logits come from `token_embd.weight`
 gives the buffer sizes to allocate first. `gguf_strings(prefix, "tokenizer.ggml.tokens")` reads token strings on demand.
 
 Layouts: Q4_0 -> `scales` (u16 = f16 per block, padded to 4 bytes) + 16 nibble bytes per block; Q8_0 -> `scales` + 32 signed
-bytes per block; F32, F16, BF16 (and every 1-D tensor) -> f32. A 2-D F32/F16 matrix would stay f32 (the Qwen Q4_0 file has none).
+bytes per block; F32, F16 and BF16 -> f32. The native CPU reference also accepts matrices in those three formats. The WebGPU loader requires Q4_0 or Q8_0 for matrices.
 
 Rejected with a message: bad magic/version, truncation, non-qwen2 architectures, RoPE scaling, missing, extra or wrong-shaped
 tensors, unsupported types (anything but F32, F16, BF16, Q4_0, Q8_0), quantized 1-D tensors, out-of-range hyperparameters.

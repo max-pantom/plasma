@@ -56,8 +56,7 @@ if (process.argv.includes("--full")) {
     catch {
       throw Error(
         `Missing build/${name}/cases.json for --full. ` +
-        "Generate it by building build/pulse (. scripts/env.sh && blood build pulse.main --opt 3 -o build/pulse) " +
-        "and running: tests/unit/pulse/run.sh --reference",
+        "Generate it by running: tests/unit/pulse/run.sh --reference",
       );
     }
   }
@@ -145,6 +144,7 @@ try {
   await call("Runtime.enable");
   await call("Page.enable");
   const demo = process.argv.includes("--demo");
+  if (demo || !process.argv.includes("--full")) console.log("No CPU comparison was run.");
   if (demo) {
     // Exercise the staged page with the verified local copy of the same GGUF.
     await call("Page.addScriptToEvaluateOnNewDocument", { source: `
@@ -177,7 +177,7 @@ try {
       await wait(100);
     }
     const cache = await evaluate(`(async () => (await import("/pulse-wasm/js/pulse.js")).isWeightsCached(
-      "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_0.gguf"
+      (await import("/cache.js")).DEFAULT_MODEL_URL
     ))()`);
     // The fetch interception preserves the model's cache key.
     assert.equal(cache, true, "The staged page did not cache the streamed weights");

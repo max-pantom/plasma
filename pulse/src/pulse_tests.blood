@@ -184,6 +184,31 @@ fn load(file: Vec<u8>, max_seq: u64, max_batch: u64, chunk: u64) -> Cpu fails { 
     cpu
 }
 
+test "CPU load check rejects missing scales even when all data is present" {
+    try {
+        let file = tiny(good())
+        let g = parse(file)?
+        let plan = Plan.new(g, 8, 8)?
+        let cpu = Cpu.new(g, move plan)
+        let stream = TensorStream.new(g, 0)?
+        let pieces: Vec<Piece> = []
+        stream.push(file.view_of(), mut pieces)?
+        assert stream.complete()
+        for i in 0..pieces.len() {
+            if pieces[i].tensor == g.token_embd {
+                pieces[i].scales = std.bytes.Bytes.new()
+            }
+            cpu.write(pieces[i])?
+        }
+        let rejected: bool = try { cpu.check_loaded()?; false } catch {
+            PulseError { msg } => { msg == "tensor ${g.token_embd} is not completely loaded" }
+        }
+        assert rejected
+    } catch {
+        PulseError { msg } => { assert msg == "" }
+    }
+}
+
 fn error_of(file: Vec<u8>, size: u64) -> str {
     try {
         let _g: Option<Gguf> = parse_gguf(file.view_of(), size, false)?

@@ -144,6 +144,39 @@ priv fn sort_cands_desc(mut xs: [Logit], n: u64) {
     }
 }
 
+// The input is NaN-free and token IDs are distinct. Keep the exact score/ID
+// order of heapsort so both cumulative sums and the seeded draw stay identical.
+@inline(always)
+priv fn ranked_before(a: Logit, b: Logit) -> bool {
+    a.score > b.score || (a.score == b.score && a.id < b.id)
+}
+
+/// Partition around a midpoint pivot. Limit partition depth and fall back to
+/// heapsort so adversarial logits still take O(n log n).
+priv fn sort_logits_desc(mut xs: [Logit], depth: u64) {
+    let n = xs.len()
+    if n <= 16 || depth == 0 {
+        sort_cands_desc(mut xs, n)
+        return
+    }
+    let pivot = xs[n / 2]
+    let left: u64 = 0
+    let right: u64 = n
+    loop {
+        while ranked_before(xs[left], pivot) { left += 1 }
+        while ranked_before(pivot, xs[right - 1]) { right -= 1 }
+        if left >= right { break () }
+        let tmp = xs[left]
+        xs[left] = xs[right - 1]
+        xs[right - 1] = tmp
+        left += 1
+        right -= 1
+        if left >= right { break () }
+    }
+    sort_logits_desc(mut xs[0..left], depth - 1)
+    sort_logits_desc(mut xs[left..n], depth - 1)
+}
+
 priv fn is_greedy(p: SampleParams) -> bool {
     if p.temperature.is_nan() || p.temperature <= 0.0 { return true }
     if p.top_k == 1 { return true }
@@ -337,23 +370,30 @@ pub fn sample_logits_into(mut rng: Rng, logits: [f32], params: SampleParams, mut
     if cands.len() < required || probs.len() < required { fail text_error("pulse-text: sampling scratch is too small") }
     let used: u64 = 0
     if k > 0 && k < n {
-        for i in 0..n {
-            let v: f32 = logits[i]
-            if v.is_nan() { continue }
-            let cand: Logit = Logit { id: i.to_u32(), score: v }
-            if used < k {
-                cands[used] = cand
+        let i: u64 = 0
+        while i < n && used < k {
+            let v = logits[i]
+            if !v.is_nan() {
+                cands[used] = Logit { id: i.to_u32(), score: v }
                 used += 1
-                if used == k {
-                    let st: u64 = k / 2
-                    while st > 0 {
-                        st -= 1
-                        minheap_sift_down(mut cands, st, k)
-                    }
+            }
+            i += 1
+        }
+        if used == k {
+            let st: u64 = k / 2
+            while st > 0 {
+                st -= 1
+                minheap_sift_down(mut cands, st, k)
+            }
+            let worst_score = cands[0].score
+            for j in i..n {
+                let v = logits[j]
+                // Later IDs lose ties. NaNs also fail this comparison.
+                if v > worst_score {
+                    cands[0] = Logit { id: j.to_u32(), score: v }
+                    minheap_sift_down(mut cands, 0, k)
+                    worst_score = cands[0].score
                 }
-            } else if logit_better(cand, cands[0]) {
-                cands[0] = cand
-                minheap_sift_down(mut cands, 0, k)
             }
         }
     } else {
@@ -369,7 +409,11 @@ pub fn sample_logits_into(mut rng: Rng, logits: [f32], params: SampleParams, mut
     if used == 0 {
         return 0
     }
-    sort_cands_desc(mut cands, used)
+    if k == 0 || k >= n {
+        sort_logits_desc(mut cands[0..used], 2 * (64 - used.leading_zeros()))
+    } else {
+        sort_cands_desc(mut cands, used)
+    }
     sample_sorted_cands(mut rng, cands, mut probs, used, params)
 }
 

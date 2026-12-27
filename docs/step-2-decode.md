@@ -1,5 +1,7 @@
 # Pulse decode and attention, speed round 2
 
+The measurements below are historical and used the separate Q8_0 output head. Pulse now defaults to the tied Q4_0 embedding for output. Current Q4 prefill has optional f16 kernel variants.
+
 Pulse now decodes at 1.74× WebLLM after a 512-token prompt (122.8 against 70.4 tok/s) and 1.64× after 128. Both rungs of the wish, 1.2× and 1.5×, are met. Prefill and time to first token still miss the step 2 targets; they belong to the prefill wish.
 
 Locked benchmark: engine commit `0782706`, five timed rounds after warm-up, alternating with WebLLM 0.2.89 in one Chromium 158.0.8127.18 session on an Apple M4 (16 GB, macOS 27.0.1). One-minute load average 2.0 at the start and 1.3 at the end. Another builder shares this machine; the heavy lock kept GPU jobs apart.
@@ -55,7 +57,7 @@ Per-try numbers come from a temporary A/B harness that alternates two frozen bui
 
 ## Verification
 
-- Locked proof with subgroups on and off: `correctness=PASS dev=13/13 heldout=7/7 logits=7/7 behaviour=3/3 near_ties=0/8`. The engine has no f16 kernels, so there is no f16 variant to switch.
+- Locked proof with subgroups on and off: `correctness=PASS dev=13/13 heldout=7/7 logits=7/7 behaviour=3/3 near_ties=0/8`. That decode trial predates the current f16 prefill variants.
 - Full-vocabulary logits of the old and new attention kernels at lengths 63, 64, 65, 2000 and 4096 (the context limit), prefill and decode, subgroups on and off: largest difference 5.1e-5, same top token everywhere.
 - Vein unit tests include `attention_64` against a float64 reference, at positions up to 32767.
 - Pulse unit tests, with the 128 MiB binding split and subgroups on and off, include a new check that replays queued decode steps against fresh prefills, aborts mid-run and throws from `onToken`.

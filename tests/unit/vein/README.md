@@ -12,7 +12,13 @@ The test file is Qwen2.5-0.5B-Instruct Q4_0, Apache-2.0, SHA-256
 
 ## Correctness on Apple M4
 
-80 cases passed across 14 baseline pipelines and two subgroup variants.
+The current manifest includes the original embedding, matmul, normalization,
+RoPE/cache, attention, elementwise and selection kernels. It also includes
+64-wide decode and prefill attention, Q4 prefill matmul and fused SwiGLU
+variants, and subgroup variants for supported matmul, prefill attention and
+fused SwiGLU kernels. The Q4 prefill f16 variants are 17, 19, 22 and 23.
+
+In the original run, 80 cases passed across 14 baseline pipelines and two subgroup variants.
 The oracle reads quantized GGUF bytes directly and uses JavaScript float64
 calculations. The device sees separately packed scales and quants. Random
 blocks include zero, subnormal and negative binary16 scales. Cases include
