@@ -1,0 +1,99 @@
+namespace pulse_wasm
+
+const TEXT_ERROR: u32 = 4294967295
+
+@export("pulse_pack")
+pub fn pack(src: [u8], mut hdr: [u64], mut b8: [u8], mut b32: [u32], mut b64: [u64], mut sizes: [u32], mut err: [u8]) -> u32 {
+    try {
+        let t = plasma_tok.load_tokenizer(src, "qwen2.5.tokenizer.json")?
+        let p = t.pack()
+        sizes[0] = p.hdr.len().to_u32()
+        sizes[1] = p.b8.len().to_u32()
+        sizes[2] = p.b32.len().to_u32()
+        sizes[3] = p.b64.len().to_u32()
+        let tok = plasma_tok.Tok.from_parts_with(p.hdr.view_of(), p.b8.view_of(), p.b32.view_of(), p.b64.view_of(), true)?
+        sizes[4] = special_id(tok, "<|endoftext|>")
+        sizes[5] = special_id(tok, "<|im_end|>")
+        sizes[6] = tok.vocab.arena.len().to_u32()
+        sizes[7] = tok.vocab.tstart.len().to_u32()
+        if sizes[5] == TEXT_ERROR { fail plasma_tok.LoadError { msg: "Pulse vocabulary is missing <|im_end|>" } }
+        if hdr.len() < p.hdr.len() || b8.len() < p.b8.len() || b32.len() < p.b32.len() || b64.len() < p.b64.len() { return 1 }
+        for i in 0..p.hdr.len() { hdr[i] = p.hdr[i] }
+        for i in 0..p.b8.len() { b8[i] = p.b8[i] }
+        for i in 0..p.b32.len() { b32[i] = p.b32[i] }
+        for i in 0..p.b64.len() { b64[i] = p.b64[i] }
+        0
+    } catch {
+        plasma_tok.LoadError { msg } => { put_error(msg, mut err); TEXT_ERROR }
+    }
+}
+
+fn special_id(tok: plasma_tok.Tok, token: str) -> u32 {
+    let bytes = std.bytes.of_str(token)
+    let hit = tok.sp_all.match_at(tok.vocab, bytes.view_of(), 0)
+    if hit >> 32 == token.len() { (hit & 4294967295).to_u32() } else { TEXT_ERROR }
+}
+
+@derive(std.Json)
+struct Turn {
+    pub role: str
+    pub content: str
+}
+
+@export("pulse_chat")
+pub fn chat(hdr: [u64], b8: [u8], b32: [u32], b64: [u64], json: [u8], mut out: [u32], mut err: [u8]) -> u32 {
+    try {
+        let t = plasma_tok.Tok.from_parts_with(hdr, b8, b32, b64, true)?
+        let tpl = pulse_text.ChatTemplate.qwen25(t)?
+        let src = std.text.from_utf8_slice(json)?
+        let turns = std.json.decode<Vec<Turn>>(src)?
+        let messages: Vec<pulse_text.Message> = Vec.with_capacity(turns.len())
+        for i in 0..turns.len() {
+            messages.push(pulse_text.Message { role: pulse_text.Role.from_str(turns[i].role)?, content: turns[i].content.clone() })
+        }
+        let ids = tpl.render(t, messages.view_of(), true)?
+        if ids.len() <= out.len() {
+            for i in 0..ids.len() { out[i] = ids[i] }
+        }
+        ids.len().to_u32()
+    } catch {
+        plasma_tok.LoadError { msg } => { put_error(msg, mut err); TEXT_ERROR },
+        pulse_text.TextError { msg } => { put_error(msg, mut err); TEXT_ERROR },
+        std.Malformed { at } => { put_error("Invalid chat UTF-8", mut err); TEXT_ERROR },
+        std.json.Bad { .. } => { put_error("Invalid chat messages", mut err); TEXT_ERROR },
+    }
+}
+
+// Export the byte vocabulary once so generation can decode by range.
+@export("pulse_vocab")
+pub fn vocab(hdr: [u64], b8: [u8], b32: [u32], b64: [u64], mut bytes: [u8], mut ranges: [u32], mut err: [u8]) -> u32 {
+    try {
+        let t = plasma_tok.Tok.from_parts_with(hdr, b8, b32, b64, true)?
+        if bytes.len() != t.vocab.arena.len() || ranges.len() != t.vocab.tstart.len() * 2 { return TEXT_ERROR }
+        for i in 0..bytes.len() { bytes[i] = t.vocab.arena[i] }
+        for i in 0..ranges.len() / 2 {
+            ranges[2 * i] = t.vocab.tstart[i]
+            ranges[2 * i + 1] = t.vocab.tlen[i]
+        }
+        0
+    } catch {
+        plasma_tok.LoadError { msg } => { put_error(msg, mut err); TEXT_ERROR }
+    }
+}
+
+@export("pulse_sample")
+pub fn sample(mut state: [u64], logits: [f32], entries: [pulse_text.Logit], temperature: f32, top_p: f32, top_k: u32, mut cands: [pulse_text.Logit], mut probs: [f64]) -> u32 {
+    let rng = pulse_text.Rng.seeded(state[0])
+    let params = pulse_text.SampleParams { temperature, top_p, top_k }
+    try {
+        let id: u32 = if entries.len() > 0 {
+            pulse_text.sample_topk_into(mut rng, entries, params, mut cands, mut probs)?
+        } else {
+            pulse_text.sample_logits_into(mut rng, logits, params, mut cands, mut probs)?
+        }
+        state[0] = rng.state
+        id
+    } catch {
+        pulse_text.TextError { msg } => { TEXT_ERROR }
+    }
+}

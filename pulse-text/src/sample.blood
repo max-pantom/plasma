@@ -13,6 +13,7 @@ namespace pulse_text
 // - Zero heap allocations per token after warm-up (scratch buffers are reused).
 
 /// A candidate token id and its unnormalized logit score.
+@repr(C)
 @derive(Copy, Eq)
 pub struct Logit {
     pub id: u32
@@ -105,7 +106,7 @@ pub fn argmax_topk(entries: [Logit]) -> u32 fails { TextError } {
 }
 
 /// Sifts down element at `root` in a min-heap (worst element at root according to `logit_better`).
-priv fn minheap_sift_down(mut xs: Vec<Logit>, start: u64, end: u64) {
+priv fn minheap_sift_down(mut xs: [Logit], start: u64, end: u64) {
     let root: u64 = start
     loop {
         let left: u64 = root * 2 + 1
@@ -125,8 +126,7 @@ priv fn minheap_sift_down(mut xs: Vec<Logit>, start: u64, end: u64) {
 
 /// In-place heapsort placing the best logits first (descending score, ascending id on ties).
 /// Guaranteed O(n log n) worst-case, zero recursion, zero heap allocations.
-priv fn sort_cands_desc(mut xs: Vec<Logit>) {
-    let n: u64 = xs.len()
+priv fn sort_cands_desc(mut xs: [Logit], n: u64) {
     if n <= 1 { return }
     // Build a min-heap (worst element at index 0), then repeatedly swap root to the back.
     let start: u64 = n / 2
@@ -194,8 +194,8 @@ pub fn Sampler.new(seed: u64) -> Sampler {
 pub fn Sampler.with_capacity(seed: u64, cap: u64) -> Sampler {
     Sampler {
         rng: Rng.seeded(seed)
-        cands: Vec.with_capacity<Logit>(cap)
-        probs: Vec.with_capacity<f64>(cap)
+        cands: Vec.filled(cap, Logit { id: 0, score: 0.0 })
+        probs: Vec.filled(cap, 0.0)
     }
 }
 
@@ -204,25 +204,24 @@ pub fn Sampler.reseed(mut s: Sampler, seed: u64) {
 }
 
 /// Samples from `s.cands[0..m]` which must already be non-empty, NaN-free, and sorted best-first.
-priv fn Sampler.sample_sorted_cands(mut s: Sampler, m: u64, params: SampleParams) -> u32 {
+priv fn sample_sorted_cands(mut rng: Rng, cands: [Logit], mut probs: [f64], m: u64, params: SampleParams) -> u32 {
     let temp: f64 = params.temperature.to_f64()
     let tp: f64 = if params.top_p.is_nan() || params.top_p > 1.0 { 1.0 } else { params.top_p.to_f64() }
 
     // Because cands[0..m] is sorted best-first and NaN-free, cands[0].score is the maximum.
-    let top_score: f32 = s.cands[0].score
+    let top_score: f32 = cands[0].score
     let has_pos_inf: bool = top_score.is_infinite() && top_score > 0.0
     let has_finite: bool = top_score.is_finite()
     let max_score: f64 = top_score.to_f64()
 
-    s.probs.clear()
     let total: f64 = 0.0
     for i in 0..m {
-        let w: f64 = score_weight(s.cands[i].score, max_score, temp, has_pos_inf, has_finite)
-        s.probs.push(w)
+        let w: f64 = score_weight(cands[i].score, max_score, temp, has_pos_inf, has_finite)
+        probs[i] = w
         total += w
     }
     if total <= 0.0 || total.is_nan() {
-        return s.cands[0].id
+        return cands[0].id
     }
 
     // Apply top-p (nucleus) cutoff: keep the shortest prefix whose cumulative weight >= tp * total.
@@ -233,29 +232,53 @@ priv fn Sampler.sample_sorted_cands(mut s: Sampler, m: u64, params: SampleParams
         let cum: f64 = 0.0
         cutoff = 0
         for i in 0..m {
-            cum += s.probs[i]
+            cum += probs[i]
             cutoff = i + 1
             if cum >= target { break }
         }
         nucleus_sum = cum
     }
 
-    let u: f64 = s.rng.unit_f64() * nucleus_sum
+    let u: f64 = rng.unit_f64() * nucleus_sum
     let acc: f64 = 0.0
     let last_nz: u64 = 0
     for i in 0..cutoff {
-        let w: f64 = s.probs[i]
+        let w: f64 = probs[i]
         if w > 0.0 {
             last_nz = i
             acc += w
-            if acc > u { return s.cands[i].id }
+            if acc > u { return cands[i].id }
         }
     }
-    s.cands[last_nz].id
+    cands[last_nz].id
+}
+
+// The public Sampler keeps ownership of native scratch. The slice-based
+// entry points also let WASM callers own scratch across exported calls.
+fn Sampler.ensure_scratch(mut s: Sampler, size: u64) {
+    if s.cands.len() < size { s.cands = Vec.filled(size, Logit { id: 0, score: 0.0 }) }
+    if s.probs.len() < size { s.probs = Vec.filled(size, 0.0) }
+}
+
+pub fn Sampler.sample_logits(mut s: Sampler, logits: [f32], params: SampleParams) -> u32 fails { TextError } {
+    if !is_greedy(params) && (params.top_k > 0 || params.top_p < 1.0) {
+        let size = if params.top_k == 0 { logits.len() } else { std.num.min(params.top_k.to_u64(), logits.len()) }
+        s.ensure_scratch(size)
+    }
+    let cands = s.cands.slice_mut(0, s.cands.len())
+    let probs = s.probs.slice_mut(0, s.probs.len())
+    sample_logits_into(mut s.rng, logits, params, mut cands, mut probs)?
+}
+
+pub fn Sampler.sample_topk(mut s: Sampler, entries: [Logit], params: SampleParams) -> u32 fails { TextError } {
+    if !is_greedy(params) { s.ensure_scratch(entries.len()) }
+    let cands = s.cands.slice_mut(0, s.cands.len())
+    let probs = s.probs.slice_mut(0, s.probs.len())
+    sample_topk_into(mut s.rng, entries, params, mut cands, mut probs)?
 }
 
 /// Samples a token id from a full logits slice `[f32]`.
-pub fn Sampler.sample_logits(mut s: Sampler, logits: [f32], params: SampleParams) -> u32 fails { TextError } {
+pub fn sample_logits_into(mut rng: Rng, logits: [f32], params: SampleParams, mut cands: [Logit], mut probs: [f64]) -> u32 fails { TextError } {
     let n: u64 = logits.len()
     if n == 0 {
         fail text_error("pulse-text: cannot sample from empty logits")
@@ -294,7 +317,7 @@ pub fn Sampler.sample_logits(mut s: Sampler, logits: [f32], params: SampleParams
         if total <= 0.0 || total.is_nan() {
             return argmax_logits(logits)?
         }
-        let u: f64 = s.rng.unit_f64() * total
+        let u: f64 = rng.unit_f64() * total
         let acc: f64 = 0.0
         let last_nz: u32 = 0
         for i in 0..n {
@@ -309,45 +332,49 @@ pub fn Sampler.sample_logits(mut s: Sampler, logits: [f32], params: SampleParams
     }
 
     // Top-k heap path: O(N log k), keeping only the best `k` non-NaN entries.
-    s.cands.clear()
     let k: u64 = params.top_k.to_u64()
+    let required = if k == 0 { n } else { std.num.min(k, n) }
+    if cands.len() < required || probs.len() < required { fail text_error("pulse-text: sampling scratch is too small") }
+    let used: u64 = 0
     if k > 0 && k < n {
         for i in 0..n {
             let v: f32 = logits[i]
             if v.is_nan() { continue }
             let cand: Logit = Logit { id: i.to_u32(), score: v }
-            if s.cands.len() < k {
-                s.cands.push(cand)
-                if s.cands.len() == k {
+            if used < k {
+                cands[used] = cand
+                used += 1
+                if used == k {
                     let st: u64 = k / 2
                     while st > 0 {
                         st -= 1
-                        minheap_sift_down(mut s.cands, st, k)
+                        minheap_sift_down(mut cands, st, k)
                     }
                 }
-            } else if logit_better(cand, s.cands[0]) {
-                s.cands[0] = cand
-                minheap_sift_down(mut s.cands, 0, k)
+            } else if logit_better(cand, cands[0]) {
+                cands[0] = cand
+                minheap_sift_down(mut cands, 0, k)
             }
         }
     } else {
         for i in 0..n {
             let v: f32 = logits[i]
             if !v.is_nan() {
-                s.cands.push(Logit { id: i.to_u32(), score: v })
+                cands[used] = Logit { id: i.to_u32(), score: v }
+                used += 1
             }
         }
     }
 
-    if s.cands.len() == 0 {
+    if used == 0 {
         return 0
     }
-    sort_cands_desc(mut s.cands)
-    s.sample_sorted_cands(s.cands.len(), params)
+    sort_cands_desc(mut cands, used)
+    sample_sorted_cands(mut rng, cands, mut probs, used, params)
 }
 
 /// Samples a token id from a pre-filtered top-k candidate list `[Logit]` (need not be sorted).
-pub fn Sampler.sample_topk(mut s: Sampler, entries: [Logit], params: SampleParams) -> u32 fails { TextError } {
+pub fn sample_topk_into(mut rng: Rng, entries: [Logit], params: SampleParams, mut cands: [Logit], mut probs: [f64]) -> u32 fails { TextError } {
     if entries.len() == 0 {
         fail text_error("pulse-text: cannot sample from empty top-k list")
     }
@@ -355,19 +382,21 @@ pub fn Sampler.sample_topk(mut s: Sampler, entries: [Logit], params: SampleParam
         return argmax_topk(entries)?
     }
 
-    s.cands.clear()
+    if cands.len() < entries.len() || probs.len() < entries.len() { fail text_error("pulse-text: sampling scratch is too small") }
+    let used: u64 = 0
     for i in 0..entries.len() {
         if !entries[i].score.is_nan() {
-            s.cands.push(entries[i])
+            cands[used] = entries[i]
+            used += 1
         }
     }
-    if s.cands.len() == 0 {
+    if used == 0 {
         return argmax_topk(entries)?
     }
-    sort_cands_desc(mut s.cands)
-    let m: u64 = s.cands.len()
+    sort_cands_desc(mut cands, used)
+    let m: u64 = used
     if params.top_k > 0 && params.top_k.to_u64() < m {
         m = params.top_k.to_u64()
     }
-    s.sample_sorted_cands(m, params)
+    sample_sorted_cands(mut rng, cands, mut probs, m, params)
 }

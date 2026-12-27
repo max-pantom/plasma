@@ -18,6 +18,8 @@ export async function createDevice(
     manifestUrl = new URL('../kernels/manifest.json', import.meta.url),
     maxCommands = 2048,
     features = [],
+    optionalFeatures = [],
+    bindingLimit,
     onLost,
   } = {},
 ) {
@@ -30,11 +32,15 @@ export async function createDevice(
   const requiredLimits = {}
   for (const key of ['maxBufferSize', 'maxStorageBufferBindingSize'])
     requiredLimits[key] = Math.min(adapter.limits[key], 0xfffffffc)
+  if (bindingLimit !== undefined)
+    requiredLimits.maxStorageBufferBindingSize = Math.min(requiredLimits.maxStorageBufferBindingSize, bindingLimit)
   const device = await adapter.requestDevice({
     requiredLimits,
-    requiredFeatures: features,
+    requiredFeatures: [...new Set([...features, ...optionalFeatures.filter(f => adapter.features.has(f))])],
   })
   const api = new Capillary(device, memory)
+  api.adapter = adapter.info
+  api.onLost = onLost
   device.lost.then((info) => {
     if (api.error) return
     api.destroy(
@@ -42,7 +48,6 @@ export async function createDevice(
         'Capillary: WebGPU device lost: ' + info.reason + ' ' + info.message,
       ),
     )
-    onLost?.(api.error)
   })
   device.addEventListener('uncapturederror', (event) =>
     api.destroy(event.error),
@@ -53,6 +58,7 @@ export async function createDevice(
     let width = 0
     for (const k of manifest.kernels ?? manifest) {
       if (k.requires?.some((f) => !device.features.has(f))) continue
+      if (k.languageFeatures?.some(f => !navigator.gpu.wgslLanguageFeatures?.has(f))) continue
       check(
         Number.isInteger(k.id) &&
           k.id >= 0 &&
@@ -64,10 +70,16 @@ export async function createDevice(
       const count = k.bindings.length - Number(fields > 0)
       const code = await (await source(new URL(k.file, url))).text()
       const module = device.createShaderModule({ code, label: k.name })
-      const pipeline = await device.createComputePipelineAsync({
-        layout: 'auto',
-        compute: { module, entryPoint: k.entry, constants: k.constants ?? {} },
-      })
+      let pipeline
+      try {
+        pipeline = await device.createComputePipelineAsync({
+          layout: 'auto',
+          compute: { module, entryPoint: k.entry, constants: k.constants ?? {} },
+        })
+      } catch (error) {
+        if (k.requires?.length) continue
+        throw error
+      }
       api.kernels.set(k.id, {
         pipeline,
         layout: pipeline.getBindGroupLayout(0),
@@ -266,7 +278,7 @@ class Capillary {
     this.submit(this.encode(ptr, length))
   }
 
-  encode(ptr, length) {
+  encode(ptr, length, capture, timing) {
     this.ready()
     const w = this.words
     let p = ptr / 4
@@ -280,7 +292,13 @@ class Capillary {
       'invalid list',
     )
     const encoder = this.device.createCommandEncoder()
-    const pass = encoder.beginComputePass()
+    if (timing && !this.timer) {
+      const queries = this.device.createQuerySet({ type: 'timestamp', count: 2 })
+      const resolved = this.make(16, GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC)
+      this.timer = { queries, resolved, writes: { querySet: queries, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 } }
+    }
+    let pass = timing ? encoder.beginComputePass({ timestampWrites: this.timer.writes }) : encoder.beginComputePass()
+    let checkpoint = 0
     let slot = 0,
       used = 0
     while (p < end) {
@@ -309,6 +327,12 @@ class Capillary {
       }
       pass.dispatchWorkgroups(x, y, z)
       slot++
+      if (capture && capture[checkpoint]?.after === slot) {
+        pass.end()
+        const { source, target, offset, size } = capture[checkpoint++]
+        encoder.copyBufferToBuffer(this.range(source, 0, size), 0, this.range(target, offset, size), offset, size)
+        pass = encoder.beginComputePass()
+      }
     }
     pass.end()
     if (used)
@@ -322,7 +346,7 @@ class Capillary {
     this.submission[0] = null
   }
 
-  async read(handle, offset, size, ptr, listPtr, listWords) {
+  async read(handle, offset, size, ptr, listPtr, listWords, capture, metrics) {
     this.ready()
     check(!this.busy, 'read already pending')
     const buffer = this.range(handle, offset, size)
@@ -330,43 +354,71 @@ class Capillary {
       Number.isInteger(ptr) && ptr >= 0 && ptr + size <= this.bytes.length,
       'invalid WASM destination',
     )
-    if (!this.stage || this.stage.size < size) {
+    const timing = metrics && this.device.features.has('timestamp-query')
+    const ts = round(size, 8)
+    const stageSize = timing ? ts + 16 : size
+    if (!this.stage || this.stage.size < stageSize) {
       if (this.stage) {
         this.gpuBytes -= this.stage.size
         this.stage.destroy()
       }
       this.stage = this.make(
-        size,
+        stageSize,
         GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
       )
     }
+    const staging = this.stage
+    const encodeStart = metrics && performance.now()
     const encoder =
       listPtr === undefined
         ? this.device.createCommandEncoder()
-        : this.encode(listPtr, listWords)
-    encoder.copyBufferToBuffer(buffer, offset, this.stage, 0, size)
+        : this.encode(listPtr, listWords, capture, timing)
+    encoder.copyBufferToBuffer(buffer, offset, staging, 0, size)
+    if (timing) {
+      const { queries, resolved } = this.timer
+      encoder.resolveQuerySet(queries, 0, 2, resolved, 0)
+      encoder.copyBufferToBuffer(resolved, 0, staging, ts, 16)
+    }
+    const submitStart = metrics && performance.now()
     this.submit(encoder)
+    const waitStart = metrics && performance.now()
     this.busy = true
     try {
-      await this.stage.mapAsync(GPUMapMode.READ, 0, size)
+      await staging.mapAsync(GPUMapMode.READ, 0, stageSize)
+      const mappedAt = metrics && performance.now()
       this.ready()
-      this.bytes.set(new Uint8Array(this.stage.getMappedRange(0, size)), ptr)
+      const mapped = staging.getMappedRange(0, stageSize)
+      this.bytes.set(new Uint8Array(mapped, 0, size), ptr)
+      if (metrics) {
+        metrics.encodeMs = submitStart - encodeStart
+        metrics.submitMs = waitStart - submitStart
+        metrics.waitMs = mappedAt - waitStart
+        metrics.gpuMs = null
+        if (timing) {
+          const stamps = new DataView(mapped)
+          metrics.gpuMs = Number(stamps.getBigUint64(ts + 8, true) - stamps.getBigUint64(ts, true)) / 1e6
+        }
+        metrics.readCopyMs = performance.now() - mappedAt
+      }
     } catch (error) {
       throw this.error ?? error
     } finally {
-      this.stage.unmap()
+      staging.unmap()
       this.busy = false
     }
   }
 
-  destroy(error = Error('Capillary: device destroyed')) {
+  destroy(error) {
     if (this.error) return
-    this.error = error
+    this.error = error ?? Error('Capillary: device destroyed')
+    this.timer?.queries.destroy()
     this.device.destroy()
     this.memory = this.words = this.bytes = this.params = null
+    this.timer = this.uniform = this.stage = null
     this.buffers.clear()
     this.kernels.clear()
     this.slots.length = 0
     this.gpuBytes = 0
+    if (error) this.onLost?.(error)
   }
 }

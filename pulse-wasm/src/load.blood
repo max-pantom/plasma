@@ -1,0 +1,87 @@
+namespace pulse_wasm
+
+fn put_error(msg: str, mut err: [u8]) {
+    let n = std.num.min(msg.len(), err.len() - 1)
+    for i in 0..n { err[i] = msg.byte(i) }
+    err[n] = 0
+}
+
+// Header words: vocabulary, layer count, effective context and batch, EOS,
+// buffer count, shard count, then the byte length of each plan buffer.
+// Shard words: tensor index, source format, row base/count, source offset
+// (low/high), source size, converted data bytes and converted scale bytes.
+@export("pulse_layout")
+pub fn layout(prefix: [u8], file_bytes: u64, context: u32, batch: u32, limit: u32, groups: u32, mut header: [u32], mut shards: [u32], mut name: [u8], mut err: [u8]) -> u32 {
+    try {
+        let .Some(g) = pulse.parse_gguf(prefix, file_bytes)? else { return 0 }
+        let seq = std.num.min(context.to_u64(), g.hp.context_length)
+        let plan = pulse.Plan.new(g, seq, std.num.min(batch.to_u64(), seq))?
+        if plan.head_dim > 256 || plan.n_heads > groups.to_u64() {
+            fail pulse.PulseError { msg: "GGUF model exceeds the attention kernel limits" }
+        }
+        header[0] = plan.n_vocab.to_u32()
+        header[1] = plan.n_layers.to_u32()
+        header[2] = plan.max_seq.to_u32()
+        header[3] = plan.max_batch.to_u32()
+        header[4] = g.tok.eos.unwrap_or(4294967295).to_u32()
+        header[5] = plan.buffers.len().to_u32()
+        for i in 0..plan.buffers.len() { header[7 + i] = plan.buffers[i].byte_len().to_u32() }
+        put_error(g.hp.name, mut name)
+        let p: u64 = 0
+        for i in 0..g.tensors.len() {
+            let t: view pulse.TensorDesc = g.tensors[i]
+            let l = pulse.gpu_layout(t)
+            if t.n_dims == 2 && l.store == .F32 {
+                fail pulse.PulseError { msg: "Pulse WebGPU needs Q4_0 or Q8_0 matrix weights" }
+            }
+            let row_bytes = l.row_data_len()
+            let scale_bytes: u64 = if l.store == .F32 { 0 } else { l.ne0 / 32 * 2 }
+            let source_row = t.byte_len / t.ne1
+            let ceiling = std.num.min(limit.to_u64(), groups.to_u64() * 4 * row_bytes)
+            let rows = pulse.row_splits(l, ceiling)?
+            for pair in rows {
+                let (base, count) = pair
+                if p + 9 > shards.len() { fail pulse.PulseError { msg: "GGUF has too many weight shards" } }
+                let offset = t.offset + base * source_row
+                shards[p] = i.to_u32()
+                shards[p + 1] = t.ggml_type
+                shards[p + 2] = base.to_u32()
+                shards[p + 3] = count.to_u32()
+                shards[p + 4] = (offset & 4294967295).to_u32()
+                shards[p + 5] = (offset >> 32).to_u32()
+                shards[p + 6] = (count * source_row).to_u32()
+                shards[p + 7] = (count * row_bytes).to_u32()
+                shards[p + 8] = pulse.pad4(count * scale_bytes).to_u32()
+                p += 9
+            }
+        }
+        header[6] = (p / 9).to_u32()
+        1
+    } catch {
+        pulse.PulseError { msg } => { put_error(msg, mut err); 2 }
+    }
+}
+
+// Chunks end on complete f32/f16 values or pairs of quantization blocks,
+// except at the end of a shard where Splitter pads an odd scale.
+@export("pulse_convert")
+pub fn convert(src: [u8], ty: u32, mut data: [u8], mut scales: [u8]) -> u32 {
+    let store: pulse.Store = if ty == 2 { .Q4_0 } else if ty == 8 { .Q8_0 } else { .F32 }
+    let unit: u64 = if ty == 2 { 18 } else if ty == 8 { 34 } else if ty == 0 { 4 } else { 2 }
+    let elems: u64 = src.len() / unit * (if store == .F32 { 1 } else { 32 })
+    let split = pulse.Splitter.new(ty, store, elems)
+    let d = std.bytes.Bytes.with_capacity(data.len())
+    let s = std.bytes.Bytes.with_capacity(scales.len())
+    try {
+        split.feed(src, mut s, mut d)?
+        if !split.complete() || d.len() != data.len() || s.len() != scales.len() { return 0 }
+        let dv = d.view_of()
+        let sv = s.view_of()
+        for i in 0..dv.len() { data[i] = dv[i] }
+        for i in 0..sv.len() { scales[i] = sv[i] }
+        1
+    } catch {
+        pulse.PulseError { msg } => { 0 }
+    }
+}
+
