@@ -115,6 +115,48 @@ fn push_cp(mut out: Vec<u8>, cp: u32) {
     else { out.push((240 | (cp >> 18)).to_u8()); out.push((128 | ((cp >> 12) & 63)).to_u8()); out.push((128 | ((cp >> 6) & 63)).to_u8()); out.push((128 | (cp & 63)).to_u8()) }
 }
 
+fn put_range(mut out: Vec<u8>, d: [u8], a: u64, b: u64) {
+    if b > a {
+        let at: u64 = out.len()
+        out.resize_u8(at + (b - a), 0)
+        out.copy_from_slice(at, d, a, b - a)
+    }
+}
+
+/// Appends to `out` the NFC form of valid UTF-8 `d`, normalizing only the stretches that need it. Returns false (and leaves `out` untouched) when no code point
+/// of `d` can change, so the caller can use `d` itself.
+/// Exactness: NFC never reorders or composes across an ASCII byte, because an ASCII character is a starter (ccc 0) that is never the second member of a
+/// composition pair; so cutting right before an ASCII byte splits the input into pieces whose NFC forms simply concatenate. Each maximal run of non-ASCII
+/// bytes, together with the one ASCII character before it (a starter that a following combining mark may compose with), is therefore normalized on its own
+/// when the run holds a code point that may change, and everything else is copied. Differential-tested against whole-input normalization.
+pub fn NfcV.normalize_sparse(t: NfcV, d: [u8], mut out: Vec<u8>, mut cps: Vec<u32>, mut res: Vec<u32>) -> bool {
+    let n: u64 = d.len()
+    let copied: u64 = 0
+    let i: u64 = 0
+    let any: bool = false
+    while i < n {
+        // next non-ASCII byte
+        while i < n && d[i] < 128 { i += 1 }
+        if i >= n { break }
+        let b: u64 = i + 1
+        while b < n && d[b] >= 128 { b += 1 }
+        if t.needs_work(d[i..b]) {
+            if !any {
+                any = true
+                out.reserve_u8(n + n / 4 + 16)
+            }
+            let s0: u64 = if i == 0 { 0 } else { i - 1 }
+            put_range(mut out, d, copied, s0)
+            t.normalize_with(d[s0..b], mut out, mut cps, mut res)
+            copied = b
+        }
+        i = b
+    }
+    if !any { return false }
+    put_range(mut out, d, copied, n)
+    true
+}
+
 /// Appends the NFC form of valid UTF-8 `d` to `out`.
 pub fn NfcV.normalize(t: NfcV, d: [u8], mut out: Vec<u8>) {
     let cps: Vec<u32> = Vec.with_capacity<u32>(d.len())

@@ -141,9 +141,12 @@ pub fn valid_prefix(d: [u8]) -> u64 {
 }
 
 fn encode_plain(t: Tok, d0: [u8], mut out: Vec<u32>, mut s: Scratch) {
-    if t.nfc && t.nfc_tab.needs_work(d0) {
+    let changed: bool = false
+    if t.nfc {
         s.norm.clear()
-        t.nfc_tab.normalize_with(d0, mut s.norm, mut s.cp1, mut s.cp2)
+        changed = t.nfc_tab.normalize_sparse(d0, mut s.norm, mut s.cp1, mut s.cp2)
+    }
+    if changed {
         let tmp: Vec<u8> = std.mem.take(mut s.norm)
         encode_pieces(t, tmp.view_of(), mut out, mut s)
         s.norm = tmp
@@ -254,7 +257,18 @@ fn encode_text(t: Tok, d: [u8], special: u8, mut out: Vec<u32>, mut s: Scratch) 
     if !set.any { encode_plain(t, d, mut out, mut s); return }
     let start: u64 = 0
     let i: u64 = 0
+    // Every special token of the supported vocabularies starts with '<': when only one byte can start one, jump between its occurrences with the SIMD byte search.
+    let fb: u64 = 256
+    if d.len() >= 256 {
+        let cnt: u64 = 0
+        for b in 0..256 { if set.first[b] != 0 { cnt += 1; fb = b } }
+        if cnt != 1 { fb = 256 }
+    }
     while i < d.len() {
+        if fb != 256 {
+            i = d.find_byte(i, d.len(), fb.to_u8())
+            if i >= d.len() { break }
+        }
         if set.first[d[i].to_u64()] != 0 {
             let m: u64 = set.match_at(t.vocab, d, i)
             let id: u32 = (m & 4294967295).to_u32()

@@ -184,6 +184,26 @@
    "equivalence": "PASS",
    "kept": true,
    "note": "WASM >= 0.8x native missed (0.27-0.68x)"
+  },
+  {
+   "n": 7,
+   "idea": "sparse NFC (normalize only non-ASCII runs + 1 preceding ASCII char) and SIMD special-token scan (single first byte)",
+   "kind": "rethink",
+   "before": {
+    "qwen2.5": 98.3,
+    "llama3": 117.9,
+    "gpt2-json": 137.8,
+    "cl100k": 137.1
+   },
+   "after": {
+    "qwen2.5": 137.8,
+    "llama3": 135.6,
+    "gpt2-json": 160.9,
+    "cl100k": 131.3
+   },
+   "unit": "MB/s, 1 thread, 30 MB wikitext, interleaved median of 3, load 2.9-4.4",
+   "equivalence": "PASS (120k adversarial NFC strings vs HF, locked, unit)",
+   "kept": true
   }
  ],
  "extra": []
