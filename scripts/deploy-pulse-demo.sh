@@ -1,8 +1,8 @@
 #!/bin/sh
 # Assembles demo-pulse/dist and deploys it to the Cloudflare Pages project `plasma-pulse-demo`.
 # Credentials come from the environment (CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID) or a gitignored `.env.local`.
-# Model weights (~429 MB GGUF) are NOT bundled here because Cloudflare Pages has a 25 MB per-file limit;
-# the page fetches them cross-origin from Hugging Face and caches them in the browser.
+# Model weights are NOT bundled here because Cloudflare Pages has a 25 MB per-file limit; the page fetches
+# them (about 284 MB of the 429 MB GGUF) cross-origin from Hugging Face and caches them in the browser.
 # Use `--build-only` to assemble demo-pulse/dist without deploying.
 set -eu
 BUILD_ONLY=0

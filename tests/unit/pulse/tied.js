@@ -4,7 +4,7 @@ async function checkTied({ fileBytes, standaloneBytes }) {
   const OUTPUT_GPU = 136134656 + 8508416; // Q8_0 output.weight: data and scales
   const RANGE_BYTES = fileBytes - 144643072 + (6029312 - 5947744);
   const assert = (ok, message) => { if (!ok) throw Error(message); };
-  const cases = await (await fetch("/reference/cases.json")).json();
+  const cases = await (await fetch("/reference-tied/cases.json")).json();
   const prompts = [Uint32Array.of(785, 6722, 315, 9625, 374), ...[1, 10, 11].map(i => Uint32Array.from(cases[i].ids))];
   const options = { wasmUrl: "/pulse.wasm", tokenizerUrl: "/vocab/qwen2.5.tokenizer.json",
     cacheWeights: false, subgroups: false, contextLength: 512 };
@@ -27,7 +27,7 @@ async function checkTied({ fileBytes, standaloneBytes }) {
     logits.reduce((max, value, j) => Math.max(max, Math.abs(value - b.logits[i][j])), 0)));
   const identical = (a, b, what) => assert(peak(a, b) === 0 && a.ids === b.ids, `${what}: logits differ by ${peak(a, b)}`);
 
-  const full = await probe("/model.gguf");
+  const full = await probe("/model.gguf", { tiedOutput: false });
   const range = await probe("/model.gguf", { tiedOutput: true });
   console.log(JSON.stringify({ eightBit: { gpuBytes: full.gpuBytes, downloadBytes: full.downloadBytes, text: full.text },
     tied: { gpuBytes: range.gpuBytes, downloadBytes: range.downloadBytes, text: range.text }, logitsPeakBetweenVariants: peak(full, range) }));
@@ -39,6 +39,10 @@ async function checkTied({ fileBytes, standaloneBytes }) {
   console.log("range requests", JSON.stringify(range.requests.map(r => r.range)));
   assert(range.requests.every(r => r.range) &&
     range.requests.at(-1).range === `bytes=150590816-${fileBytes - 1}`, "Unexpected range requests");
+
+  const unset = await probe("/model.gguf");
+  identical(range, unset, "load() without tiedOutput");
+  assert(unset.downloadBytes === RANGE_BYTES && unset.gpuBytes === range.gpuBytes, "The default load is not the tied one");
 
   const standalone = await probe("/standalone.gguf");
   identical(range, standalone, "standalone tied file");
@@ -79,7 +83,8 @@ async function checkTied({ fileBytes, standaloneBytes }) {
   const cached = tiedOutput => probe("/model.gguf", { tiedOutput, cacheWeights: true });
   await clearWeightsCache();
   const first = await cached(true);
-  assert(!first.cached && await isWeightsCached(url, { tiedOutput: true }) && !await isWeightsCached(url),
+  assert(!first.cached && await isWeightsCached(url, { tiedOutput: true }) && await isWeightsCached(url) &&
+    !await isWeightsCached(url, { tiedOutput: false }),
     "A tied copy must not count as the whole file");
   const second = await cached(false);
   assert(!second.cached && second.downloadBytes === fileBytes, "The 8-bit load reused a tied copy");

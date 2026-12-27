@@ -1,4 +1,7 @@
-async function run({ full, subgroup, f16, split, tied = false }) {
+async function run({ full, subgroup, f16, split, tied }) {
+  if (typeof tied !== "boolean") throw Error("Say which output layer to test");
+  // The CPU fixtures of the two variants are separate.
+  const fixtures = tied ? "/reference-tied/" : "/reference/";
   const { load } = await import("/pulse-wasm/js/pulse.js");
   let device, loss;
   let previousStage;
@@ -52,7 +55,7 @@ async function run({ full, subgroup, f16, split, tied = false }) {
       if (first.ids.length !== 3 || !first.ids.every((id, i) => id === second.ids[i]))
         throw Error(`Pulse sampling is not deterministic for topK=${topK}`);
     }
-    if (full) await compare(engine);
+    if (full) await compare(engine, fixtures);
     const timing = { promptIds: Uint32Array.from({ length: 128 }, (_, i) => promptIds[i % promptIds.length]),
       maxTokens: 24, ignoreEos: true };
     await engine.generate(timing);
@@ -131,9 +134,9 @@ async function checkContextBoundary(load, options, ids) {
   } finally { engine.unload(); }
 }
 
-async function compare(engine) {
-  const reference = await (await fetch("/reference/cases.json")).json();
-  const floats = async path => new Float32Array(await (await fetch("/reference/" + path)).arrayBuffer());
+async function compare(engine, fixtures) {
+  const reference = await (await fetch(fixtures + "cases.json")).json();
+  const floats = async path => new Float32Array(await (await fetch(fixtures + path)).arrayBuffer());
   const ids = Uint32Array.from(reference[0].ids);
   const prefillTrace = await engine.debugLogits(ids, { trace: true });
   const decodeTrace = await engine.debugLogits(ids, { trace: true, decodeLast: true });

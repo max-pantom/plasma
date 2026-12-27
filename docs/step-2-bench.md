@@ -26,24 +26,30 @@ the window in front and press one button; the page prints its JSON. Reload betwe
 
 - 13 development and 7 held-out prompts: chat, no system message, multi-turn, Python, SQL, French, Chinese, Arabic to
   Japanese, emoji, long (712 and 949 tokens), empty, one character, one that stops by itself. 48 forced tokens each.
-- **Primary reference:** llama.cpp (CPU, F32 KV cache) on the Q4_0 weights expanded to F32 with
-  `llama-quantize --allow-requantize`. All 291 tensors are bit-identical to dequantizing the Q4_0 file.
+- The reference model is the engine's default: output tied to the 4-bit embedding (`tiedOutput: true`). The runner does
+  not cover `tiedOutput: false`; `tests/unit/pulse/run.sh --full` does, against the Blood CPU reference.
+- **Primary reference:** llama.cpp (CPU, F32 KV cache) on the tied Q4_0 weights expanded to F32 with
+  `llama-quantize --allow-requantize`: every tensor is bit-identical to dequantizing the Q4_0 file, and there is no
+  separate output tensor, so llama.cpp projects with the dequantized embedding.
 - **Cross-check:** Transformers 4.57.3 on CPU, every GGUF tensor dequantized to f32, teacher-forced. It agrees with the
-  primary on 914/914 greedy steps.
-- **Secondary, information only:** llama.cpp on the Q4_0 file. Metal agrees 914/914. CPU rounds activations to 8 bits and
+  primary on 913/914 greedy steps (the one difference has a logit regret of 0.0004).
+- **Secondary, information only:** llama.cpp on the tied Q4_0 file. Metal agrees on 883 of 884 compared steps (the one
+  difference is an exact tie). CPU rounds activations to 8 bits and
   diverges on several prompts (builder C found the same independently), so it is not a reference.
 - Ids come from the reference tokenizer with the model's chat template, and llama.cpp's tokenizer agrees on every prompt.
 
 ### Tolerance (`tolerance.json`, chosen before any engine output)
 
+The limits were chosen on the 8-bit output references and are unchanged. The measured columns are for the tied ones.
+
 | check | rule | primary vs exact | llama.cpp CPU on Q4_0 |
 |---|---|---|---|
-| top-50 logit max abs difference | <= 0.10 | 0.028 | 0.455 |
+| top-50 logit max abs difference | <= 0.10 | 0.028 | 0.446 |
 | RMSE over the vocabulary | <= 0.03 | 0.009 | 0.188 |
-| Pearson over the vocabulary | >= 0.9999 | 0.999997 | 0.99883 |
-| greedy divergence | only if the reference's margin between its token and ours <= 0.05; then the reference token is forced and comparison continues; <= 2 per prompt, <= 8 per run | 0 | regret up to 0.43 |
+| Pearson over the vocabulary | >= 0.9999 | 0.999997 | 0.99884 |
+| greedy divergence | only if the reference's margin between its token and ours <= 0.05; then the reference token is forced and comparison continues; <= 2 per prompt, <= 8 per run | regret up to 0.0004 | regret up to 0.25 |
 
-11 of the 914 reference steps have a top-two margin of 0.05 or less, so these are the only places a tie can occur.
+15 of the 914 reference steps have a top-two margin of 0.05 or less, so these are the only places a tie can occur.
 
 Also checked: `messages` gives the same prompt ids and output as `promptIds`; streamed ids and text equal the result;
 finish reasons; abort; seeded sampling repeats; greedy is unchanged after sampling. Held-out results are totals only.
@@ -66,7 +72,7 @@ finish reasons; abort; seeded sampling repeats; greedy is unchanged after sampli
 | load ms | `load()` call to resolved; new browser and empty profile each time, files over loopback (no network) |
 | ready ms | `load()` call to the first token of a first request (includes lazy shader compilation) |
 | peak memory | largest sum of `phys_footprint` over all browser processes, sampled every 100 ms; includes Metal buffers and staging copies |
-| download | each file fetched once: weights, tokenizer and config, engine (all JS minified with esbuild, then gzip -9) |
+| download | bytes served, each file counted once (a file read in ranges counts the ranges sent): weights, tokenizer and config, engine (all JS minified with esbuild, then gzip -9) |
 
 With `plasma` and `webllm` together, both are loaded in two tabs of one browser and the samples alternate between them.
 Load and memory come from separate one-tool sessions, also taking turns. Chromium is launched without
@@ -101,14 +107,15 @@ backend answers "The capital of France is Paris." and `q4` on WebGPU does too.
 |---|---|---|---|
 | layer weights | 4 bit, groups of 32, f16 scale (4.5 bits/weight) | 4 bit, groups of 32, f16 scale (4.5) | 4 bit, blocks of 32, f32 scale (5.0) |
 | embedding | Q4_0, 77 MB | 4 bit, one copy, tied | f32, 544 MB, tied |
-| output matrix | **separate Q8_0, 136 MB data + 8.5 MB scales** | the 4-bit embedding (77 MB) | the f32 embedding (544 MB) |
+| output matrix | the 4-bit embedding (77 MB), tied | the 4-bit embedding (77 MB) | the f32 embedding (544 MB) |
 | activations | f32 (baseline) | f16 (`shader-f16`) | f32 |
-| weight download | 429 MB | 278 MB | 786 MB |
-| matrix bytes read per decode token (computed, not measured) | **about 346 MB** | **about 278 MB** | about 768 MB |
+| weight download | 284 MB | 278 MB | 786 MB |
+| matrix bytes read per decode token (computed, not measured) | **about 278 MB** | **about 278 MB** | about 768 MB |
 
-- The engine reads about **68 MB (25%) more per token than WebLLM**, all of it in the output matmul, which is 42% of its
-  bytes. It also has a more precise output layer than WebLLM. So "same quantization" is true for the layers, not the head.
-- **The "weights no larger than the rival's" target cannot be met with the official Q4_0 GGUF** (429 vs 278 MB). Meeting
-  it needs our own converted file (tied 4-bit output), which changes the reference and needs new goldens. Max's call.
+- The engine loads the official Q4_0 GGUF and by default ties the output layer to its 4-bit embedding
+  ([tied model](step-2-tied-model.md)), the same output layer form as WebLLM. `tiedOutput: false` uses the file's separate
+  Q8_0 output matrix instead (429 MB download, about 346 MB read per decode token).
+- **The download is still slightly larger than WebLLM's** (284.2 against 278.0 MB), mostly the GGUF header. Closing that
+  needs our own hosted file or a parser that skips the tokenizer tables.
 - WebLLM computes in f16, the engine's baseline in f32: WebLLM moves half the activation bytes; its logits are less exact.
 - Transformers.js `q4` reads a f32 output matrix, so it is a weak rival for decode; `q4f16` would halve that if it worked.
