@@ -27,6 +27,55 @@ async function checkTied({ fileBytes, standaloneBytes }) {
     logits.reduce((max, value, j) => Math.max(max, Math.abs(value - b.logits[i][j])), 0)));
   const identical = (a, b, what) => assert(peak(a, b) === 0 && a.ids === b.ids, `${what}: logits differ by ${peak(a, b)}`);
 
+  await clearWeightsCache();
+  for (const path of ["/changed.gguf", "/version.gguf"]) {
+    let error;
+    try {
+      await load({ ...options, modelUrl: path, cacheWeights: true, onProgress({ stage, loaded }) {
+        if (path === "/version.gguf" && stage === "download" && loaded > 10 * 1024 ** 2)
+          throw Error("abort download");
+      } });
+    } catch (e) { error = e.message; }
+    assert(path === "/changed.gguf" ? /file changed/.test(error) : error === "abort download", error);
+    assert(!await isWeightsCached(new URL(path, location.href).href), "partial cache after failure");
+  }
+  const version = () => probe("/version.gguf", { cacheWeights: true });
+  assert(!(await version()).cached && (await version()).cached, "unchanged ETag not cached");
+  await fetch("/replace");
+  assert(!(await version()).cached, "changed ETag reused stale weights");
+  await clearWeightsCache();
+
+  // Exercise the real WASM patcher and GPU with a limited adapter and
+  // a shader fault that is invisible to short verification prompts.
+  const adapter = await navigator.gpu.requestAdapter();
+  if (adapter.features.has("subgroups")) {
+    const proto = Object.getPrototypeOf(adapter.info);
+    const descriptor = Object.getOwnPropertyDescriptor(proto, "subgroupMinSize");
+    const create = GPUDevice.prototype.createShaderModule;
+    for (const minimum of [8, undefined]) {
+      let engine;
+      try {
+        Object.defineProperty(proto, "subgroupMinSize", { configurable: true, get: () => minimum });
+        if (minimum === undefined) GPUDevice.prototype.createShaderModule = function (spec) {
+          if (spec.code.includes("fn store_swiglu4") && spec.code.includes("enable subgroups"))
+            spec = { ...spec, code: spec.code.replace("= res[j];", "= select(res[j], 0.0, p.tokens > 64u);") };
+          return create.call(this, spec);
+        };
+        engine = await load({ ...options, modelUrl: "/model.gguf", subgroups: "auto", f16: false });
+        const info = engine.info();
+        assert(info.decodeSubgroups && !info.attentionSubgroups && info.prefillSubgroups === (minimum === 8),
+          "unexpected subgroup fallback " + JSON.stringify(info));
+        const { ids } = await engine.generate({ promptIds: prompts[0], maxTokens: 1 });
+        assert(ids[0] === 12095, "fallback output differs");
+      } finally {
+        engine?.unload();
+        GPUDevice.prototype.createShaderModule = create;
+        if (descriptor) Object.defineProperty(proto, "subgroupMinSize", descriptor);
+        else delete proto.subgroupMinSize;
+      }
+    }
+  }
+
   const full = await probe("/model.gguf", { tiedOutput: false });
   const range = await probe("/model.gguf", { tiedOutput: true });
   console.log(JSON.stringify({ eightBit: { gpuBytes: full.gpuBytes, downloadBytes: full.downloadBytes, text: full.text },

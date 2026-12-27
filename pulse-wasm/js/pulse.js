@@ -10,8 +10,8 @@ const MAX_COMMANDS = 2048;
 const COMMAND_WORDS = MAX_COMMANDS * 32;
 const decoder = new TextDecoder();
 
-async function fetchAsset(url) {
-  const response = await fetch(url);
+async function fetchAsset(url, init) {
+  const response = await fetch(url, init);
   if (!response.ok) throw Error(`Pulse download failed for ${url} (HTTP ${response.status})`);
   return response;
 }
@@ -46,11 +46,18 @@ function cacheWriter(cache, key, headers) {
     .then(() => true, () => false);
   return {
     async write(bytes) {
-      if (writer) try { await writer.write(bytes); } catch { writer = null; }
+      if (writer) try { await writer.write(bytes); } catch {
+        await writer.abort().catch(() => {});
+        writer = null;
+      }
     },
     async finish(ok) {
       if (writer) await (ok ? writer.close() : writer.abort()).catch(() => {});
-      return saved;
+      // Cache.put commits atomically at EOF. Wait for rejection on abort
+      // before allowing a retry to open the same key.
+      const committed = await saved;
+      if (!ok && committed) await cache.delete(key);
+      return ok && committed;
     },
   };
 }
@@ -84,7 +91,7 @@ function wholeSource(response, save, cached) {
 }
 
 async function fetchRange(url, from, to) {
-  const response = await fetch(url, { headers: { Range: `bytes=${from}-${to - 1}` } });
+  const response = await fetch(url, { cache: "no-store", headers: { Range: `bytes=${from}-${to - 1}` } });
   if (!response.ok) throw Error(`Pulse download failed for ${url} (HTTP ${response.status})`);
   if (response.status === 200) return { response };
   const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get("content-range") ?? "");
@@ -112,8 +119,11 @@ function rangeSource(url, first, cache) {
           const [from, to] = parts ? parts.shift() ?? [size, size] : [end, Math.min(size, end + NEXT_RANGE)];
           if (from >= to) return null;
           const range = await fetchRange(url, from, to);
-          if (range.size !== undefined && (range.size !== size || range.etag !== etag))
+          const length = range.size ?? Number(range.response.headers.get("content-length"));
+          if (length !== size || range.response.headers.get("etag") !== etag) {
+            await range.response.body?.cancel();
             throw Error("Pulse model file changed during the download");
+          }
           // A server that stops honouring Range replies with the whole file:
           // discard what precedes the range and stop after it.
           skip = range.size === undefined ? from : 0;
@@ -159,6 +169,7 @@ function rangeSource(url, first, cache) {
       const stored = [[0, headerEnd], ...parts];
       this.expected = stored.reduce((sum, [from, to]) => sum + to - from, 0);
       save = cacheWriter(cache, tiedKey(url), {
+        ...(etag ? { etag } : {}),
         "x-pulse-size": String(size), "x-pulse-parts": stored.map(part => part.join("-")).join(","),
       });
       for (const bytes of header.splice(0)) await save.write(bytes);
@@ -201,16 +212,26 @@ function partialSource(response) {
 async function weightSource(url, cacheWeights, tiedOutput) {
   const cache = cacheWeights ? await globalThis.caches?.open(CACHE).catch(() => null) : null;
   const partial = tiedOutput && await cache?.match(tiedKey(url)).catch(() => null);
-  if (partial) return partialSource(partial);
-  const hit = await cache?.match(url).catch(() => null);
-  if (hit) return wholeSource(hit, null, true);
+  const hit = partial || await cache?.match(url).catch(() => null);
+  if (hit) {
+    // A failed probe (including an offline proxy) leaves the local copy usable.
+    const probe = await fetch(url, { method: "HEAD", cache: "no-store",
+      signal: AbortSignal.timeout(3000) }).catch(() => null);
+    const size = hit.headers.get("x-pulse-size") ?? hit.headers.get("content-length");
+    const length = probe?.headers.get("content-length");
+    if (!probe?.ok || ((!length || !size || length === size) &&
+        probe.headers.get("etag") === hit.headers.get("etag")))
+      return partial ? partialSource(hit) : wholeSource(hit, null, true);
+    await hit.body?.cancel();
+    await Promise.all([cache.delete(url), cache.delete(tiedKey(url))]);
+  }
   let response;
   if (tiedOutput) {
     const first = await fetchRange(url, 0, FIRST_RANGE);
     if (first.size !== undefined) return rangeSource(url, first, cache);
     // Range was ignored: stream the whole file and discard what is not needed.
     response = first.response;
-  } else response = await fetchAsset(url);
+  } else response = await fetchAsset(url, { cache: "no-store" });
   return wholeSource(response, cache && cacheWriter(cache, url, response.headers), false);
 }
 
@@ -442,6 +463,10 @@ async function streamModel(wasm, io, gpu, options, progress, err) {
   }
 }
 
+// pulse_patch mask. Auto uses each verified path, false disables all,
+// true requires decode and prefill matmul. Attention is always optional.
+const DECODE = 1, MATMUL = 2, ATTENTION = 4;
+
 export async function load({
   wasmUrl, modelUrl, tokenizerUrl, kernelsUrl, onProgress, onDeviceLost,
   contextLength = 4096, prefillBatchSize = Math.min(128, contextLength),
@@ -470,10 +495,12 @@ export async function load({
   // Kernel 17 is the shader-f16 form of the Q4 prefill matmul (kernel 5), and
   // kernel 19 is the shader-f16 form of its subgroup variant (kernel 18); kernels
   // 22 and 23 are the shader-f16 forms of the fused gate+up+SwiGLU kernels 20 and 21.
-  if (gpu.kernels.has(17)) gpu.kernels.set(5, gpu.kernels.get(17));
-  if (gpu.kernels.has(19)) gpu.kernels.set(18, gpu.kernels.get(19));
-  if (gpu.kernels.has(22)) gpu.kernels.set(20, gpu.kernels.get(22));
-  if (gpu.kernels.has(23)) gpu.kernels.set(21, gpu.kernels.get(23));
+  for (const [plain, fast, half, halfFast] of [[5, 18, 17, 19], [20, 21, 22, 23]]) {
+    if (!gpu.kernels.has(half)) continue;
+    if (gpu.kernels.has(fast) && !gpu.kernels.has(halfFast)) continue;
+    gpu.kernels.set(plain, gpu.kernels.get(half));
+    if (gpu.kernels.has(halfFast)) gpu.kernels.set(fast, gpu.kernels.get(halfFast));
+  }
   try {
     const err = io.alloc(1024);
     const graph = await streamModel(wasm, io, gpu, {
@@ -482,10 +509,7 @@ export async function load({
     progress("tokenizer");
     const tokenizer = await loadText(wasm, io, tokenizerUrl, err, graph.context);
     const engine = makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile);
-    if (subgroups !== false && gpu.kernels.has(15) && gpu.kernels.has(16) && gpu.kernels.has(18) && gpu.kernels.has(21) && gpu.kernels.has(32)) {
-      try { await engine.verifySubgroups(); }
-      catch (error) { gpu.ready(); if (subgroups === true) throw error; }
-    } else if (subgroups === true) throw Error("Pulse subgroup kernels are unavailable");
+    if (subgroups !== false) await engine.verifySubgroups(subgroups === true);
     engine.loadMs = performance.now() - loadedAt;
     engine.wasmBytes = binary.byteLength;
     progress("ready", graph.downloadBytes, graph.downloadBytes);
@@ -559,7 +583,7 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile) {
   const input = io.alloc(batch * 4);
   const output = io.alloc(vocab * 4 + 16);
   let inputView, outputWords, memory;
-  let busy = false, subgroup = false;
+  let busy = false, subgroup = 0;
   const cands = io.alloc(vocab * 8);
   const prob = io.alloc(vocab * 8);
   const rng = io.alloc(8);
@@ -601,8 +625,8 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile) {
     for (const id of prompt) if (id >= vocab) throw RangeError(`Pulse token ID ${id} exceeds vocabulary size ${vocab}`);
   }
 
-  async function prefill(prompt, signal, mode, k, capture, batchSize = batch) {
-    for (let at = 0; at < prompt.length;) {
+  async function prefill(prompt, signal, mode, k, capture, batchSize = batch, start = 0) {
+    for (let at = start; at < prompt.length;) {
       if (signal?.aborted) return false;
       const n = Math.min(batchSize, prompt.length - at);
       views();
@@ -630,7 +654,9 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile) {
         features: [...gpu.device.features], limits, gpuBytes: gpu.gpuBytes,
         wasmBytes: engine.wasmBytes, wasmMemoryBytes: wasm?.memory.buffer.byteLength ?? wasmMemoryBytes,
         loadMs: engine.loadMs, downloadBytes: graph.downloadBytes, cached: graph.cached,
-        cacheAvailable: graph.cacheAvailable, subgroup, contextLength: context, prefillBatchSize: batch,
+        cacheAvailable: graph.cacheAvailable, subgroup: Boolean(subgroup),
+        decodeSubgroups: Boolean(subgroup & DECODE), prefillSubgroups: Boolean(subgroup & MATMUL),
+        attentionSubgroups: Boolean(subgroup & ATTENTION), contextLength: context, prefillBatchSize: batch,
       };
     },
     unload() {
@@ -691,27 +717,63 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile) {
     logits(promptIds) {
       return engine.debugLogits(promptIds);
     },
-    async verifySubgroups() {
-      const check = Uint32Array.of(785, 6722, 315, 9625, 374, 12095).slice(0, context);
-      if (check.length < 2) return;
-      subgroup = false;
-      const reference = await engine.debugLogits(check);
-      // Compare a decode step after prefill as well as the full prefill.
-      const baseline = await engine.debugLogits(check, { decodeLast: true });
-      subgroup = true;
-      try {
-        const variant = await engine.debugLogits(check, { decodeLast: true });
-        let peak = 0, a = 0, b = 0;
-        for (let i = 0; i < vocab; i++) {
-          if (baseline[i] > baseline[a]) a = i;
-          if (variant[i] > variant[b]) b = i;
-          peak = Math.max(peak, Math.abs(baseline[i] - variant[i]), Math.abs(reference[i] - variant[i]));
-        }
-        if (!(peak < 0.02) || a !== b) throw Error(`Pulse subgroup verification failed (max difference ${peak}, ids ${a}/${b})`);
-      } catch (error) {
-        subgroup = false;
-        throw error;
+    async verifySubgroups(required = false) {
+      const has = id => gpu.kernels.has(id);
+      const ids = Uint32Array.from({ length: Math.min(context, 81) }, (_, i) => (785 + i * 997) % vocab);
+      if (busy) throw Error("Pulse engine is already generating");
+      subgroup = 0;
+      // Both paths overwrite everything from start onward, so seed the KV
+      // prefix just once with plain kernels. Keep 80 tokens in the large tile.
+      const start = Number(context > 80);
+      if (start) {
+        views();
+        inputView[0] = ids[0];
+        submit(0, 1, false, "core", 0);
       }
+      async function logits(decode) {
+        if (decode) {
+          views();
+          inputView[0] = ids[start];
+          await submit(start, 1, true, "logits", 0);
+        } else {
+          await prefill(ids, undefined, "logits", 0, undefined, batch, start);
+        }
+        return io.floats(output, vocab).slice();
+      }
+      async function verify(mask) {
+        const previous = subgroup;
+        try {
+          const baseline = await logits(mask === DECODE);
+          subgroup |= mask;
+          const variant = await logits(mask === DECODE);
+          let peak = 0, a = 0, b = 0;
+          for (let i = 0; i < vocab; i++) {
+            if (baseline[i] > baseline[a]) a = i;
+            if (variant[i] > variant[b]) b = i;
+            peak = Math.max(peak, Math.abs(baseline[i] - variant[i]));
+          }
+          if (!(peak < 0.02) || a !== b) throw Error(`Pulse subgroup verification failed (max difference ${peak}, ids ${a}/${b})`);
+          return true;
+        } catch (error) {
+          subgroup = previous;
+          gpu.ready();
+          if (required && !(mask & ATTENTION)) throw error;
+          return false;
+        }
+      }
+      if (context >= 2 && has(15) && has(16))
+        await verify(DECODE);
+      // WGSL does not guarantee linear lane mapping. Exercise the matmul
+      // four-lane transposes and attention's 16-wide XOR rows across tiles,
+      // including a final batch at a nonzero position when context permits.
+      const matmul = has(18) && has(21) ? MATMUL : 0;
+      const attention = gpu.adapter?.subgroupMinSize >= 16 && has(32) ? ATTENTION : 0;
+      if (matmul || attention) {
+        if (!await verify(matmul | attention) && attention && matmul)
+          await verify(matmul);
+      }
+      if (required && (subgroup & (DECODE | MATMUL)) !== (DECODE | MATMUL))
+        throw Error("Pulse subgroup kernels are unavailable");
     },
     async generate({
       messages, promptIds, maxTokens = 128, temperature = 0, topP = 1, topK = 0,
