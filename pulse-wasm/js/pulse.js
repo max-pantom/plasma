@@ -498,6 +498,10 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile) {
         if (gpu.error) release();
       }
     },
+    // Raw f32 logits at the last prompt position (the step 2 correctness proof).
+    logits(promptIds) {
+      return engine.debugLogits(promptIds);
+    },
     async verifySubgroups() {
       const check = Uint32Array.of(785, 6722, 315, 9625, 374, 12095).slice(0, context);
       if (check.length < 2) return;
@@ -574,7 +578,7 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile) {
         text += utf8.decode();
         const decodeMs = n > 1 ? last - first : 0;
         return {
-          ids: generated.slice(0, n), text, finishReason,
+          ids: generated.slice(0, n), promptIds: prompt.slice(), text, finishReason,
           stats: { promptTokens: prompt.length, newTokens: n, tokenizeMs, prefillMs,
             ttftMs: n ? first - start : 0, decodeMs, decodeTokensPerSec: decodeMs > 0 ? (n - 1) * 1000 / decodeMs : 0,
             ...(profile ? { steps: stepStats } : {}),

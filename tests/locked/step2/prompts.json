@@ -1,0 +1,210 @@
+[
+ {
+  "name": "chat-basic",
+  "messages": [
+   {
+    "role": "system",
+    "content": "You are a helpful assistant."
+   },
+   {
+    "role": "user",
+    "content": "What are three things to see in Lisbon?"
+   }
+  ],
+  "maxTokens": 48,
+  "ignoreEos": true,
+  "logits": true
+ },
+ {
+  "name": "chat-no-system",
+  "messages": [
+   {
+    "role": "user",
+    "content": "Explain why the sky is blue in two sentences."
+   }
+  ],
+  "maxTokens": 48,
+  "ignoreEos": true,
+  "logits": false
+ },
+ {
+  "name": "chat-multi-turn",
+  "messages": [
+   {
+    "role": "system",
+    "content": "You are a helpful assistant."
+   },
+   {
+    "role": "user",
+    "content": "How far is Paris from Lyon?"
+   },
+   {
+    "role": "assistant",
+    "content": "Paris is roughly 465 kilometres from Lyon by road."
+   },
+   {
+    "role": "user",
+    "content": "And how long would that take by train instead?"
+   }
+  ],
+  "maxTokens": 48,
+  "ignoreEos": true,
+  "logits": false
+ },
+ {
+  "name": "code-python",
+  "messages": [
+   {
+    "role": "system",
+    "content": "You are a helpful assistant."
+   },
+   {
+    "role": "user",
+    "content": "Write a Python function that returns the n-th Fibonacci number iteratively."
+   }
+  ],
+  "maxTokens": 48,
+  "ignoreEos": true,
+  "logits": true
+ },
+ {
+  "name": "code-sql",
+  "messages": [
+   {
+    "role": "system",
+    "content": "You are a helpful assistant."
+   },
+   {
+    "role": "user",
+    "content": "Write a SQL query that lists the 5 customers with the highest total order value.\nTables: customers(id, name), orders(id, customer_id, total)."
+   }
+  ],
+  "maxTokens": 48,
+  "ignoreEos": true,
+  "logits": false
+ },
+ {
+  "name": "lang-french",
+  "messages": [
+   {
+    "role": "system",
+    "content": "You are a helpful assistant."
+   },
+   {
+    "role": "user",
+    "content": "Peux-tu me donner une recette simple de crêpes ? Réponds en français."
+   }
+  ],
+  "maxTokens": 48,
+  "ignoreEos": true,
+  "logits": false
+ },
+ {
+  "name": "lang-chinese",
+  "messages": [
+   {
+    "role": "system",
+    "content": "You are a helpful assistant."
+   },
+   {
+    "role": "user",
+    "content": "请用中文简单介绍一下长城的历史。"
+   }
+  ],
+  "maxTokens": 48,
+  "ignoreEos": true,
+  "logits": true
+ },
+ {
+  "name": "lang-mixed-script",
+  "messages": [
+   {
+    "role": "system",
+    "content": "You are a helpful assistant."
+   },
+   {
+    "role": "user",
+    "content": "ترجم إلى اليابانية: أحب القراءة في المساء."
+   }
+  ],
+  "maxTokens": 48,
+  "ignoreEos": true,
+  "logits": false
+ },
+ {
+  "name": "emoji",
+  "messages": [
+   {
+    "role": "system",
+    "content": "You are a helpful assistant."
+   },
+   {
+    "role": "user",
+    "content": "I'm so happy 🎉🥳 we shipped! Reply with emojis 👩‍🚀🏳️‍🌈 and one short line."
+   }
+  ],
+  "maxTokens": 48,
+  "ignoreEos": true,
+  "logits": true
+ },
+ {
+  "name": "long-context",
+  "messages": [
+   {
+    "role": "system",
+    "content": "You are a helpful assistant."
+   },
+   {
+    "role": "user",
+    "content": "Entry 1: the harbour crane number 1 lifted 20 containers before noon and then paused for inspection. Entry 2: the harbour crane number 2 lifted 37 containers before noon and then paused for inspection. Entry 3: the harbour crane number 3 lifted 13 containers before noon and then paused for inspection. Entry 4: the harbour crane number 4 lifted 30 containers before noon and then paused for inspection. Entry 5: the harbour crane number 5 lifted 6 containers before noon and then paused for inspection. Entry 6: the harbour crane number 6 lifted 23 containers before noon and then paused for inspection. Entry 7: the harbour crane number 7 lifted 40 containers before noon and then paused for inspection. Entry 8: the harbour crane number 8 lifted 16 containers before noon and then paused for inspection. Entry 9: the harbour crane number 9 lifted 33 containers before noon and then paused for inspection. Entry 10: the harbour crane number 10 lifted 9 containers before noon and then paused for inspection. Entry 11: the harbour crane number 11 lifted 26 containers before noon and then paused for inspection. Entry 12: the harbour crane number 12 lifted 43 containers before noon and then paused for inspection. Entry 13: the harbour crane number 13 lifted 19 containers before noon and then paused for inspection. Entry 14: the harbour crane number 14 lifted 36 containers before noon and then paused for inspection. Entry 15: the harbour crane number 15 lifted 12 containers before noon and then paused for inspection. Entry 16: the harbour crane number 16 lifted 29 containers before noon and then paused for inspection. Entry 17: the harbour crane number 17 lifted 5 containers before noon and then paused for inspection. Entry 18: the harbour crane number 18 lifted 22 containers before noon and then paused for inspection. Entry 19: the harbour crane number 19 lifted 39 containers before noon and then paused for inspection. Entry 20: the harbour crane number 20 lifted 15 containers before noon and then paused for inspection. Entry 21: the harbour crane number 21 lifted 32 containers before noon and then paused for inspection. Entry 22: the harbour crane number 22 lifted 8 containers before noon and then paused for inspection. Entry 23: the harbour crane number 23 lifted 25 containers before noon and then paused for inspection. Entry 24: the harbour crane number 24 lifted 42 containers before noon and then paused for inspection. Entry 25: the harbour crane number 25 lifted 18 containers before noon and then paused for inspection. Entry 26: the harbour crane number 26 lifted 35 containers before noon and then paused for inspection. Entry 27: the harbour crane number 27 lifted 11 containers before noon and then paused for inspection. Entry 28: the harbour crane number 28 lifted 28 containers before noon and then paused for inspection.\n\nQuestion: how many containers did crane number 7 lift? Answer briefly."
+   }
+  ],
+  "maxTokens": 48,
+  "ignoreEos": true,
+  "logits": false
+ },
+ {
+  "name": "near-empty",
+  "messages": [
+   {
+    "role": "user",
+    "content": ""
+   }
+  ],
+  "maxTokens": 48,
+  "ignoreEos": true,
+  "logits": true
+ },
+ {
+  "name": "one-char",
+  "messages": [
+   {
+    "role": "system",
+    "content": "You are a helpful assistant."
+   },
+   {
+    "role": "user",
+    "content": "a"
+   }
+  ],
+  "maxTokens": 48,
+  "ignoreEos": true,
+  "logits": false
+ },
+ {
+  "name": "stops-by-itself",
+  "messages": [
+   {
+    "role": "system",
+    "content": "You are a helpful assistant."
+   },
+   {
+    "role": "user",
+    "content": "Reply with exactly one word: what colour is a ripe banana?"
+   }
+  ],
+  "maxTokens": 48,
+  "ignoreEos": false,
+  "logits": false
+ }
+]
