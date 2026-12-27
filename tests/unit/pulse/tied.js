@@ -45,6 +45,37 @@ async function checkTied({ fileBytes, standaloneBytes }) {
   assert(!(await version()).cached, "changed ETag reused stale weights");
   await clearWeightsCache();
 
+  // Exercise the real WASM patcher and GPU with a limited adapter and
+  // a shader fault that is invisible to short verification prompts.
+  const adapter = await navigator.gpu.requestAdapter();
+  if (adapter.features.has("subgroups")) {
+    const proto = Object.getPrototypeOf(adapter.info);
+    const descriptor = Object.getOwnPropertyDescriptor(proto, "subgroupMinSize");
+    const create = GPUDevice.prototype.createShaderModule;
+    for (const minimum of [8, undefined]) {
+      let engine;
+      try {
+        Object.defineProperty(proto, "subgroupMinSize", { configurable: true, get: () => minimum });
+        if (minimum === undefined) GPUDevice.prototype.createShaderModule = function (spec) {
+          if (spec.code.includes("fn store_swiglu4") && spec.code.includes("enable subgroups"))
+            spec = { ...spec, code: spec.code.replace("= res[j];", "= select(res[j], 0.0, p.tokens > 64u);") };
+          return create.call(this, spec);
+        };
+        engine = await load({ ...options, modelUrl: "/model.gguf", subgroups: "auto", f16: false });
+        const info = engine.info();
+        assert(info.decodeSubgroups && !info.attentionSubgroups && info.prefillSubgroups === (minimum === 8),
+          "unexpected subgroup fallback " + JSON.stringify(info));
+        const { ids } = await engine.generate({ promptIds: prompts[0], maxTokens: 1 });
+        assert(ids[0] === 12095, "fallback output differs");
+      } finally {
+        engine?.unload();
+        GPUDevice.prototype.createShaderModule = create;
+        if (descriptor) Object.defineProperty(proto, "subgroupMinSize", descriptor);
+        else delete proto.subgroupMinSize;
+      }
+    }
+  }
+
   const full = await probe("/model.gguf", { tiedOutput: false });
   const range = await probe("/model.gguf", { tiedOutput: true });
   console.log(JSON.stringify({ eightBit: { gpuBytes: full.gpuBytes, downloadBytes: full.downloadBytes, text: full.text },
