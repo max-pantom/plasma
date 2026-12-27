@@ -1,7 +1,7 @@
 # Step 2 proof: correctness and benchmarks
 
 Builder D's proof. The prompts, goldens and tolerance were fixed before the engine existed; the runner was then pointed
-at it. Nothing here is locked yet; Max reviews and locks it before speed work. Provisional numbers: `docs/step-2-baseline.md`.
+at it. Locked at the commit in `.wish/pulse-prefill/lock-sha`. Provisional numbers: `docs/step-2-baseline.md`.
 
 ## Run it
 
