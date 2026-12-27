@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Builds golden/reference.json and golden/logits/*.f16.gz. Run via make_reference.sh.
 
-PRIMARY   llama.cpp (CPU, F32 KV cache) on the Q4_0 weights expanded to F32 by
+The model is the engine's default: the output layer is tied to the 4-bit token embedding, so the
+shared file's output.weight is removed first (pulse/scripts/tie_gguf.py).
+
+PRIMARY   llama.cpp (CPU, F32 KV cache) on the tied Q4_0 weights expanded to F32 by
           `llama-quantize --allow-requantize in.gguf out.gguf F32`. Same weight values as the
           shared Q4_0 file (checked bit for bit here), f32 activations like the engine's kernels.
 CHECK     exact: Transformers on CPU, every GGUF tensor dequantized to f32, teacher-forced on
           the primary ids.
-SECONDARY llama.cpp on the Q4_0 file itself (Metal and CPU). Information only: the CPU path
+SECONDARY llama.cpp on the tied Q4_0 file itself (Metal and CPU). Information only: the CPU path
           rounds activations to 8 bits, so it is not a strict reference.
 
 The tolerance in tolerance.json was chosen from PRIMARY against CHECK, before any step 2 engine existed.
@@ -24,7 +27,8 @@ ROOT = os.path.abspath(os.path.join(HERE, "../../.."))
 MODELS = os.environ.get("PLASMA_MODELS", "/Users/mac/Desktop/code/plasma/data/models")
 GGUF = os.path.join(MODELS, "qwen2.5-0.5b-instruct-q4_0.gguf")
 TOKDIR = os.path.join(MODELS, "d-reference-tokenizer")
-F32 = os.path.join(MODELS, "d-f32/qwen2.5-0.5b-instruct-f32-from-q4_0.gguf")
+TIED = os.path.join(ROOT, "build/d/qwen2.5-0.5b-instruct-q4_0-tied.gguf")
+F32 = os.path.join(MODELS, "d-f32/qwen2.5-0.5b-instruct-f32-from-q4_0-tied.gguf")
 BIN = os.path.join(ROOT, "build/d/ref_llama")
 WORK = os.path.join(ROOT, "build/d/ref")
 GOLD = os.path.join(HERE, "golden")
@@ -52,7 +56,7 @@ def run_llama(backend, reqfile, model=GGUF, tag=None):
 
 def exact_model():
     cfg = Qwen2Config.from_pretrained(TOKDIR)
-    cfg.tie_word_embeddings = False  # the GGUF stores output.weight (Q8_0) apart from token_embd (Q4_0)
+    cfg.tie_word_embeddings = True  # logits come from token_embd (Q4_0); output.weight (Q8_0) is not used
     cfg._attn_implementation = "sdpa"
     with torch.device("meta"):
         model = Qwen2ForCausalLM(cfg)
@@ -63,6 +67,8 @@ def exact_model():
             "ffn_down": "mlp.down_proj"}
     state = {}
     for t in GGUFReader(GGUF).tensors:
+        if t.name == "output.weight":
+            continue
         stem, kind = t.name.rsplit(".", 1)
         if stem.startswith("blk."):
             _, i, what = stem.split(".")
@@ -73,7 +79,8 @@ def exact_model():
         shape = [int(x) for x in t.shape][::-1]
         state[key] = torch.from_numpy(np.array(arr, dtype=np.float32).reshape(shape))
     missing, unexpected = model.load_state_dict(state, strict=False, assign=True)
-    assert not unexpected and not missing, (missing, unexpected)
+    assert not unexpected and missing == ["lm_head.weight"], (missing, unexpected)
+    model.lm_head.weight = model.model.embed_tokens.weight
     # buffers created on the meta device must be rebuilt
     from transformers.models.qwen2.modeling_qwen2 import Qwen2RotaryEmbedding
     model.model.rotary_emb = Qwen2RotaryEmbedding(cfg)
@@ -95,9 +102,12 @@ def compare(ref_first, other_first):
 
 
 def check_expansion():
-    """The F32 file must hold exactly the dequantized Q4_0 file, or it is not the same model."""
+    """The F32 file must hold exactly the dequantized Q4_0 file, or it is not the same model.
+    It has no output.weight, so its output is its token_embd, checked here like every other tensor."""
     big = {t.name: t for t in GGUFReader(F32).tensors}
-    for t in GGUFReader(GGUF).tensors:
+    source = [t for t in GGUFReader(GGUF).tensors if t.name != "output.weight"]
+    assert sorted(big) == sorted(t.name for t in source) and "token_embd.weight" in big, "F32 file is not the tied model"
+    for t in source:
         a = t.data if t.tensor_type.name == "F32" else dequantize(t.data, t.tensor_type)
         b = big[t.name]
         assert b.tensor_type.name == "F32" and np.array_equal(
@@ -105,9 +115,11 @@ def check_expansion():
 
 
 def main():
+    os.makedirs(os.path.dirname(TIED), exist_ok=True)
+    subprocess.run([sys.executable, "-I", os.path.join(ROOT, "pulse/scripts/tie_gguf.py"), GGUF, TIED], check=True)
     if not os.path.exists(F32):
         os.makedirs(os.path.dirname(F32), exist_ok=True)
-        subprocess.run(["llama-quantize", "--allow-requantize", GGUF, F32, "F32"], check=True, capture_output=True)
+        subprocess.run(["llama-quantize", "--allow-requantize", TIED, F32, "F32"], check=True, capture_output=True)
     check_expansion()
     os.makedirs(os.path.join(GOLD, "logits"), exist_ok=True)
     os.makedirs(WORK, exist_ok=True)
@@ -124,7 +136,7 @@ def main():
     with open(req, "w") as f:
         for p in prompts:
             f.write(" ".join(map(str, [p["name"], p["maxTokens"], int(p["ignoreEos"]), *p["promptIds"]])) + "\n")
-    runs = {"f32": run_llama("f32", req, F32), "metal": run_llama("metal", req), "cpu": run_llama("cpu", req)}
+    runs = {"f32": run_llama("f32", req, F32), "metal": run_llama("metal", req, TIED), "cpu": run_llama("cpu", req, TIED)}
 
     torch.set_num_threads(4)
     model = exact_model()

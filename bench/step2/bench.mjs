@@ -27,11 +27,13 @@ export function stats(values) {
 }
 
 function download(log) {
-  const files = new Map(log.map((e) => [e.path, e.file]));
+  // Bytes served: a file read in ranges counts what was sent; one sent again counts once.
+  const files = new Map();
+  for (const e of log) files.set(e.path, { file: e.file, served: (files.get(e.path)?.served || 0) + e.bytes });
   const sum = { weightsBytes: 0, tokenizerAndConfigBytes: 0, engineBytes: 0, engineGzipBytes: 0, engineFiles: [] };
-  for (const [url, file] of files) {
+  for (const [url, { file, served }] of files) {
     if (/^\/repo\/bench\/step2\/(web|lib|workloads)/.test(url) || url === "/repo/bench/step2/bench.js") continue; // the harness itself
-    const size = fs.statSync(file).size;
+    const size = Math.min(served, fs.statSync(file).size);
     if (/\.(bin|onnx|gguf)$/.test(url)) sum.weightsBytes += size;
     else if (/^\/(models|vocab)\//.test(url) && !url.endsWith(".wasm")) sum.tokenizerAndConfigBytes += size;
     else {
