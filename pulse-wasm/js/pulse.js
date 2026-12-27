@@ -625,8 +625,8 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile) {
     for (const id of prompt) if (id >= vocab) throw RangeError(`Pulse token ID ${id} exceeds vocabulary size ${vocab}`);
   }
 
-  async function prefill(prompt, signal, mode, k, capture, batchSize = batch) {
-    for (let at = 0; at < prompt.length;) {
+  async function prefill(prompt, signal, mode, k, capture, batchSize = batch, start = 0) {
+    for (let at = start; at < prompt.length;) {
       if (signal?.aborted) return false;
       const n = Math.min(batchSize, prompt.length - at);
       views();
@@ -720,13 +720,32 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile) {
     async verifySubgroups(required = false) {
       const has = id => gpu.kernels.has(id);
       const ids = Uint32Array.from({ length: Math.min(context, 81) }, (_, i) => (785 + i * 997) % vocab);
+      if (busy) throw Error("Pulse engine is already generating");
       subgroup = 0;
-      async function verify(mask, prompt, options) {
+      // Both paths overwrite everything from start onward, so seed the KV
+      // prefix just once with plain kernels. Keep 80 tokens in the large tile.
+      const start = Number(context > 80);
+      if (start) {
+        views();
+        inputView[0] = ids[0];
+        submit(0, 1, false, "core", 0);
+      }
+      async function logits(decode) {
+        if (decode) {
+          views();
+          inputView[0] = ids[start];
+          await submit(start, 1, true, "logits", 0);
+        } else {
+          await prefill(ids, undefined, "logits", 0, undefined, batch, start);
+        }
+        return io.floats(output, vocab).slice();
+      }
+      async function verify(mask) {
         const previous = subgroup;
         try {
-          const baseline = await engine.debugLogits(prompt, options);
+          const baseline = await logits(mask === DECODE);
           subgroup |= mask;
-          const variant = await engine.debugLogits(prompt, options);
+          const variant = await logits(mask === DECODE);
           let peak = 0, a = 0, b = 0;
           for (let i = 0; i < vocab; i++) {
             if (baseline[i] > baseline[a]) a = i;
@@ -743,16 +762,15 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile) {
         }
       }
       if (context >= 2 && has(15) && has(16))
-        await verify(DECODE, ids.subarray(0, 6), { decodeLast: true });
+        await verify(DECODE);
       // WGSL does not guarantee linear lane mapping. Exercise the matmul
       // four-lane transposes and attention's 16-wide XOR rows across tiles,
       // including a final batch at a nonzero position when context permits.
       const matmul = has(18) && has(21) ? MATMUL : 0;
       const attention = gpu.adapter?.subgroupMinSize >= 16 && has(32) ? ATTENTION : 0;
-      const options = { batchSize: Math.min(batch, 80) };
       if (matmul || attention) {
-        if (!await verify(matmul | attention, ids, options) && attention && matmul)
-          await verify(matmul, ids, options);
+        if (!await verify(matmul | attention) && attention && matmul)
+          await verify(matmul);
       }
       if (required && (subgroup & (DECODE | MATMUL)) !== (DECODE | MATMUL))
         throw Error("Pulse subgroup kernels are unavailable");
