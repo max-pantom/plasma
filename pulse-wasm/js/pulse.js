@@ -448,30 +448,39 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile) {
       gpu.destroy();
       if (!busy) release();
     },
-    async debugLogits(promptIds, { trace = false, batchSize = batch } = {}) {
+    async debugLogits(promptIds, { trace = false, batchSize = batch, decodeLast = false } = {}) {
       if (busy) throw Error("Pulse engine is already generating");
       validate(promptIds);
       if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > batch) throw RangeError("Invalid debug batch size");
-      if (trace && promptIds.length > batchSize) throw RangeError("Pulse activation trace requires one prefill batch");
+      if (trace && !decodeLast && promptIds.length > batchSize)
+        throw RangeError("Pulse prefill activation trace requires one batch");
       busy = true;
       let traceBuffer, tracePtr, traceBytes;
       try {
         let capture;
         if (trace) {
-          const checkpoints = lists[0].trace;
+          const checkpoints = lists[Number(decodeLast)].trace;
           const rowBytes = graph.width * 4;
-          traceBytes = (promptIds.length * (graph.layers + 1) + 1) * rowBytes;
+          const rows = decodeLast ? 1 : promptIds.length;
+          traceBytes = (rows * (graph.layers + 1) + 1) * rowBytes;
           traceBuffer = gpu.alloc(traceBytes);
           tracePtr = io.alloc(traceBytes);
           let offset = 0;
           capture = Array.from({ length: checkpoints[1] }, (_, i) => {
-            const size = i === graph.layers + 1 ? rowBytes : promptIds.length * rowBytes;
+            const size = i === graph.layers + 1 ? rowBytes : rows * rowBytes;
             const item = { after: checkpoints[i * 2 + 2], source: checkpoints[i * 2 + 3], target: traceBuffer, offset, size };
             offset += size;
             return item;
           });
         }
-        await prefill(promptIds, undefined, "logits", 0, capture, batchSize);
+        if (decodeLast) {
+          await prefill(promptIds.subarray(0, -1), undefined, "core", 0, undefined, batchSize);
+          views();
+          inputView[0] = promptIds.at(-1);
+          await submit(promptIds.length - 1, 1, true, "logits", 0, capture);
+        } else {
+          await prefill(promptIds, undefined, "logits", 0, capture, batchSize);
+        }
         const result = io.floats(output, vocab).slice();
         if (!trace) return result;
         await gpu.read(traceBuffer, 0, traceBytes, tracePtr);
@@ -494,19 +503,11 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile) {
       if (check.length < 2) return;
       subgroup = false;
       const reference = await engine.debugLogits(check);
-      // Use the same KV prefix and explicitly compare the single-token
-      // decode path, including every layer as well as the output head.
-      const decodeLogits = async () => {
-        await prefill(check.subarray(0, -1), undefined, "core", 0);
-        views();
-        inputView[0] = check.at(-1);
-        await submit(check.length - 1, 1, true, "logits", 0);
-        return io.floats(output, vocab).slice();
-      };
-      const baseline = await decodeLogits();
+      // Compare a decode step after prefill as well as the full prefill.
+      const baseline = await engine.debugLogits(check, { decodeLast: true });
       subgroup = true;
       try {
-        const variant = await decodeLogits();
+        const variant = await engine.debugLogits(check, { decodeLast: true });
         let peak = 0, a = 0, b = 0;
         for (let i = 0; i < vocab; i++) {
           if (baseline[i] > baseline[a]) a = i;
@@ -592,4 +593,3 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile) {
   }
   return engine;
 }
-

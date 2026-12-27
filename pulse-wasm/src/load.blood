@@ -84,4 +84,3 @@ pub fn convert(src: [u8], ty: u32, mut data: [u8], mut scales: [u8]) -> u32 {
         pulse.PulseError { msg } => { 0 }
     }
 }
-

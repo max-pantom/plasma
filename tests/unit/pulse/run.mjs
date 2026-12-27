@@ -93,8 +93,11 @@ try {
     // Exercise the staged page with the verified local copy of the same GGUF.
     await call("Page.addScriptToEvaluateOnNewDocument", { source: `
       const originalFetch = window.fetch;
-      window.fetch = (url, options) => originalFetch(
-        String(url).startsWith("https://huggingface.co/Qwen/") ? location.origin + "/model.gguf" : url, options);
+      window.fetch = (url, options) => {
+        if (!String(url).startsWith("https://huggingface.co/Qwen/")) return originalFetch(url, options);
+        if (sessionStorage.getItem("pulse-test-offline")) return Promise.reject(Error("Model network access disabled"));
+        return originalFetch(location.origin + "/model.gguf", options);
+      };
     ` });
   }
   await call("Page.navigate", { url: origin + "/index.html" + (demo ? "" : "?mock=1") });
@@ -127,6 +130,18 @@ try {
     console.log(text);
     const { data } = await call("Page.captureScreenshot", { format: "png" });
     await writeFile(join(build, "pulse-real-output.png"), Buffer.from(data, "base64"));
+    await evaluate('sessionStorage.setItem("pulse-test-offline", "1")');
+    await call("Page.reload");
+    let cached;
+    for (let i = 0; i < 300; i++) {
+      cached = await evaluate('document.getElementById("load-detail")?.textContent === "cached in browser"');
+      if (cached) break;
+      const error = await evaluate('document.getElementById("error")?.textContent');
+      if (error) throw Error(error);
+      await wait(100);
+    }
+    assert(cached, "The demo could not reopen cached weights without model network access");
+    console.log("Cached reload passed with model network access disabled");
   } else {
     const options = JSON.stringify({ full: process.argv.includes("--full"), subgroup: process.argv.includes("--subgroups"), split: process.argv.includes("--split") });
     const script = await readFile(new URL("./browser.js", import.meta.url), "utf8");

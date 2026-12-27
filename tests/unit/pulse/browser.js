@@ -84,7 +84,9 @@ async function run({ full, subgroup, split }) {
 async function compare(engine) {
   const reference = await (await fetch("/reference/cases.json")).json();
   const floats = async path => new Float32Array(await (await fetch("/reference/" + path)).arrayBuffer());
-  const trace = await engine.debugLogits(Uint32Array.from(reference[0].ids), { trace: true });
+  const ids = Uint32Array.from(reference[0].ids);
+  const prefillTrace = await engine.debugLogits(ids, { trace: true });
+  const decodeTrace = await engine.debugLogits(ids, { trace: true, decodeLast: true });
   const discrepancy = (a, b) => {
     if (a.length !== b.length) throw Error(`Array size mismatch ${a.length}/${b.length}`);
     let peak = 0, relative = 0;
@@ -95,12 +97,18 @@ async function compare(engine) {
     }
     return { peak, relative };
   };
-  for (let i = 0; i < trace.activations.length; i++) {
-    const { name, values } = trace.activations[i];
-    const error = discrepancy(values, await floats(`trace/${i}_${name}.f32`));
-    console.log(name, JSON.stringify(error));
-    if (!(error.relative < 0.003)) throw Error(`Activation mismatch at ${name}`);
+  for (let i = 0; i < prefillTrace.activations.length; i++) {
+    const { name, values } = prefillTrace.activations[i];
+    const target = await floats(`trace/${i}_${name}.f32`);
+    const prefill = discrepancy(values, target);
+    const decode = discrepancy(decodeTrace.activations[i].values,
+      target.subarray(-decodeTrace.activations[i].values.length));
+    console.log(name, JSON.stringify({ prefill, decode }));
+    if (!(prefill.relative < 0.003 && decode.relative < 0.003)) throw Error(`Activation mismatch at ${name}`);
   }
+  const decodeLogits = discrepancy(decodeTrace.logits, await floats("logits-0.f32"));
+  console.log("decode logits", JSON.stringify(decodeLogits));
+  if (!(decodeLogits.peak < 0.04)) throw Error("Decode logit mismatch");
   const failures = [];
   for (let i = 0; i < reference.length; i++) {
     const { name, ids, greedy, top } = reference[i];
