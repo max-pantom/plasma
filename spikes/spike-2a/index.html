@@ -1,0 +1,8 @@
+<!doctype html><meta charset=utf-8><title>Blood WebGPU probe</title>
+<pre>Running…</pre>
+<script type=module>
+import {run} from './probe.js'
+window.result = run()
+const show = x => document.querySelector('pre').textContent = JSON.stringify(x,null,2)
+window.result.then(show,e=>show(String(e)))
+</script>
