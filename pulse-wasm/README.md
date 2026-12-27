@@ -25,6 +25,7 @@ const result = await engine.generate({
 engine.unload();
 ```
 
+- `tiedOutput: true` (default `false`) computes logits with the 4-bit embedding and skips `output.weight` with HTTP Range requests: a 284 MB download instead of 429 MB, with different logits. See [the tied model](../docs/step-2-tied-model.md).
 - `kernelsUrl` points to the Vein manifest. `onDeviceLost` receives an error, and `engine.lost` resolves with the same error. `unload()` releases the device and does not signal device loss.
 - `generate()` also accepts a `Uint32Array` of `promptIds`. One request runs at a time. Pass an `AbortSignal` to cancel between submissions. Each request starts a new KV prefix. `decodeTokensPerSec` is zero for fewer than two emitted tokens.
 - `load()` defaults to a 4,096-token context and prefill batches of 128 tokens (less if the context is shorter). Set `contextLength` or `prefillBatchSize` to change them, within the GGUF context limit. At most `promptTokens + maxTokens - 1` positions are consumed when generating tokens. The engine rejects an oversized request before submitting GPU work.
