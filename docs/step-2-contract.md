@@ -25,7 +25,7 @@ Each Blood package adds only its own line to `workspace.blood`. Nothing else out
 - **Q4_0 on the GPU** is split into two storage buffers, because an 18-byte GGUF block is not 4-byte aligned:
   - `scales`: one f16 per block of 32 weights, packed two per u32, low half first, block order as in the file;
   - `quants`: the 16 nibble bytes of each block as 4 little-endian u32, unchanged. Within a block, byte `i` holds element `i` in its low nibble and element `i + 16` in its high nibble. Value = `(nibble - 8) * scale`.
-- Other tensor types are converted on load to f32 (norms, biases) or to Q8_0 split the same way (`scales` f16; 32 signed bytes per block as 8 u32).
+- WebGPU accepts Q4_0 and Q8_0 matrices. Q8_0 uses the same f16 scale layout and stores 32 signed bytes per block as 8 u32. One-dimensional F32, F16 and BF16 tensors (norms and biases) are loaded as f32.
 - Activations, KV cache and logits are f32 in the baseline. f16 variants (`shader-f16`) are optional extra kernels with the same bindings, used only when the adapter has the feature.
 - KV cache: separate K and V buffer per layer, shape `[max_seq, n_kv_heads, head_dim]`, row-major, position first, so a decode step writes one contiguous run.
 - Weights are uploaded in pieces no larger than the adapter's limits; a tensor larger than `maxStorageBufferBindingSize` is split by whole rows.

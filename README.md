@@ -259,6 +259,7 @@ It also needs Node and Homebrew's `llama.cpp`. Reports go to `build/step2/result
 | engine size, gzip | 0.30 MB vs 3.05 MB | at most 1 MB | met |
 | weights downloaded | 284.2 MB vs 278.0 MB | no larger | **missed by 2%** |
 | load to ready | about 1.43 s vs 1.80 s | none | |
+| raw load | about 1.36 s vs 1.14 s | none | Pulse loads more slowly and reaches ready sooner |
 
 **Reading prompts is not faster than WebLLM.** About 94% of the GPU time is in exact 4-bit matrix multiplication with f32 activations, while WebLLM uses f16 activations. Using f16 activations would fail Pulse's error tolerance. The project owner accepted this miss. The gap is larger when each engine runs alone instead of alternating: Pulse then reads prompts at 0.80x of WebLLM's speed at 128 tokens and 0.77x at 512 (run 1).
 
@@ -282,4 +283,4 @@ History and profiles: [prefill](docs/step-2-prefill.md), [decode](docs/step-2-de
 | SHA-256 | `7671c0c304e6ce5a7fc577bcb12aba01e2c155cc2efd29b2213c95b18edaf6ed` |
 | licence | Apache-2.0 (Alibaba Cloud) |
 
-The model is not stored in this repository or in the demo build. The demo page fetches it from the repository's `main` branch on Hugging Face, not from the pinned revision, and the engine does not check the SHA-256. The vocabulary the demo hosts is listed under [Third-party licences and data](#third-party-licences-and-data).
+The model is not stored in this repository or in the demo build. The demo page fetches it from the pinned Hugging Face revision `9217f5db79a29953eb74d5343926648285ec7e67`, and the engine does not check the SHA-256. The vocabulary the demo hosts is listed under [Third-party licences and data](#third-party-licences-and-data).
