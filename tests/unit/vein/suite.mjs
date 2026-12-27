@@ -160,6 +160,53 @@ export async function run(file, { timing }) {
     }
   }
 
+  {
+    const [fgW, fgRows] = gguf.tensors['blk.0.ffn_gate.weight'].shape;
+    const realGate = await gguf.rows('blk.0.ffn_gate.weight', 0, fgRows);
+    const realUp = await gguf.rows('blk.0.ffn_up.weight', 0, fgRows);
+    for (const [w, rows, gateBytes, upBytes, realCase] of [
+      [32, 5, randomBlocks(32, 5, 4), randomBlocks(32, 5, 4), false],
+      [64, 37, randomBlocks(64, 37, 4), randomBlocks(64, 37, 4), false],
+      [fgW, fgRows, realGate, realUp, true],
+    ]) {
+      const gatePayloads = splitBlocks(gateBytes, 4);
+      const upPayloads = splitBlocks(upBytes, 4);
+      const getG = weightReader(gateBytes, 4);
+      const getU = weightReader(upBytes, 4);
+      const stride = div(w, 32) * 32;
+      const rowBase = 3;
+      for (const tokens of [7, 35]) {
+        const outputWidth = rows + rowBase + 2;
+        const inputToken = 1;
+        const input = floats((tokens + inputToken) * w);
+        const output = zeros(tokens * outputWidth).fill(23);
+        const expected = Float64Array.from(output);
+        for (let t = 0; t < tokens; t++) {
+          for (let r = 0; r < rows; r++) {
+            let g = 0, u = 0;
+            for (let i = 0; i < w; i++) {
+              const x = input[(inputToken + t) * w + i];
+              g += getG(r * stride + i) * x;
+              u += getU(r * stride + i) * x;
+            }
+            expected[t * outputWidth + rowBase + r] = (g / (1 + Math.exp(-g))) * u;
+          }
+        }
+        const params = { width: w, rows, tokens, input_token: inputToken, output_width: outputWidth, row_base: rowBase };
+        const groups = [div(rows, 32), div(tokens, 32)];
+        const buffers = [...gatePayloads, ...upPayloads, input, output];
+        const label = `matmul Q4 prefill swiglu ${w}x${rows}`;
+        await check('matmul_q4_prefill_swiglu', buffers, params, groups, [[5, expected, matrix]], label, realCase);
+        for (const suffix of ['_f16', '_subgroups', '_f16_subgroups']) {
+          const name = 'matmul_q4_prefill_swiglu' + suffix;
+          if (extended?.pipelines.has(name)) {
+            await check(name, buffers, params, groups, [[5, expected, matrix]], label + suffix, realCase, extended);
+          }
+        }
+      }
+    }
+  }
+
   for (const w of [1, 129, width, hidden]) {
     const tokens = w === 1 ? 1 : 5;
     const length = tokens * w;

@@ -48,7 +48,12 @@ fn write_plan(plan: pulse.Plan, decode: bool, handles: [u32], weights: [u32], mu
     let current = pulse.B_X
     let point: u64 = 2
     let residual: u32 = 0
+    let skip: u32 = 0
     for i in 0..ops.len() {
+        if skip > 0 {
+            skip -= 1
+            continue
+        }
         let op: pulse.Op = ops[i]
         if op.head && trace[0] == 0 {
             trace[0] = r.cursor.used.to_u32()
@@ -59,6 +64,37 @@ fn write_plan(plan: pulse.Plan, decode: bool, handles: [u32], weights: [u32], mu
         let dst = op.n_out.to_u32()
         match op.kind {
             .Embed | .MatMul => {
+                if op.kind == .MatMul && !decode && !op.one_row && !op.head && op.bias == pulse.NO_TENSOR && i + 2 < ops.len() {
+                    let up_op: pulse.Op = ops[i + 1]
+                    let act_op: pulse.Op = ops[i + 2]
+                    if up_op.kind == .MatMul && !up_op.one_row && !up_op.head && up_op.bias == pulse.NO_TENSOR
+                        && up_op.a == op.a && up_op.n_in == op.n_in && up_op.n_out == op.n_out
+                        && act_op.kind == .SiluMul && act_op.a == op.out && act_op.b == up_op.out
+                        && can_fuse_swiglu(weights, op.weight, up_op.weight, width)
+                    {
+                        let fused_out = buf(handles, act_op.out)
+                        let shards = weights.len() / 7
+                        for s in 0..shards {
+                            let p = s * 7
+                            if weights[p].to_u64() != op.weight { continue }
+                            let base = weights[p + 1]
+                            let rows = weights[p + 2]
+                            let g_data = binding(weights[p + 3], weights[p + 4])
+                            let g_scales = binding(weights[p + 5], weights[p + 6])
+                            for u in 0..shards {
+                                let up = u * 7
+                                if weights[up].to_u64() == up_op.weight && weights[up + 1] == base && weights[up + 2] == rows {
+                                    let u_data = binding(weights[up + 3], weights[up + 4])
+                                    let u_scales = binding(weights[up + 5], weights[up + 6])
+                                    r.emit(mut words, 20, [g_scales, g_data, u_scales, u_data, a, fused_out], [width, rows, t, 0, dst, base], ceil(rows, 32), ceil(t, 32), 1)?
+                                    break
+                                }
+                            }
+                        }
+                        skip = 2
+                        continue
+                    }
+                }
                 let add = if op.kind == .MatMul && !op.head && ops[i + 1].kind == .Add { 2 } else if op.bias != pulse.NO_TENSOR { 1 } else { 0 }
                 let add_buf = if add == 2 { buf(handles, current) } else { buf(handles, pulse.B_LAST) }
                 let target = if add == 2 { buf(handles, if current == pulse.B_X { pulse.B_PROJ } else { pulse.B_X }) } else { out }
@@ -131,6 +167,32 @@ fn write_plan(plan: pulse.Plan, decode: bool, handles: [u32], weights: [u32], mu
     r.cursor.used.to_u32()
 }
 
+fn can_fuse_swiglu(weights: [u32], gate_w: u64, up_w: u64, width: u32) -> bool {
+    if width % 4 != 0 { return false }
+    let shards = weights.len() / 7
+    let found: u32 = 0
+    for s in 0..shards {
+        let p = s * 7
+        if weights[p].to_u64() != gate_w { continue }
+        let base = weights[p + 1]
+        let rows = weights[p + 2]
+        if weights[p + 4].to_u64() == rows.to_u64() * width.to_u64() { return false }
+        let matched = false
+        for u in 0..shards {
+            let up = u * 7
+            if weights[up].to_u64() == up_w && weights[up + 1] == base && weights[up + 2] == rows {
+                if weights[up + 4].to_u64() != rows.to_u64() * width.to_u64() {
+                    matched = true
+                }
+                break
+            }
+        }
+        if !matched { return false }
+        found += 1
+    }
+    found > 0
+}
+
 fn weight_data(weights: [u32], tensor: u64) -> vein.Binding {
     for i in 0..weights.len() / 7 {
         let p = i * 7
@@ -173,6 +235,11 @@ pub fn patch(mut words: [u32], pos: u32, tokens: u32, core: u32, k: u32, subgrou
             5 | 18 => {
                 words[p] = if subgroup != 0 { 18 } else { 5 }
                 words[p + 2] = ceil(tokens, 64)
+                words[args + 2] = tokens
+            },
+            20 | 21 => {
+                words[p] = if subgroup != 0 { 21 } else { 20 }
+                words[p + 2] = ceil(tokens, 32)
                 words[args + 2] = tokens
             },
             6 => {

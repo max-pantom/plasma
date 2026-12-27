@@ -1255,5 +1255,291 @@
       "shader-f16",
       "subgroups"
     ]
+  },
+  {
+    "id": 20,
+    "name": "matmul_q4_prefill_swiglu",
+    "file": "matmul_q4_prefill_swiglu.wgsl",
+    "entry": "main",
+    "bindings": [
+      {
+        "name": "gate_scales",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "gate_quants",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "up_scales",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "up_quants",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "input",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "output",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "p",
+        "access": "uniform",
+        "type": "Params"
+      }
+    ],
+    "params": [
+      {
+        "name": "width",
+        "type": "u32"
+      },
+      {
+        "name": "rows",
+        "type": "u32"
+      },
+      {
+        "name": "tokens",
+        "type": "u32"
+      },
+      {
+        "name": "input_token",
+        "type": "u32"
+      },
+      {
+        "name": "output_width",
+        "type": "u32"
+      },
+      {
+        "name": "row_base",
+        "type": "u32"
+      }
+    ]
+  },
+  {
+    "id": 21,
+    "name": "matmul_q4_prefill_swiglu_subgroups",
+    "file": "matmul_q4_prefill_swiglu_subgroups.wgsl",
+    "entry": "main",
+    "bindings": [
+      {
+        "name": "gate_scales",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "gate_quants",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "up_scales",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "up_quants",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "input",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "output",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "p",
+        "access": "uniform",
+        "type": "Params"
+      }
+    ],
+    "params": [
+      {
+        "name": "width",
+        "type": "u32"
+      },
+      {
+        "name": "rows",
+        "type": "u32"
+      },
+      {
+        "name": "tokens",
+        "type": "u32"
+      },
+      {
+        "name": "input_token",
+        "type": "u32"
+      },
+      {
+        "name": "output_width",
+        "type": "u32"
+      },
+      {
+        "name": "row_base",
+        "type": "u32"
+      }
+    ],
+    "requires": [
+      "subgroups"
+    ]
+  },
+  {
+    "id": 22,
+    "name": "matmul_q4_prefill_swiglu_f16",
+    "file": "matmul_q4_prefill_swiglu_f16.wgsl",
+    "entry": "main",
+    "bindings": [
+      {
+        "name": "gate_scales",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "gate_quants",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "up_scales",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "up_quants",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "input",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "output",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "p",
+        "access": "uniform",
+        "type": "Params"
+      }
+    ],
+    "params": [
+      {
+        "name": "width",
+        "type": "u32"
+      },
+      {
+        "name": "rows",
+        "type": "u32"
+      },
+      {
+        "name": "tokens",
+        "type": "u32"
+      },
+      {
+        "name": "input_token",
+        "type": "u32"
+      },
+      {
+        "name": "output_width",
+        "type": "u32"
+      },
+      {
+        "name": "row_base",
+        "type": "u32"
+      }
+    ],
+    "requires": [
+      "shader-f16"
+    ]
+  },
+  {
+    "id": 23,
+    "name": "matmul_q4_prefill_swiglu_f16_subgroups",
+    "file": "matmul_q4_prefill_swiglu_f16_subgroups.wgsl",
+    "entry": "main",
+    "bindings": [
+      {
+        "name": "gate_scales",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "gate_quants",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "up_scales",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "up_quants",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "input",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "output",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "p",
+        "access": "uniform",
+        "type": "Params"
+      }
+    ],
+    "params": [
+      {
+        "name": "width",
+        "type": "u32"
+      },
+      {
+        "name": "rows",
+        "type": "u32"
+      },
+      {
+        "name": "tokens",
+        "type": "u32"
+      },
+      {
+        "name": "input_token",
+        "type": "u32"
+      },
+      {
+        "name": "output_width",
+        "type": "u32"
+      },
+      {
+        "name": "row_base",
+        "type": "u32"
+      }
+    ],
+    "requires": [
+      "shader-f16",
+      "subgroups"
+    ]
   }
 ]
