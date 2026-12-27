@@ -1,0 +1,17 @@
+{
+  "kernels": [
+    {
+      "id": 42,
+      "name": "sum",
+      "entry": "sum",
+      "file": "sum.wgsl",
+      "bindings": [
+        { "name": "a", "access": "read", "type": "u32" },
+        { "name": "b", "access": "read", "type": "u32" },
+        { "name": "out", "access": "read_write", "type": "u32" },
+        { "name": "params", "access": "uniform", "type": "Params" }
+      ],
+      "params": [{ "name": "bias", "type": "u32" }]
+    }
+  ]
+}

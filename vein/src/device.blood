@@ -1,0 +1,40 @@
+namespace vein
+
+/// Cursor into caller-owned command storage. Reset used to zero before recording a new list.
+@derive(Copy)
+pub struct Device {
+    pub used: u64 = 0
+}
+
+@derive(Copy)
+pub struct Binding {
+    pub handle: u32
+    pub offset: u32
+    pub size: u32
+}
+
+/// Uniform fields are raw u32 words in manifest order. False leaves the list unchanged.
+pub fn Device.dispatch(mut device: Device, mut words: [u32], kernel: u32, bindings: [Binding], params: [u32], x: u32, y: u32, z: u32) -> bool {
+    let n = 6 + bindings.len() * 3 + params.len()
+    if device.used > words.len() || n > words.len() - device.used { return false }
+    let p = device.used
+    words[p] = kernel
+    words[p + 1] = x
+    words[p + 2] = y
+    words[p + 3] = z
+    words[p + 4] = bindings.len().to_u32()
+    words[p + 5] = params.len().to_u32()
+    p += 6
+    for b in bindings {
+        words[p] = b.handle
+        words[p + 1] = b.offset
+        words[p + 2] = b.size
+        p += 3
+    }
+    for v in params {
+        words[p] = v
+        p += 1
+    }
+    device.used = p
+    true
+}
