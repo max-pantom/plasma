@@ -13,14 +13,15 @@ const data = process.env.PULSE_DATA ?? path.join(homedir(), "Desktop/code/plasma
 const model = process.env.PULSE_MODEL ?? path.join(data, "models/qwen2.5-0.5b-instruct-q4_0.gguf");
 const standalone = path.join(root, "build/qwen2.5-0.5b-instruct-q4_0-tied.gguf");
 const fileBytes = fs.statSync(model).size;
-let log = [], offline = false;
+let log = [], offline = false, version = 1;
 
 const server = http.createServer((request, response) => {
   const url = new URL(request.url, "http://localhost");
   if (url.pathname === "/log") return void (response.end(JSON.stringify(log)), log = []);
   if (url.pathname === "/offline") return void (offline = url.searchParams.get("on") === "1", response.end());
+  if (url.pathname === "/replace") return void (version++, response.end());
   const models = { "/model.gguf": model, "/norange.gguf": model, "/badrange.gguf": model, "/forgetful.gguf": model,
-    "/standalone.gguf": standalone };
+    "/version.gguf": model, "/changed.gguf": model, "/standalone.gguf": standalone };
   const isModel = url.pathname in models;
   const base = url.pathname.startsWith("/reference-tied/") ? reference : dist;
   const file = models[url.pathname] ?? path.resolve(base, "." + url.pathname.replace(/^\/reference-tied/, ""));
@@ -34,7 +35,10 @@ const server = http.createServer((request, response) => {
   let start = 0, end = size - 1, status = 200;
   const headers = { "Content-Type": types[path.extname(file)] ?? "application/octet-stream", "Cache-Control": "no-store" };
   const honour = url.pathname !== "/norange.gguf" && !(url.pathname === "/forgetful.gguf" && Number(range?.[1]) > 1 << 27);
-  if (range && honour) {
+  if (url.pathname === "/version.gguf") headers.ETag = `"v${version}"`;
+  const changed = url.pathname === "/changed.gguf" && Number(range?.[1]) > 1 << 27;
+  if (changed) headers.ETag = '"different"';
+  if (range && honour && !changed) {
     start = Number(range[1]);
     end = Math.min(end, Number(range[2]));
     status = 206;
@@ -43,6 +47,7 @@ const server = http.createServer((request, response) => {
   }
   headers["Content-Length"] = end - start + 1;
   response.writeHead(status, headers);
+  if (request.method === "HEAD") return response.end();
   fs.createReadStream(file, { start, end }).pipe(response);
 });
 await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));

@@ -10,8 +10,8 @@ const MAX_COMMANDS = 2048;
 const COMMAND_WORDS = MAX_COMMANDS * 32;
 const decoder = new TextDecoder();
 
-async function fetchAsset(url) {
-  const response = await fetch(url);
+async function fetchAsset(url, init) {
+  const response = await fetch(url, init);
   if (!response.ok) throw Error(`Pulse download failed for ${url} (HTTP ${response.status})`);
   return response;
 }
@@ -46,11 +46,18 @@ function cacheWriter(cache, key, headers) {
     .then(() => true, () => false);
   return {
     async write(bytes) {
-      if (writer) try { await writer.write(bytes); } catch { writer = null; }
+      if (writer) try { await writer.write(bytes); } catch {
+        await writer.abort().catch(() => {});
+        writer = null;
+      }
     },
     async finish(ok) {
       if (writer) await (ok ? writer.close() : writer.abort()).catch(() => {});
-      return saved;
+      // Cache.put commits atomically at EOF. Wait for rejection on abort
+      // before allowing a retry to open the same key.
+      const committed = await saved;
+      if (!ok && committed) await cache.delete(key);
+      return ok && committed;
     },
   };
 }
@@ -84,7 +91,7 @@ function wholeSource(response, save, cached) {
 }
 
 async function fetchRange(url, from, to) {
-  const response = await fetch(url, { headers: { Range: `bytes=${from}-${to - 1}` } });
+  const response = await fetch(url, { cache: "no-store", headers: { Range: `bytes=${from}-${to - 1}` } });
   if (!response.ok) throw Error(`Pulse download failed for ${url} (HTTP ${response.status})`);
   if (response.status === 200) return { response };
   const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get("content-range") ?? "");
@@ -112,8 +119,11 @@ function rangeSource(url, first, cache) {
           const [from, to] = parts ? parts.shift() ?? [size, size] : [end, Math.min(size, end + NEXT_RANGE)];
           if (from >= to) return null;
           const range = await fetchRange(url, from, to);
-          if (range.size !== undefined && (range.size !== size || range.etag !== etag))
+          const length = range.size ?? Number(range.response.headers.get("content-length"));
+          if (length !== size || range.response.headers.get("etag") !== etag) {
+            await range.response.body?.cancel();
             throw Error("Pulse model file changed during the download");
+          }
           // A server that stops honouring Range replies with the whole file:
           // discard what precedes the range and stop after it.
           skip = range.size === undefined ? from : 0;
@@ -159,6 +169,7 @@ function rangeSource(url, first, cache) {
       const stored = [[0, headerEnd], ...parts];
       this.expected = stored.reduce((sum, [from, to]) => sum + to - from, 0);
       save = cacheWriter(cache, tiedKey(url), {
+        ...(etag ? { etag } : {}),
         "x-pulse-size": String(size), "x-pulse-parts": stored.map(part => part.join("-")).join(","),
       });
       for (const bytes of header.splice(0)) await save.write(bytes);
@@ -201,16 +212,26 @@ function partialSource(response) {
 async function weightSource(url, cacheWeights, tiedOutput) {
   const cache = cacheWeights ? await globalThis.caches?.open(CACHE).catch(() => null) : null;
   const partial = tiedOutput && await cache?.match(tiedKey(url)).catch(() => null);
-  if (partial) return partialSource(partial);
-  const hit = await cache?.match(url).catch(() => null);
-  if (hit) return wholeSource(hit, null, true);
+  const hit = partial || await cache?.match(url).catch(() => null);
+  if (hit) {
+    // A failed probe (including an offline proxy) leaves the local copy usable.
+    const probe = await fetch(url, { method: "HEAD", cache: "no-store",
+      signal: AbortSignal.timeout(3000) }).catch(() => null);
+    const size = hit.headers.get("x-pulse-size") ?? hit.headers.get("content-length");
+    const length = probe?.headers.get("content-length");
+    if (!probe?.ok || ((!length || !size || length === size) &&
+        probe.headers.get("etag") === hit.headers.get("etag")))
+      return partial ? partialSource(hit) : wholeSource(hit, null, true);
+    await hit.body?.cancel();
+    await Promise.all([cache.delete(url), cache.delete(tiedKey(url))]);
+  }
   let response;
   if (tiedOutput) {
     const first = await fetchRange(url, 0, FIRST_RANGE);
     if (first.size !== undefined) return rangeSource(url, first, cache);
     // Range was ignored: stream the whole file and discard what is not needed.
     response = first.response;
-  } else response = await fetchAsset(url);
+  } else response = await fetchAsset(url, { cache: "no-store" });
   return wholeSource(response, cache && cacheWriter(cache, url, response.headers), false);
 }
 

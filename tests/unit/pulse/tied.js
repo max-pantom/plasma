@@ -27,6 +27,24 @@ async function checkTied({ fileBytes, standaloneBytes }) {
     logits.reduce((max, value, j) => Math.max(max, Math.abs(value - b.logits[i][j])), 0)));
   const identical = (a, b, what) => assert(peak(a, b) === 0 && a.ids === b.ids, `${what}: logits differ by ${peak(a, b)}`);
 
+  await clearWeightsCache();
+  for (const path of ["/changed.gguf", "/version.gguf"]) {
+    let error;
+    try {
+      await load({ ...options, modelUrl: path, cacheWeights: true, onProgress({ stage, loaded }) {
+        if (path === "/version.gguf" && stage === "download" && loaded > 10 * 1024 ** 2)
+          throw Error("abort download");
+      } });
+    } catch (e) { error = e.message; }
+    assert(path === "/changed.gguf" ? /file changed/.test(error) : error === "abort download", error);
+    assert(!await isWeightsCached(new URL(path, location.href).href), "partial cache after failure");
+  }
+  const version = () => probe("/version.gguf", { cacheWeights: true });
+  assert(!(await version()).cached && (await version()).cached, "unchanged ETag not cached");
+  await fetch("/replace");
+  assert(!(await version()).cached, "changed ETag reused stale weights");
+  await clearWeightsCache();
+
   const full = await probe("/model.gguf", { tiedOutput: false });
   const range = await probe("/model.gguf", { tiedOutput: true });
   console.log(JSON.stringify({ eightBit: { gpuBytes: full.gpuBytes, downloadBytes: full.downloadBytes, text: full.text },
