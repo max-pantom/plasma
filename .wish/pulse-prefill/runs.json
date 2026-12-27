@@ -1,0 +1,30 @@
+{
+ "title": "Pulse prefill speed (step 2, round 1)",
+ "slug": "pulse-prefill",
+ "metric": "prefill throughput, 128-token prompt, Chromium",
+ "unit": "tok/s",
+ "lowerIsBetter": false,
+ "baseline": 255,
+ "final": 255,
+ "lockSha": "24c69216ff20723bc020438e619d3e9c7c72a621",
+ "scale": "auto",
+ "status": "running",
+ "startedAt": "2026-12-27T09:20:00Z",
+ "budget": "1 hour or 20 tries",
+ "rungs": [
+  {
+   "label": "2x",
+   "value": 510
+  },
+  {
+   "label": "WebLLM",
+   "value": 1503
+  },
+  {
+   "label": "1.2x WebLLM",
+   "value": 1804
+  }
+ ],
+ "tries": [],
+ "extra": []
+}
