@@ -61,6 +61,8 @@ case "${1:-all}" in
         for chunk in "$work"/*.req; do
             name=${chunk##*/}
             for model in A B C; do run_chunk "$model" "${name%.req}"; done
+            # Other builders poll every few seconds for the shared GPU.
+            sleep 5
         done
         ;;
     chunk) run_chunk "$2" "$3" ;;

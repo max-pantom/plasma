@@ -40,6 +40,14 @@ def chat(text):
 
 
 def main(work, binary, a, b):
+    expected_hashes = {
+        "wiki.parquet": "5f1bea067869d04849c0f975a2b29c4ff47d867f484f5010ea5e861eab246d91",
+        "mbpp.parquet": "e9e9efa2c0d59ef5e55537a9d126b8f875d5ac010a8d75628d76824884e15850",
+        "flores.tar.gz": "b8b0b76783024b85797e5cc75064eb83fc5288b41e9654dabc7be6ae944011f6",
+        "arc.parquet": "4160597d618ae851c7eb04e281574f3f654776216ac6b6641588d64527b47177",
+    }
+    for name, expected in expected_hashes.items():
+        assert hashlib.sha256((work / name).read_bytes()).hexdigest() == expected, name
     rng = np.random.default_rng(SEED)
     wiki = pq.read_table(work / "wiki.parquet", columns=["text"])["text"].to_pylist()
     mbpp = pq.read_table(work / "mbpp.parquet").to_pylist()
@@ -98,9 +106,8 @@ def main(work, binary, a, b):
     for start in range(0, len(prompts), 5):
         write(f"chat-{start//5}", [request("C", ids) for ids in tokens[304 + start:304 + start + 5]])
 
-    files = ("wiki.parquet", "mbpp.parquet", "flores.tar.gz", "arc.parquet")
     manifest = {
-        "dataset_sha256": {name: hashlib.sha256((work / name).read_bytes()).hexdigest() for name in files},
+        "dataset_sha256": expected_hashes,
         "request_sha256": {name: hashlib.sha256((work / f"{name}.req").read_bytes()).hexdigest() for name in chunks},
         "targets": targets,
         "arc_ids": [row["id"] for row in arc],
