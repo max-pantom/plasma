@@ -235,6 +235,84 @@
    }
   }
  ],
- "extra": [],
+ "extra": [
+  {
+   "name": "one core, gpt2-tt",
+   "unit": "MB/s",
+   "before": 91.4,
+   "after": 151.4,
+   "lowerIsBetter": false
+  },
+  {
+   "name": "one core, cl100k",
+   "unit": "MB/s",
+   "before": 93.4,
+   "after": 147.3,
+   "lowerIsBetter": false
+  },
+  {
+   "name": "one core, o200k",
+   "unit": "MB/s",
+   "before": 69.0,
+   "after": 121.4,
+   "lowerIsBetter": false
+  },
+  {
+   "name": "one core, llama3",
+   "unit": "MB/s",
+   "before": 81.5,
+   "after": 130.3,
+   "lowerIsBetter": false
+  },
+  {
+   "name": "one core, qwen2.5",
+   "unit": "MB/s",
+   "before": 60.3,
+   "after": 123.5,
+   "lowerIsBetter": false
+  },
+  {
+   "name": "all cores, gpt2-json",
+   "unit": "MB/s",
+   "before": 440,
+   "after": 1646,
+   "lowerIsBetter": false
+  },
+  {
+   "name": "all cores, gpt2-tt",
+   "unit": "MB/s",
+   "before": 633,
+   "after": 1098,
+   "lowerIsBetter": false
+  },
+  {
+   "name": "all cores, cl100k",
+   "unit": "MB/s",
+   "before": 543,
+   "after": 1356,
+   "lowerIsBetter": false
+  },
+  {
+   "name": "all cores, o200k",
+   "unit": "MB/s",
+   "before": 484,
+   "after": 1144,
+   "lowerIsBetter": false
+  },
+  {
+   "name": "all cores, llama3",
+   "unit": "MB/s",
+   "before": 539,
+   "after": 1196,
+   "lowerIsBetter": false
+  },
+  {
+   "name": "all cores, qwen2.5",
+   "unit": "MB/s",
+   "before": 432,
+   "after": 1189,
+   "lowerIsBetter": false
+  }
+ ],
  "note": "Headline numbers come from interleaved before/after runs on a shared machine at different loads, so consecutive tries do not chain exactly; the locked fair benchmark gives 72.6 -> 158.2 MB/s (bench/results/report-fair.md)."
 }
