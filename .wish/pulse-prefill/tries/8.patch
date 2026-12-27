@@ -1,0 +1,236 @@
+--- a/vein/kernels/matmul_q4_prefill.wgsl
++++ b/vein/kernels/matmul_q4_prefill.wgsl
+@@ -69,13 +69,230 @@
+                 vec2<f32>(load_activation(token, column), load_activation(token + 16u, column));
+         }
+         workgroupBarrier();
+-        for (var k = 0u; k < 32u; k++) {
+-            let w = k * 32u + output_row;
++        {
++            let w = 0u * 32u + output_row;
+             let panel = vec4<f32>(weights[w], weights[w + 1u], weights[w + 2u], weights[w + 3u]);
+-            let pair = activations[local.y * 33u + k];
++            let pair = activations[local.y * 33u + 0u];
+             sum = fma(vec4<f32>(pair.x), panel, sum);
+             next_sum = fma(vec4<f32>(pair.y), panel, next_sum);
+         }
++        {
++            let w = 1u * 32u + output_row;
++            let panel = vec4<f32>(weights[w], weights[w + 1u], weights[w + 2u], weights[w + 3u]);
++            let pair = activations[local.y * 33u + 1u];
++            sum = fma(vec4<f32>(pair.x), panel, sum);
++            next_sum = fma(vec4<f32>(pair.y), panel, next_sum);
++        }
++        {
++            let w = 2u * 32u + output_row;
++            let panel = vec4<f32>(weights[w], weights[w + 1u], weights[w + 2u], weights[w + 3u]);
++            let pair = activations[local.y * 33u + 2u];
++            sum = fma(vec4<f32>(pair.x), panel, sum);
++            next_sum = fma(vec4<f32>(pair.y), panel, next_sum);
++        }
++        {
++            let w = 3u * 32u + output_row;
++            let panel = vec4<f32>(weights[w], weights[w + 1u], weights[w + 2u], weights[w + 3u]);
++            let pair = activations[local.y * 33u + 3u];
++            sum = fma(vec4<f32>(pair.x), panel, sum);
++            next_sum = fma(vec4<f32>(pair.y), panel, next_sum);
++        }
++        {
++            let w = 4u * 32u + output_row;
++            let panel = vec4<f32>(weights[w], weights[w + 1u], weights[w + 2u], weights[w + 3u]);
++            let pair = activations[local.y * 33u + 4u];
++            sum = fma(vec4<f32>(pair.x), panel, sum);
++            next_sum = fma(vec4<f32>(pair.y), panel, next_sum);
++        }
++        {
++            let w = 5u * 32u + output_row;
++            let panel = vec4<f32>(weights[w], weights[w + 1u], weights[w + 2u], weights[w + 3u]);
++            let pair = activations[local.y * 33u + 5u];
++            sum = fma(vec4<f32>(pair.x), panel, sum);
++            next_sum = fma(vec4<f32>(pair.y), panel, next_sum);
++        }
++        {
++            let w = 6u * 32u + output_row;
++            let panel = vec4<f32>(weights[w], weights[w + 1u], weights[w + 2u], weights[w + 3u]);
++            let pair = activations[local.y * 33u + 6u];
++            sum = fma(vec4<f32>(pair.x), panel, sum);
++            next_sum = fma(vec4<f32>(pair.y), panel, next_sum);
++        }
++        {
++            let w = 7u * 32u + output_row;
++            let panel = vec4<f32>(weights[w], weights[w + 1u], weights[w + 2u], weights[w + 3u]);
++            let pair = activations[local.y * 33u + 7u];
++            sum = fma(vec4<f32>(pair.x), panel, sum);
++            next_sum = fma(vec4<f32>(pair.y), panel, next_sum);
++        }
++        {
++            let w = 8u * 32u + output_row;
++            let panel = vec4<f32>(weights[w], weights[w + 1u], weights[w + 2u], weights[w + 3u]);
++            let pair = activations[local.y * 33u + 8u];
++            sum = fma(vec4<f32>(pair.x), panel, sum);
++            next_sum = fma(vec4<f32>(pair.y), panel, next_sum);
++        }
++        {
++            let w = 9u * 32u + output_row;
++            let panel = vec4<f32>(weights[w], weights[w + 1u], weights[w + 2u], weights[w + 3u]);
++            let pair = activations[local.y * 33u + 9u];
++            sum = fma(vec4<f32>(pair.x), panel, sum);
++            next_sum = fma(vec4<f32>(pair.y), panel, next_sum);
++        }
++        {
++            let w = 10u * 32u + output_row;
++            let panel = vec4<f32>(weights[w], weights[w + 1u], weights[w + 2u], weights[w + 3u]);
++            let pair = activations[local.y * 33u + 10u];
++            sum = fma(vec4<f32>(pair.x), panel, sum);
++            next_sum = fma(vec4<f32>(pair.y), panel, next_sum);
++        }
++        {
++            let w = 11u * 32u + output_row;
++            let panel = vec4<f32>(weights[w], weights[w + 1u], weights[w + 2u], weights[w + 3u]);
++            let pair = activations[local.y * 33u + 11u];
++            sum = fma(vec4<f32>(pair.x), panel, sum);
++            next_sum = fma(vec4<f32>(pair.y), panel, next_sum);
++        }
++        {
++            let w = 12u * 32u + output_row;
++            let panel = vec4<f32>(weights[w], weights[w + 1u], weights[w + 2u], weights[w + 3u]);
++            let pair = activations[local.y * 33u + 12u];
++            sum = fma(vec4<f32>(pair.x), panel, sum);
++            next_sum = fma(vec4<f32>(pair.y), panel, next_sum);
++        }
++        {
++            let w = 13u * 32u + output_row;
++            let panel = vec4<f32>(weights[w], weights[w + 1u], weights[w + 2u], weights[w + 3u]);
++            let pair = activations[local.y * 33u + 13u];
++            sum = fma(vec4<f32>(pair.x), panel, sum);
++            next_sum = fma(vec4<f32>(pair.y), panel, next_sum);
++        }
++        {
++            let w = 14u * 32u + output_row;
++            let panel = vec4<f32>(weights[w], weights[w + 1u], weights[w + 2u], weights[w + 3u]);
++            let pair = activations[local.y * 33u + 14u];
++            sum = fma(vec4<f32>(pair.x), panel, sum);
++            next_sum = fma(vec4<f32>(pair.y), panel, next_sum);
++        }
++        {
++            let w = 15u * 32u + output_row;
++            let panel = vec4<f32>(weights[w], weights[w + 1u], weights[w + 2u], weights[w + 3u]);
++            let pair = activations[local.y * 33u + 15u];
++            sum = fma(vec4<f32>(pair.x), panel, sum);
++            next_sum = fma(vec4<f32>(pair.y), panel, next_sum);
++        }
++        {
++            let w = 16u * 32u + output_row;
++            let panel = vec4<f32>(weights[w], weights[w + 1u], weights[w + 2u], weights[w + 3u]);
++            let pair = activations[local.y * 33u + 16u];
++            sum = fma(vec4<f32>(pair.x), panel, sum);
++            next_sum = fma(vec4<f32>(pair.y), panel, next_sum);
++        }
++        {
++            let w = 17u * 32u + output_row;
++            let panel = vec4<f32>(weights[w], weights[w + 1u], weights[w + 2u], weights[w + 3u]);
++            let pair = activations[local.y * 33u + 17u];
++            sum = fma(vec4<f32>(pair.x), panel, sum);
++            next_sum = fma(vec4<f32>(pair.y), panel, next_sum);
++        }
++        {
++            let w = 18u * 32u + output_row;
++            let panel = vec4<f32>(weights[w], weights[w + 1u], weights[w + 2u], weights[w + 3u]);
++            let pair = activations[local.y * 33u + 18u];
++            sum = fma(vec4<f32>(pair.x), panel, sum);
++            next_sum = fma(vec4<f32>(pair.y), panel, next_sum);
++        }
++        {
++            let w = 19u * 32u + output_row;
++            let panel = vec4<f32>(weights[w], weights[w + 1u], weights[w + 2u], weights[w + 3u]);
++            let pair = activations[local.y * 33u + 19u];
++            sum = fma(vec4<f32>(pair.x), panel, sum);
++            next_sum = fma(vec4<f32>(pair.y), panel, next_sum);
++        }
++        {
++            let w = 20u * 32u + output_row;
++            let panel = vec4<f32>(weights[w], weights[w + 1u], weights[w + 2u], weights[w + 3u]);
++            let pair = activations[local.y * 33u + 20u];
++            sum = fma(vec4<f32>(pair.x), panel, sum);
++            next_sum = fma(vec4<f32>(pair.y), panel, next_sum);
++        }
++        {
++            let w = 21u * 32u + output_row;
++            let panel = vec4<f32>(weights[w], weights[w + 1u], weights[w + 2u], weights[w + 3u]);
++            let pair = activations[local.y * 33u + 21u];
++            sum = fma(vec4<f32>(pair.x), panel, sum);
++            next_sum = fma(vec4<f32>(pair.y), panel, next_sum);
++        }
++        {
++            let w = 22u * 32u + output_row;
++            let panel = vec4<f32>(weights[w], weights[w + 1u], weights[w + 2u], weights[w + 3u]);
++            let pair = activations[local.y * 33u + 22u];
++            sum = fma(vec4<f32>(pair.x), panel, sum);
++            next_sum = fma(vec4<f32>(pair.y), panel, next_sum);
++        }
++        {
++            let w = 23u * 32u + output_row;
++            let panel = vec4<f32>(weights[w], weights[w + 1u], weights[w + 2u], weights[w + 3u]);
++            let pair = activations[local.y * 33u + 23u];
++            sum = fma(vec4<f32>(pair.x), panel, sum);
++            next_sum = fma(vec4<f32>(pair.y), panel, next_sum);
++        }
++        {
++            let w = 24u * 32u + output_row;
++            let panel = vec4<f32>(weights[w], weights[w + 1u], weights[w + 2u], weights[w + 3u]);
++            let pair = activations[local.y * 33u + 24u];
++            sum = fma(vec4<f32>(pair.x), panel, sum);
++            next_sum = fma(vec4<f32>(pair.y), panel, next_sum);
++        }
++        {
++            let w = 25u * 32u + output_row;
++            let panel = vec4<f32>(weights[w], weights[w + 1u], weights[w + 2u], weights[w + 3u]);
++            let pair = activations[local.y * 33u + 25u];
++            sum = fma(vec4<f32>(pair.x), panel, sum);
++            next_sum = fma(vec4<f32>(pair.y), panel, next_sum);
++        }
++        {
++            let w = 26u * 32u + output_row;
++            let panel = vec4<f32>(weights[w], weights[w + 1u], weights[w + 2u], weights[w + 3u]);
++            let pair = activations[local.y * 33u + 26u];
++            sum = fma(vec4<f32>(pair.x), panel, sum);
++            next_sum = fma(vec4<f32>(pair.y), panel, next_sum);
++        }
++        {
++            let w = 27u * 32u + output_row;
++            let panel = vec4<f32>(weights[w], weights[w + 1u], weights[w + 2u], weights[w + 3u]);
++            let pair = activations[local.y * 33u + 27u];
++            sum = fma(vec4<f32>(pair.x), panel, sum);
++            next_sum = fma(vec4<f32>(pair.y), panel, next_sum);
++        }
++        {
++            let w = 28u * 32u + output_row;
++            let panel = vec4<f32>(weights[w], weights[w + 1u], weights[w + 2u], weights[w + 3u]);
++            let pair = activations[local.y * 33u + 28u];
++            sum = fma(vec4<f32>(pair.x), panel, sum);
++            next_sum = fma(vec4<f32>(pair.y), panel, next_sum);
++        }
++        {
++            let w = 29u * 32u + output_row;
++            let panel = vec4<f32>(weights[w], weights[w + 1u], weights[w + 2u], weights[w + 3u]);
++            let pair = activations[local.y * 33u + 29u];
++            sum = fma(vec4<f32>(pair.x), panel, sum);
++            next_sum = fma(vec4<f32>(pair.y), panel, next_sum);
++        }
++        {
++            let w = 30u * 32u + output_row;
++            let panel = vec4<f32>(weights[w], weights[w + 1u], weights[w + 2u], weights[w + 3u]);
++            let pair = activations[local.y * 33u + 30u];
++            sum = fma(vec4<f32>(pair.x), panel, sum);
++            next_sum = fma(vec4<f32>(pair.y), panel, next_sum);
++        }
++        {
++            let w = 31u * 32u + output_row;
++            let panel = vec4<f32>(weights[w], weights[w + 1u], weights[w + 2u], weights[w + 3u]);
++            let pair = activations[local.y * 33u + 31u];
++            sum = fma(vec4<f32>(pair.x), panel, sum);
++            next_sum = fma(vec4<f32>(pair.y), panel, next_sum);
++        }
+         workgroupBarrier();
+     }
+ 

@@ -1,0 +1,59 @@
+--- a/vein/kernels/matmul_q4_prefill.wgsl
++++ b/vein/kernels/matmul_q4_prefill.wgsl
+@@ -17,8 +17,8 @@
+ @group(0) @binding(5) var<uniform> p: Params;
+ 
+ // Each lane reads a pair of activations and reuses its weight vector for both.
+-var<workgroup> activations: array<vec2<f32>, 16 * 33>;
+-var<workgroup> weights: array<f32, 32 * 32>;
++var<workgroup> activations: array<vec4f, 16 * 17>;
++var<workgroup> weights: array<vec4f, 8 * 32>;
+ 
+ fn load_activation(token: u32, column: u32) -> f32 {
+     if (token < p.tokens && column < p.width) {
+@@ -61,20 +61,35 @@
+             low = (vec4<f32>((packed >> shifts) & vec4<u32>(15u)) - 8.0) * scale;
+             high = (vec4<f32>((packed >> (shifts + 4u)) & vec4<u32>(15u)) - 8.0) * scale;
+         }
+-        for (var j = 0u; j < 4u; j++) {
+-            weights[(packed_column + j) * 32u + load_row] = low[j];
+-            weights[(packed_column + j + 16u) * 32u + load_row] = high[j];
++        weights[word * 32u + load_row] = low;
++        weights[word * 32u + load_row + 128u] = high;
++        for (var j = 0u; j < 4u; j += 2u) {
+             let column = block * 32u + local.x * 4u + j;
+-            activations[local.y * 33u + local.x * 4u + j] =
+-                vec2<f32>(load_activation(token, column), load_activation(token + 16u, column));
++            activations[local.y * 17u + local.x * 2u + j / 2u] =
++                vec4f(load_activation(token, column), load_activation(token + 16u, column),
++                      load_activation(token, column + 1u), load_activation(token + 16u, column + 1u));
+         }
+         workgroupBarrier();
+-        for (var k = 0u; k < 32u; k++) {
++        for (var k = 0u; k < 8u; k++) {
+             let w = k * 32u + output_row;
+-            let panel = vec4<f32>(weights[w], weights[w + 1u], weights[w + 2u], weights[w + 3u]);
+-            let pair = activations[local.y * 33u + k];
+-            sum = fma(vec4<f32>(pair.x), panel, sum);
+-            next_sum = fma(vec4<f32>(pair.y), panel, next_sum);
++            let a = weights[w];
++            let b = weights[w + 1u];
++            let c = weights[w + 2u];
++            let d = weights[w + 3u];
++            let x = activations[local.y * 17u + 2u * k];
++            let even = vec4f(a.x, b.x, c.x, d.x);
++            let odd = vec4f(a.y, b.y, c.y, d.y);
++            sum = fma(x.xxxx, even, sum);
++            next_sum = fma(x.yyyy, even, next_sum);
++            sum = fma(x.zzzz, odd, sum);
++            next_sum = fma(x.wwww, odd, next_sum);
++            let y = activations[local.y * 17u + 2u * k + 1u];
++            let third = vec4f(a.z, b.z, c.z, d.z);
++            let fourth = vec4f(a.w, b.w, c.w, d.w);
++            sum = fma(y.xxxx, third, sum);
++            next_sum = fma(y.yyyy, third, next_sum);
++            sum = fma(y.zzzz, fourth, sum);
++            next_sum = fma(y.wwww, fourth, next_sum);
+         }
+         workgroupBarrier();
+     }

@@ -1,0 +1,98 @@
+--- a/vein/kernels/matmul_q4_prefill.wgsl
++++ b/vein/kernels/matmul_q4_prefill.wgsl
+@@ -16,9 +16,9 @@
+ @group(0) @binding(4) var<storage, read_write> output: array<f32>;
+ @group(0) @binding(5) var<uniform> p: Params;
+ 
+-// Each lane reads a pair of activations and reuses its weight vector for both.
+-var<workgroup> activations: array<vec2<f32>, 16 * 33>;
+-var<workgroup> weights: array<f32, 32 * 32>;
++// Each lane accumulates four adjacent rows for four tokens.
++var<workgroup> activations: array<vec4f, 8 * 33>;
++var<workgroup> weights: array<vec4f, 32 * 8>;
+ 
+ fn load_activation(token: u32, column: u32) -> f32 {
+     if (token < p.tokens && column < p.width) {
+@@ -39,46 +39,51 @@
+     }
+ }
+ 
+-@compute @workgroup_size(8, 16)
+-fn main(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_id) local: vec3<u32>) {
+-    let row_start = group.x * 32u;
++@compute @workgroup_size(8, 8)
++fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) local: vec3u) {
++    let row = group.x * 32u + local.x * 4u;
+     let token = group.y * 32u + local.y;
+-    let load_row = local.y * 2u + local.x / 4u;
+-    let word = local.x % 4u;
+-    let packed_column = word * 4u;
+-    let output_row = local.x * 4u;
+     let blocks = (p.width + 31u) / 32u;
+-    let shifts = vec4<u32>(0u, 8u, 16u, 24u);
+-    var sum = vec4<f32>(0.0);
+-    var next_sum = vec4<f32>(0.0);
++    var a: vec4f;
++    var b: vec4f;
++    var c: vec4f;
++    var d: vec4f;
+     for (var block = 0u; block < blocks; block++) {
+-        var low = vec4<f32>(0.0);
+-        var high = vec4<f32>(0.0);
+-        if (row_start + load_row < p.rows) {
+-            let index = (row_start + load_row) * blocks + block;
+-            let scale = unpack2x16float(scales[index / 2u])[index % 2u];
+-            let packed = vec4<u32>(quants[index * 4u + word]);
+-            low = (vec4<f32>((packed >> shifts) & vec4<u32>(15u)) - 8.0) * scale;
+-            high = (vec4<f32>((packed >> (shifts + 4u)) & vec4<u32>(15u)) - 8.0) * scale;
++        if (local.y < 4u) {
++            var packed: vec4u;
++            var scale: vec4f;
++            for (var r = 0u; r < 4u && row + r < p.rows; r++) {
++                let index = (row + r) * blocks + block;
++                scale[r] = unpack2x16float(scales[index / 2u])[index % 2u];
++                packed[r] = quants[index * 4u + local.y];
++            }
++            for (var j = 0u; j < 4u; j++) {
++                let at = (local.y * 4u + j) * 8u + local.x;
++                let bytes = packed >> vec4u(j * 8u);
++                weights[at] = (vec4f(bytes & vec4u(15)) - 8.0) * scale;
++                weights[at + 128u] = (vec4f((bytes >> vec4u(4)) & vec4u(15)) - 8.0) * scale;
++            }
+         }
+         for (var j = 0u; j < 4u; j++) {
+-            weights[(packed_column + j) * 32u + load_row] = low[j];
+-            weights[(packed_column + j + 16u) * 32u + load_row] = high[j];
+-            let column = block * 32u + local.x * 4u + j;
+-            activations[local.y * 33u + local.x * 4u + j] =
+-                vec2<f32>(load_activation(token, column), load_activation(token + 16u, column));
++            let k = local.x * 4u + j;
++            let col = block * 32u + k;
++            activations[local.y * 33u + k] = vec4f(load_activation(token, col),
++                load_activation(token + 8u, col), load_activation(token + 16u, col),
++                load_activation(token + 24u, col));
+         }
+         workgroupBarrier();
+         for (var k = 0u; k < 32u; k++) {
+-            let w = k * 32u + output_row;
+-            let panel = vec4<f32>(weights[w], weights[w + 1u], weights[w + 2u], weights[w + 3u]);
+-            let pair = activations[local.y * 33u + k];
+-            sum = fma(vec4<f32>(pair.x), panel, sum);
+-            next_sum = fma(vec4<f32>(pair.y), panel, next_sum);
++            let w = weights[k * 8u + local.x];
++            let x = activations[local.y * 33u + k];
++            a = fma(x.xxxx, w, a);
++            b = fma(x.yyyy, w, b);
++            c = fma(x.zzzz, w, c);
++            d = fma(x.wwww, w, d);
+         }
+         workgroupBarrier();
+     }
+-
+-    store_rows(token, row_start + output_row, sum);
+-    store_rows(token + 16u, row_start + output_row, next_sum);
++    store_rows(token, row, a);
++    store_rows(token + 8u, row, b);
++    store_rows(token + 16u, row, c);
++    store_rows(token + 24u, row, d);
+ }

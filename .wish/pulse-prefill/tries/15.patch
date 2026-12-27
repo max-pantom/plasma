@@ -1,0 +1,26 @@
+--- a/pulse-wasm/js/pulse.js
++++ b/pulse-wasm/js/pulse.js
+@@ -416,6 +416,7 @@
+   }
+ 
+   async function prefill(prompt, signal, mode, k, capture, batchSize = batch) {
++    let queued;
+     for (let at = 0; at < prompt.length;) {
+       if (signal?.aborted) return false;
+       const n = Math.min(batchSize, prompt.length - at);
+@@ -426,9 +427,12 @@
+         return !signal?.aborted;
+       }
+       submit(at, n, false, "core", 0);
+-      // Yield at the prefill boundary for UI and cancellation. This also
+-      // bounds queued work when a long prompt arrives.
+-      await gpu.device.queue.onSubmittedWorkDone();
++      // Keep one batch queued behind the running one so the GPU does not wait
++      // for the host, then yield for UI and cancellation. At most two batches
++      // are ever in flight.
++      const done = gpu.device.queue.onSubmittedWorkDone();
++      await queued;
++      queued = done;
+       at += n;
+     }
+     return false;
