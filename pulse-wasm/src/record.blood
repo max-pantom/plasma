@@ -81,7 +81,7 @@ fn write_plan(plan: pulse.Plan, decode: bool, handles: [u32], weights: [u32], mu
                         let id = if single { 3 } else { 5 }
                         let q4_prefill = !single && q8 == 0
                         let row_tile: u32 = if q4_prefill { 32 } else { 4 }
-                        let token_tile: u32 = if q4_prefill { 16 } else { 4 }
+                        let token_tile: u32 = if q4_prefill { 32 } else { 4 }
                         r.emit(mut words, id + q8, [scales, data, a, b, target], [width, rows, n, 0, dst, base, add], ceil(rows, row_tile), ceil(n, token_tile), 1)?
                     }
                 }
@@ -165,7 +165,7 @@ pub fn patch(mut words: [u32], pos: u32, tokens: u32, core: u32, k: u32, subgrou
                 words[p] = (if subgroup != 0 { 15 } else { 3 }) + q8
             },
             5 | 6 => {
-                words[p + 2] = ceil(tokens, if id == 5 { 16 } else { 4 })
+                words[p + 2] = ceil(tokens, if id == 5 { 32 } else { 4 })
                 words[args + 2] = tokens
             },
             7 => {

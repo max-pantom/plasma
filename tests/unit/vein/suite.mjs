@@ -117,7 +117,7 @@ export async function run(file, { timing }) {
       await check(`embedding_q${bits}`, [...payloads, ids, zeros(embedded.length).fill(23)],
         { width: w, tokens: ids.length, row_base: rowBase, rows }, [div(w, 128), ids.length],
         [[3, embedded, exact]], `embedding Q${bits} ${w}x${rows}`, realCase);
-      for (const [mode, tokens, tile] of [['decode', 1, 1], ['prefill', 7, 4]]) {
+      for (const [mode, tokens, tile] of [['decode', 1, 1], ['prefill', 7, 4], ['prefill', 35, 4]]) {
         const outputWidth = rows + rowBase + 2;
         const inputToken = 1;
         const input = floats((tokens + inputToken) * w);
@@ -137,7 +137,7 @@ export async function run(file, { timing }) {
         const common = `matmul_q${bits}_${mode}`;
         const params = { width: w, rows, tokens, input_token: inputToken, output_width: outputWidth, row_base: rowBase, epilogue };
         const tiled = mode === 'prefill' && bits === 4;
-        const groups = [div(rows, tiled ? 32 : 4), div(tokens, tiled ? 16 : tile)];
+        const groups = [div(rows, tiled ? 32 : 4), div(tokens, tiled ? 32 : tile)];
         const buffers = [...payloads, input, addend, output];
         const label = `matmul Q${bits} ${mode} ${w}x${rows}`;
         await check(common, buffers, params, groups, [[4, expected, matrix]], label, realCase);
