@@ -1,0 +1,66 @@
+{
+  "title": "Pulse KV reuse: repeat prompts and ongoing chats start almost instantly",
+  "slug": "pulse-kv",
+  "metric": "time to first token, repeated 2000-token prompt, Chromium",
+  "unit": "ms",
+  "lowerIsBetter": true,
+  "baseline": 1405,
+  "final": 1405,
+  "lockSha": "0374ac0d4630b3ecf9c31f0d394ac4dd67a14024",
+  "scale": "auto",
+  "status": "running",
+  "startedAt": "2026-12-27T18:58:59Z",
+  "budget": "1 hour or 20 tries",
+  "rungs": [
+    {
+      "label": "2x",
+      "value": 702
+    },
+    {
+      "label": "10x",
+      "value": 140
+    },
+    {
+      "label": "100x",
+      "value": 14
+    }
+  ],
+  "tries": [],
+  "extra": [
+    {
+      "name": "repeat 512",
+      "unit": "ms",
+      "before": 321,
+      "after": 321,
+      "lowerIsBetter": true
+    },
+    {
+      "name": "repeat 3900",
+      "unit": "ms",
+      "before": 3124,
+      "after": 3124,
+      "lowerIsBetter": true
+    },
+    {
+      "name": "chat",
+      "unit": "ms",
+      "before": 1631,
+      "after": 1631,
+      "lowerIsBetter": true
+    },
+    {
+      "name": "disk 2000",
+      "unit": "ms",
+      "before": 1280,
+      "after": 1280,
+      "lowerIsBetter": true
+    },
+    {
+      "name": "new 2000",
+      "unit": "ms",
+      "before": 1518,
+      "after": 1518,
+      "lowerIsBetter": true
+    }
+  ]
+}
