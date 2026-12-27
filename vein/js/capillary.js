@@ -74,7 +74,16 @@ export async function createDevice(
       const fields = k.params?.length ?? 0
       const count = k.bindings.length - Number(fields > 0)
       const code = await (await source(new URL(k.file, url))).text()
-      const module = device.createShaderModule({ code, label: k.name })
+      const optional = k.requires?.length
+      let module, validation
+      if (optional) device.pushErrorScope('validation')
+      // Pop synchronously before any other compiler can push on this device.
+      try {
+        module = device.createShaderModule({ code, label: k.name })
+      } finally {
+        if (optional) validation = device.popErrorScope()
+      }
+      if (optional && await validation) return null
       let pipeline
       try {
         pipeline = await device.createComputePipelineAsync({
