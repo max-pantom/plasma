@@ -680,7 +680,10 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile, reuseKv, sav
       views();
       inputView.set(prompt.subarray(at, at + n));
       if (at + n === prompt.length) {
-        await submit(at, n, false, mode, k, capture);
+        // A one-row suffix needs no tiled prefill matmuls. Run the same
+        // single-position graph used for a continuation, with a CPU-fed id.
+        const single = start > 0 && n === 1 && track;
+        await submit(at, n, single, mode, k, capture);
         if (track) valid = at + n;
         return !signal?.aborted;
       }

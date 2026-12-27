@@ -5,7 +5,7 @@
   "unit": "ms",
   "lowerIsBetter": true,
   "baseline": 1405,
-  "final": 39.3,
+  "final": 10.3,
   "lockSha": "0374ac0d4630b3ecf9c31f0d394ac4dd67a14024",
   "scale": "auto",
   "status": "running",
@@ -43,6 +43,15 @@
       "after": 39.3,
       "equivalence": "PASS",
       "kept": true
+    },
+    {
+      "n": 3,
+      "idea": "Use the decode graph for a single remaining row (17/17)",
+      "kind": "rethink",
+      "before": 39.3,
+      "after": 10.3,
+      "equivalence": "PASS",
+      "kept": true
     }
   ],
   "extra": [
@@ -50,35 +59,35 @@
       "name": "repeat 512",
       "unit": "ms",
       "before": 321,
-      "after": 30.3,
+      "after": 8.1,
       "lowerIsBetter": true
     },
     {
       "name": "repeat 3900",
       "unit": "ms",
       "before": 3124,
-      "after": 46.1,
+      "after": 13.6,
       "lowerIsBetter": true
     },
     {
       "name": "chat",
       "unit": "ms",
       "before": 1631,
-      "after": 42.6,
+      "after": 43.6,
       "lowerIsBetter": true
     },
     {
       "name": "disk 2000",
       "unit": "ms",
       "before": 1280,
-      "after": 131.8,
+      "after": 106.8,
       "lowerIsBetter": true
     },
     {
       "name": "new 2000",
       "unit": "ms",
       "before": 1518,
-      "after": 1384.8,
+      "after": 1383.7,
       "lowerIsBetter": true
     }
   ]
