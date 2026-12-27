@@ -250,20 +250,20 @@ It also needs Node and Homebrew's `llama.cpp`. Reports go to `build/step2/result
 
 | measure | Pulse compared with WebLLM | goal | result |
 |---|---|---|---|
-| decode speed, 128-token prompt | 1.77-1.82x | at least 1.2x | met |
-| decode speed, 512-token prompt | 1.85-1.86x | at least 1.2x | met |
-| prefill speed, 128 tokens | 0.85-0.92x | at least 1.2x | **missed** |
-| prefill speed, 512 tokens | 0.99-1.01x | at least 1.2x | **missed** |
-| time to first token, 128 tokens | 1.09-1.17x | at most 0.8x | **missed** |
-| peak memory | 722 MB vs 1256 MB (0.57x) | at most 0.8x | met |
+| decode speed, 128-token prompt | 1.68-1.82x | at least 1.2x | met |
+| decode speed, 512-token prompt | 1.86-1.89x | at least 1.2x | met |
+| prefill speed, 128 tokens | 0.87-0.96x | at least 1.2x | **missed** |
+| prefill speed, 512 tokens | 0.97-1.02x | at least 1.2x | **missed** |
+| time to first token, 128 tokens | 1.05-1.15x | at most 0.8x | **missed** |
+| peak memory | 725 MB vs 1258 MB (0.58x) | at most 0.8x | met |
 | engine size, gzip | 0.30 MB vs 3.05 MB | at most 1 MB | met |
 | weights downloaded | 284.2 MB vs 278.0 MB | no larger | **missed by 2%** |
-| load to ready | about 1.43 s vs 1.80 s | none | |
-| raw load | about 1.36 s vs 1.14 s | none | Pulse loads more slowly and reaches ready sooner |
+| load to ready | about 1.53 s vs 1.83 s | none | |
+| raw load | about 1.44 s vs 1.17 s | none | Pulse loads more slowly and reaches ready sooner |
 
-**Reading prompts is not faster than WebLLM.** About 94% of the GPU time is in exact 4-bit matrix multiplication with f32 activations, while WebLLM uses f16 activations. Using f16 activations would fail Pulse's error tolerance. The project owner accepted this miss. The gap is larger when each engine runs alone instead of alternating: Pulse then reads prompts at 0.80x of WebLLM's speed at 128 tokens and 0.77x at 512 (run 1).
+**Reading prompts is not faster than WebLLM.** About 94% of the GPU time is in exact 4-bit matrix multiplication with f32 activations, while WebLLM uses f16 activations. Using f16 activations would fail Pulse's error tolerance. The project owner accepted this miss. The gap is larger when each engine runs alone instead of alternating: Pulse then reads prompts at 0.82-0.89x of WebLLM's speed at 128 tokens and 0.76-0.90x at 512.
 
-History and profiles: [prefill](docs/step-2-prefill.md), [decode](docs/step-2-decode.md).
+Full account: [step 2 report](docs/step-2-report.md). History and profiles: [prefill](docs/step-2-prefill.md), [decode](docs/step-2-decode.md).
 
 ### Limits
 
