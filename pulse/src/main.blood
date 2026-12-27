@@ -1,0 +1,290 @@
+namespace pulse
+
+// Native test CLI (not part of the wasm build):
+//   pulse inspect <model.gguf>
+//   pulse logits <model.gguf> --ids 1,2,3 [--top 10] [--out logits.f32]
+//   pulse generate <model.gguf> --ids 1,2,3 [--n 32] [--top 5]
+//   pulse batch <model.gguf> <prompts.txt> [--n 32] [--top 5]     one line of comma-separated ids per prompt
+//   pulse dump <model.gguf> --ids 1,2,3 --out <dir>
+// Common: [--max-seq 512] [--max-batch 64].
+
+const CHUNK: u64 = 1048576
+
+struct Args {
+    pub cmd: str
+    pub model: str
+    pub file: str
+    pub ids: Vec<u32>
+    pub out: str
+    pub n: u64
+    pub top: u64
+    pub max_seq: u64
+    pub max_batch: u64
+}
+
+fn usage() -> str {
+    "usage: pulse inspect|logits|generate|batch|dump <model.gguf> [prompts.txt] [--ids 1,2,3] [--n N] [--top K] [--out PATH] [--max-seq N] [--max-batch N]"
+}
+
+fn parse_ids(s: str) -> Vec<u32> fails { PulseError } {
+    let out: Vec<u32> = []
+    for part in s.split(",") {
+        let t: str = part.trim().clone()
+        if t == "" { continue }
+        let v: u64 = try { std.num.parse_u64(t)? } catch {
+            std.Malformed { .. } => { fail PulseError { msg: "bad token id $t" } },
+            std.Overflow { .. } => { fail PulseError { msg: "token id $t is too large" } },
+        }
+        if v > 4294967295 { fail PulseError { msg: "token id $t is too large" } }
+        out.push(v.to_u32())
+    }
+    out
+}
+
+fn parse_num(s: str) -> u64 fails { PulseError } {
+    try { std.num.parse_u64(s)? } catch {
+        std.Malformed { .. } => { fail PulseError { msg: "not a number: $s" } },
+        std.Overflow { .. } => { fail PulseError { msg: "number too large: $s" } },
+    }
+}
+
+fn parse_args(a: Vec<str>) -> Args fails { PulseError } {
+    if a.len() < 2 { fail PulseError { msg: usage() } }
+    let r: Args = Args { cmd: a[0].clone(), model: a[1].clone(), file: "", ids: [], out: "", n: 32, top: 5, max_seq: 512, max_batch: 64 }
+    let i: u64 = 2
+    while i < a.len() {
+        let k: str = a[i].clone()
+        if !k.starts_with("--") {
+            r.file = k
+            i += 1
+            continue
+        }
+        if i + 1 >= a.len() { fail PulseError { msg: "$k needs a value" } }
+        let v: str = a[i + 1].clone()
+        if k == "--ids" { r.ids = parse_ids(v)? }
+        else if k == "--out" { r.out = v }
+        else if k == "--n" { r.n = parse_num(v)? }
+        else if k == "--top" { r.top = parse_num(v)? }
+        else if k == "--max-seq" { r.max_seq = parse_num(v)? }
+        else if k == "--max-batch" { r.max_batch = parse_num(v)? }
+        else { fail PulseError { msg: "unknown option $k\n${usage()}" } }
+        i += 2
+    }
+    r
+}
+
+fn read_file(path: str) -> Vec<u8> needs { std.sys.Fs } fails { PulseError } {
+    try { std.sys.Fs.read(path)? } catch {
+        std.sys.IoError { .. } => { fail PulseError { msg: "cannot read $path" } },
+    }
+}
+
+/// Parses the header from a growing prefix, as a browser would, then streams the rest of the file into the CPU weights.
+fn load_cpu(path: str, max_seq: u64, max_batch: u64) -> Loaded needs { std.sys.Fs } fails { PulseError } {
+    let file: Vec<u8> = read_file(path)?
+    let total: u64 = file.len()
+    let have: u64 = if total < CHUNK { total } else { CHUNK }
+    let g: Gguf = loop {
+        if parse_gguf(file.view_of()[0..have], total)? is .Some(g) { break g }
+        have = if total - have < have { total } else { have * 2 }
+    }
+    let plan: Plan = Plan.new(g, max_seq, max_batch)?
+    let cpu: Cpu = Cpu.new(g, move plan)
+    let st: TensorStream = TensorStream.new(g, 0)?
+    let pieces: Vec<Piece> = []
+    let at: u64 = 0
+    while at < total && !st.complete() {
+        let end: u64 = if total - at < CHUNK { total } else { at + CHUNK }
+        st.push(file.view_of()[at..end], mut pieces)?
+        for i in 0..pieces.len() { cpu.write(pieces[i])? }
+        pieces.clear()
+        at = end
+    }
+    cpu.check_loaded()?
+    Loaded { g, cpu }
+}
+
+struct Loaded {
+    pub g: Gguf
+    pub cpu: Cpu
+}
+
+fn inspect_report(path: str) needs { std.sys.Fs, std.sys.Stdio } fails { PulseError, std.sys.IoError } {
+    let file: Vec<u8> = read_file(path)?
+    let total: u64 = file.len()
+    let have: u64 = if total < CHUNK { total } else { CHUNK }
+    let g: Gguf = loop {
+        if parse_gguf(file.view_of()[0..have], total)? is .Some(g) { break g }
+        have = if total - have < have { total } else { have * 2 }
+    }
+    let hp: view Hparams = g.hp
+    let tk: view TokenizerMeta = g.tok
+    let out: str = ""
+    out.push("name ${hp.name}\narch ${hp.arch}\nlayers ${hp.n_layers}\nembd ${hp.n_embd}\nff ${hp.n_ff}\nheads ${hp.n_heads}\nkv_heads ${hp.n_kv_heads}\n")
+    out.push("head_dim ${hp.head_dim}\ncontext ${hp.context_length}\nvocab ${hp.n_vocab}\nrope_base ${hp.rope_base}\nrms_eps ${hp.rms_eps}\n")
+    out.push("tokenizer ${tk.model} pre ${tk.pre} tokens ${tk.n_tokens} eos ${tk.eos ?? 0} bos ${tk.bos ?? 0} pad ${tk.pad ?? 0} add_bos ${tk.add_bos}\n")
+    out.push("chat_template_bytes ${tk.chat_template.len()}\nheader_prefix_bytes $have data_offset ${g.data_offset} file_bytes $total\n")
+    out.push("tied_output ${g.output == g.token_embd}\n")
+    let types: Map<str, u64> = Map.new()
+    let gpu: u64 = 0
+    for i in 0..g.tensors.len() {
+        let l: Layout = gpu_layout(g.tensors[i])
+        let key: str = "type${g.tensors[i].ggml_type} -> ${l.store}"
+        let n: u64 = types.lookup(key.clone()) ?? 0
+        types.insert(key, n + 1)
+        gpu += l.data_len + l.scales_len
+    }
+    for k in types.keys_view() { out.push("tensors $k ${types.lookup(k.clone()) ?? 0}\n") }
+    out.push("weights_gpu_bytes $gpu\n")
+    // matrices larger than WebGPU's default maxStorageBufferBindingSize must be bound in row groups
+    for i in 0..g.tensors.len() {
+        let l: Layout = gpu_layout(g.tensors[i])
+        if l.data_len > 134217728 {
+            let parts: Vec<(u64, u64)> = row_splits(l, 134217728)?
+            out.push("split ${g.tensors[i].name}: ${l.data_len} bytes into ${parts.len()} row groups\n")
+        }
+    }
+    if tk.n_tokens > 0 {
+        let toks: Vec<Vec<u8>> = gguf_strings(file.view_of()[0..have], "tokenizer.ggml.tokens")?
+        out.push("token_strings ${toks.len()}\n")
+    }
+    let p: Plan = Plan.new(g, 512, 64)?
+    out.push("plan(max_seq 512, batch 64): buffers ${p.buffers.len()} prefill_ops ${p.prefill.len()} decode_ops ${p.decode.len()} kv_bytes ${p.kv_bytes()} activation_bytes ${p.activation_bytes()}\n")
+    for i in 0..g.tensors.len() {
+        let t: view TensorDesc = g.tensors[i]
+        if i < 16 { out.push("  ${t.name} type ${t.ggml_type} [${t.ne0}, ${t.ne1}] offset ${t.offset} bytes ${t.byte_len}\n") }
+    }
+    std.sys.Stdio.write_out(out)?
+}
+
+/// Log-softmax of one logit.
+fn log_sum_exp(l: Vec<f32>) -> f64 {
+    let top: f64 = std.f64.NEG_INFINITY
+    for i in 0..l.len() { if l[i].to_f64() > top { top = l[i].to_f64() } }
+    let s: f64 = 0.0
+    for i in 0..l.len() { s += std.f64.exp(l[i].to_f64() - top) }
+    top + std.f64.ln(s)
+}
+
+/// "[id,logit,logprob]" triples of the k largest logits, as a JSON array.
+fn top_json(l: Vec<f32>, k: u64) -> str {
+    let lse: f64 = log_sum_exp(l)
+    let picked: Vec<u64> = []
+    let out: str = "["
+    let count: u64 = if k < l.len() { k } else { l.len() }
+    for j in 0..count {
+        let best: u64 = l.len()
+        for i in 0..l.len() {
+            if (best == l.len() || l[i] > l[best]) && !picked.contains(i) { best = i }
+        }
+        picked.push(best)
+        if j > 0 { out.push(",") }
+        out.push("[$best,${l[best]},${l[best].to_f64() - lse}]")
+    }
+    out.push("]")
+    out
+}
+
+fn ids_json(ids: Vec<u32>) -> str {
+    let out: str = "["
+    for i in 0..ids.len() {
+        if i > 0 { out.push(",") }
+        out.push("${ids[i]}")
+    }
+    out.push("]")
+    out
+}
+
+/// Greedy generation; one JSON line with the ids and the top logits before each one.
+fn generate_line(mut l: Loaded, index: u64, prompt: Vec<u32>, n: u64, top: u64) -> str needs { std.tasks.Tasks } fails { PulseError } {
+    l.cpu.reset()
+    let trace: Trace = Trace.off()
+    l.cpu.eval(prompt.view_of(), mut trace)?
+    let ids: Vec<u32> = []
+    let tops: str = ""
+    let logits: Vec<f32> = []
+    while ids.len() < n {
+        l.cpu.logits_into(mut logits)
+        if top > 0 {
+            if ids.len() > 0 { tops.push(",") }
+            tops.push(top_json(logits, top))
+        }
+        let next: u32 = l.cpu.argmax()
+        ids.push(next)
+        if l.g.tok.eos is .Some(e) {
+            if e == next.to_u64() { break }
+        }
+        if ids.len() < n && l.cpu.pos < l.cpu.plan.max_seq {
+            let one: Vec<u32> = [next]
+            l.cpu.eval(one.view_of(), mut trace)?
+        } else {
+            break
+        }
+    }
+    "{\"prompt\":$index,\"n_prompt\":${prompt.len()},\"ids\":${ids_json(ids)},\"top\":[$tops]}\n"
+}
+
+fn f32_bytes(v: [f32]) -> Vec<u8> {
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(v.len() * 4)
+    for i in 0..v.len() { b.push_u32_le(v[i].to_bits()) }
+    std.bytes.Bytes.into_vec(move b)
+}
+
+fn run(a: Args) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { PulseError, std.sys.IoError } {
+    if a.cmd == "inspect" {
+        inspect_report(a.model)?
+        return
+    }
+    if a.cmd != "batch" && a.ids.len() == 0 { fail PulseError { msg: "--ids is required\n${usage()}" } }
+    let l: Loaded = load_cpu(a.model, a.max_seq, a.max_batch)?
+    if a.cmd == "logits" {
+        let trace: Trace = Trace.off()
+        l.cpu.eval(a.ids.view_of(), mut trace)?
+        let logits: Vec<f32> = []
+        l.cpu.logits_into(mut logits)
+        std.sys.Stdio.write_out("${top_json(logits, a.top)}\n")?
+        if a.out != "" { std.sys.Fs.write(a.out, f32_bytes(logits.view_of()))? }
+    } else if a.cmd == "generate" {
+        std.sys.Stdio.write_out(generate_line(mut l, 0, a.ids, a.n, a.top)?)?
+    } else if a.cmd == "batch" {
+        let text: str = try { std.sys.Fs.read_text(a.file)? } catch {
+            std.sys.IoError { .. } => { fail PulseError { msg: "cannot read the prompts file ${a.file}" } },
+            std.Malformed { .. } => { fail PulseError { msg: "the prompts file is not text" } },
+        }
+        let index: u64 = 0
+        for line in text.lines() {
+            let ids: Vec<u32> = parse_ids(line)?
+            if ids.len() == 0 { continue }
+            std.sys.Stdio.write_out(generate_line(mut l, index, ids, a.n, a.top)?)?
+            index += 1
+        }
+    } else if a.cmd == "dump" {
+        if a.out == "" { fail PulseError { msg: "dump needs --out <dir>" } }
+        std.sys.Fs.make_dir_all(a.out)?
+        let trace: Trace = Trace.on()
+        l.cpu.eval(a.ids.view_of(), mut trace)?
+        let index: str = "file\tname\trows\twidth\n"
+        for i in 0..trace.items.len() {
+            let file: str = "${i}_${trace.items[i].name}.f32"
+            std.sys.Fs.write("${a.out}/$file", f32_bytes(trace.items[i].data.view_of()))?
+            index.push("$file\t${trace.items[i].name}\t${trace.items[i].rows}\t${trace.items[i].width}\n")
+        }
+        std.sys.write_text("${a.out}/index.tsv", index)?
+    } else {
+        fail PulseError { msg: usage() }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        provide { std.tasks.PoolTasks } {
+            try {
+                run(parse_args(std.os.args())?)?
+                0
+            } catch {
+                PulseError { msg } => { std.sys.Stdio.eprintln("pulse: $msg"); 1 }
+                std.sys.IoError { .. } => { std.sys.Stdio.eprintln("pulse: I/O error"); 1 }
+            }
+        }
+    }
+}

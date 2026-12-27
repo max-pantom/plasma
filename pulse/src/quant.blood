@@ -1,0 +1,203 @@
+namespace pulse
+
+// Conversion of file tensor data into the GPU layouts of docs/step-2-contract.md:
+//   Q4_0 -> scales: one f16 per block of 32 (u16 little-endian, so packed two per u32 low half first);
+//           data:   the 16 nibble bytes of each block, unchanged.
+//   Q8_0 -> scales: the same; data: 32 signed bytes per block, unchanged.
+//   F32 / F16 / BF16 -> data: f32.
+
+/// How a tensor is stored on the GPU (and in the CPU reference).
+@derive(Copy, Eq, Show)
+pub enum Store {
+    F32,
+    Q4_0,
+    Q8_0,
+}
+
+/// GPU buffer sizes of one tensor. `scales_len` is 0 for F32 and otherwise padded to a multiple of 4.
+@derive(Copy)
+pub struct Layout {
+    pub store: Store
+    pub ne0: u64
+    pub ne1: u64
+    pub scales_len: u64
+    pub data_len: u64
+}
+
+/// Weights per quantization block.
+pub const BLOCK: u64 = 32
+
+pub fn store_of(t: TensorDesc) -> Store {
+    if t.n_dims == 1 { return .F32 }
+    if t.ggml_type == 2 { return .Q4_0 }
+    if t.ggml_type == 8 { return .Q8_0 }
+    .F32
+}
+
+pub fn pad4(n: u64) -> u64 {
+    (n + 3) / 4 * 4
+}
+
+/// The GPU layout of `t`.
+pub fn gpu_layout(t: TensorDesc) -> Layout {
+    let n: u64 = t.ne0 * t.ne1
+    let store: Store = store_of(t)
+    match store {
+        .F32 => Layout { store, ne0: t.ne0, ne1: t.ne1, scales_len: 0, data_len: n * 4 },
+        .Q4_0 => Layout { store, ne0: t.ne0, ne1: t.ne1, scales_len: pad4(n / BLOCK * 2), data_len: n / BLOCK * 16 },
+        .Q8_0 => Layout { store, ne0: t.ne0, ne1: t.ne1, scales_len: pad4(n / BLOCK * 2), data_len: n / BLOCK * 32 },
+    }
+}
+
+/// Bytes of one row in the data buffer.
+pub fn Layout.row_data_len(l: Layout) -> u64 {
+    l.data_len / l.ne1
+}
+
+/// Splits the rows of a weight matrix so that every part fits in `max_binding` bytes and has at least one row. Each part starts
+/// at a multiple of 256 bytes in the data buffer, in the scales buffer and in a one-row f32 output (first_row * 4), so all three
+/// can be bound at an offset. Returns (first_row, row_count) pairs.
+pub fn row_splits(l: Layout, max_binding: u64) -> Vec<(u64, u64)> fails { PulseError } {
+    let row: u64 = l.row_data_len()
+    let row_scales: u64 = match l.store { .F32 => 0, .Q4_0 | .Q8_0 => l.ne0 / BLOCK * 2 }
+    // the smallest row step whose offsets are 256-aligned in all three
+    let step: u64 = 64
+    while step * row % 256 != 0 || step * row_scales % 256 != 0 { step *= 2 }
+    let out: Vec<(u64, u64)> = []
+    if l.data_len <= max_binding {
+        out.push((0, l.ne1))
+        return out
+    }
+    let per: u64 = max_binding / row / step * step
+    if per == 0 { fail PulseError { msg: "a weight matrix row group does not fit in a $max_binding byte binding" } }
+    let at: u64 = 0
+    while at < l.ne1 {
+        let n: u64 = if l.ne1 - at < per { l.ne1 - at } else { per }
+        out.push((at, n))
+        at += n
+    }
+    out
+}
+
+/// Streaming converter of one tensor's bytes. Feed it chunks of any size; it appends converted bytes. Scales are only emitted
+/// for an even number of blocks (except at the very end, padded), so every appended piece is a multiple of 4 bytes.
+pub struct Splitter {
+    pub src_type: u32
+    pub store: Store
+    pub total: u64
+    pub done: u64
+    priv carry: Vec<u8>
+}
+
+/// `n_elems` is ne0 * ne1.
+pub fn Splitter.new(src_type: u32, store: Store, n_elems: u64) -> Splitter {
+    let total: u64 = match store {
+        .F32 => n_elems,
+        .Q4_0 | .Q8_0 => n_elems / BLOCK,
+    }
+    Splitter { src_type, store, total, done: 0, carry: Vec.with_capacity<u8>(128) }
+}
+
+/// Source bytes of one unit (an element, or a quantization block).
+fn Splitter.unit_len(s: Splitter) -> u64 {
+    match s.store {
+        .Q4_0 => 18,
+        .Q8_0 => 34,
+        .F32 => if s.src_type == 0 { 4 } else { 2 },
+    }
+}
+
+pub fn Splitter.complete(s: Splitter) -> bool {
+    s.done == s.total
+}
+
+fn put_block(src: [u8], at: u64, quant_len: u64, mut scales: std.bytes.Bytes, mut data: std.bytes.Bytes) {
+    scales.push_bytes(src[at..at + 2])
+    data.push_bytes(src[at + 2..at + 2 + quant_len])
+}
+
+fn f32_of(ty: u32, src: [u8], at: u64) -> f32 {
+    if ty == 1 { return std.f16.from_bits(std.bytes.load_u16_le(src, at)).to_f32() }
+    // BF16 is the top half of an f32
+    let w: u16 = std.bytes.load_u16_le(src, at)
+    std.f32.from_bits(w.to_u32() << 16)
+}
+
+/// Converts the whole units in `src`, which holds exactly `units` of them.
+fn Splitter.emit(mut s: Splitter, src: [u8], units: u64, mut scales: std.bytes.Bytes, mut data: std.bytes.Bytes) {
+    let u: u64 = s.unit_len()
+    match s.store {
+        .Q4_0 => { for i in 0..units { put_block(src, i * u, 16, mut scales, mut data) } },
+        .Q8_0 => { for i in 0..units { put_block(src, i * u, 32, mut scales, mut data) } },
+        .F32 => {
+            if s.src_type == 0 {
+                data.push_bytes(src[0..units * 4])
+            } else {
+                for i in 0..units { data.push_u32_le(f32_of(s.src_type, src, i * 2).to_bits()) }
+            }
+        },
+    }
+    s.done += units
+    if s.done == s.total && s.store != .F32 && s.total % 2 == 1 {
+        scales.push_byte(0)
+        scales.push_byte(0)
+    }
+}
+
+/// Appends the converted form of `chunk` to `scales` and `data`. Fails if more bytes arrive than the tensor holds.
+pub fn Splitter.feed(mut s: Splitter, chunk: [u8], mut scales: std.bytes.Bytes, mut data: std.bytes.Bytes) fails { PulseError } {
+    let u: u64 = s.unit_len()
+    // quantized units are consumed in pairs, except the last odd block
+    let group: u64 = if s.store == .F32 { 1 } else { 2 }
+    let at: u64 = 0
+    while at < chunk.len() {
+        let left: u64 = s.total - s.done
+        if left == 0 { fail PulseError { msg: "tensor data is longer than its shape" } }
+        let need_units: u64 = if left < group { left } else { group }
+        let need: u64 = need_units * u
+        if s.carry.len() == 0 {
+            // fast path: convert whole groups straight from the chunk
+            let avail: u64 = (chunk.len() - at) / need
+            if avail > 0 {
+                let units: u64 = if avail * need_units > left { left / need_units * need_units } else { avail * need_units }
+                if units > 0 {
+                    s.emit(chunk[at..at + units * u], units, mut scales, mut data)
+                    at += units * u
+                    continue
+                }
+            }
+        }
+        let take: u64 = if chunk.len() - at < need - s.carry.len() { chunk.len() - at } else { need - s.carry.len() }
+        for i in at..at + take { s.carry.push(chunk[i]) }
+        at += take
+        if s.carry.len() == need {
+            let whole: Vec<u8> = std.mem.take(mut s.carry)
+            s.emit(whole.view_of(), need_units, mut scales, mut data)
+        }
+    }
+}
+
+/// Decodes the f16 scale of block `b` from a scales buffer.
+pub fn block_scale(scales: [u8], b: u64) -> f32 {
+    std.f16.from_bits(std.bytes.load_u16_le(scales, b * 2)).to_f32()
+}
+
+/// Dequantizes block `b` of a split Q4_0 or Q8_0 buffer into out[at..at + 32].
+pub fn dequant_block(store: Store, scales: [u8], data: [u8], b: u64, mut out: [f32], at: u64) {
+    let d: f32 = block_scale(scales, b)
+    if store == .Q4_0 {
+        let base: u64 = b * 16
+        for i in 0..16 {
+            let byte: u8 = data[base + i]
+            out[at + i] = ((byte & 15).to_i32() - 8).to_f32() * d
+            out[at + i + 16] = ((byte >> 4).to_i32() - 8).to_f32() * d
+        }
+    } else {
+        let base: u64 = b * 32
+        for i in 0..32 {
+            let byte: u8 = data[base + i]
+            let v: i32 = if byte >= 128 { byte.to_i32() - 256 } else { byte.to_i32() }
+            out[at + i] = v.to_f32() * d
+        }
+    }
+}

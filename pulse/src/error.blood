@@ -1,0 +1,6 @@
+namespace pulse
+
+/// The one failure type of this package: what was wrong, in words a user can act on.
+pub struct PulseError {
+    pub msg: str
+}
