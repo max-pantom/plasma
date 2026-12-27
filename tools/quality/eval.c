@@ -92,10 +92,11 @@ static void chat(struct llama_context *ctx, const struct llama_vocab *vocab, int
 }
 
 int main(int argc, char **argv) {
-    require(argc == 3 || argc == 5, "usage: eval MODEL tok | eval MODEL cpu|metal REQUESTS LOGITS");
+    require(argc == 3 || (argc >= 6 && (argc - 3) % 3 == 0),
+            "usage: eval MODEL tok | eval MODEL cpu|metal [REQUESTS LOGITS ANSWERS]...");
     bool tok = strcmp(argv[2], "tok") == 0;
     bool metal = strcmp(argv[2], "metal") == 0;
-    require(tok ? argc == 3 : argc == 5 && (metal || strcmp(argv[2], "cpu") == 0), "bad mode");
+    require(tok ? argc == 3 : argc >= 6 && (metal || strcmp(argv[2], "cpu") == 0), "bad mode");
     llama_log_set(quiet, NULL);
     ggml_backend_load_all();
     llama_backend_init();
@@ -121,48 +122,52 @@ int main(int argc, char **argv) {
         cp.type_k = cp.type_v = GGML_TYPE_F32;
         struct llama_context *ctx = llama_init_from_model(model, cp);
         require(ctx != NULL, "context creation failed");
-        FILE *requests = fopen(argv[3], "r");
-        FILE *output = fopen(argv[4], "wb");
-        require(requests && output, "could not open input or output");
-        char type;
-        int count;
-        while (fscanf(requests, " %c%d", &type, &count) == 2) {
-            require(count > 0 && count <= BLOCK && strchr("TMC", type), "bad request");
-            require(type != 'T' || count == BLOCK, "bad block length");
-            llama_token ids[BLOCK];
-            for (int i = 0; i < count; i++) {
-                require(fscanf(requests, "%d", &ids[i]) == 1, "missing request token");
-            }
-            llama_memory_clear(llama_get_memory(ctx), true);
-            prefill(ctx, ids, count, type == 'T');
-            if (type == 'C') {
-                chat(ctx, vocab, nv);
-            } else if (type == 'M') {
-                const float *logits = llama_get_logits_ith(ctx, -1);
-                int choices;
-                require(fscanf(requests, "%d", &choices) == 1 && choices >= 2 && choices <= 5,
-                        "bad choice count");
-                int best = -1;
-                float score = -1.0f/0.0f;
-                for (int i = 0; i < choices; i++) {
-                    int id;
-                    require(fscanf(requests, "%d", &id) == 1 && id >= 0 && id < nv, "bad choice token");
-                    if (logits[id] > score) {
-                        best = i;
-                        score = logits[id];
+        for (int file = 3; file < argc; file += 3) {
+            FILE *requests = fopen(argv[file], "r");
+            FILE *output = fopen(argv[file+1], "wb");
+            require(requests && output && freopen(argv[file+2], "w", stdout),
+                    "could not open input or output");
+            char type;
+            int count;
+            while (fscanf(requests, " %c%d", &type, &count) == 2) {
+                require(count > 0 && count <= BLOCK && strchr("TMC", type), "bad request");
+                require(type != 'T' || count == BLOCK, "bad block length");
+                llama_token ids[BLOCK];
+                for (int i = 0; i < count; i++) {
+                    require(fscanf(requests, "%d", &ids[i]) == 1, "missing request token");
+                }
+                llama_memory_clear(llama_get_memory(ctx), true);
+                prefill(ctx, ids, count, type == 'T');
+                if (type == 'C') {
+                    chat(ctx, vocab, nv);
+                } else if (type == 'M') {
+                    const float *logits = llama_get_logits_ith(ctx, -1);
+                    int choices;
+                    require(fscanf(requests, "%d", &choices) == 1 && choices >= 2 && choices <= 5,
+                            "bad choice count");
+                    int best = -1;
+                    float score = -1.0f/0.0f;
+                    for (int i = 0; i < choices; i++) {
+                        int id;
+                        require(fscanf(requests, "%d", &id) == 1 && id >= 0 && id < nv, "bad choice token");
+                        if (logits[id] > score) {
+                            best = i;
+                            score = logits[id];
+                        }
+                    }
+                    printf("%d\n", best);
+                } else {
+                    for (int i = WARMUP; i < count - 1; i++) {
+                        const float *logits = llama_get_logits_ith(ctx, i);
+                        require(logits && fwrite(logits, sizeof(float), nv, output) == (size_t)nv,
+                                "failed to write logits");
                     }
                 }
-                printf("%d\n", best);
-            } else {
-                for (int i = WARMUP; i < count - 1; i++) {
-                    const float *logits = llama_get_logits_ith(ctx, i);
-                    require(logits && fwrite(logits, sizeof(float), nv, output) == (size_t)nv,
-                            "failed to write logits");
-                }
             }
+            require(feof(requests) && fclose(output) == 0, "incomplete request or output");
+            fclose(requests);
+            require(fflush(stdout) == 0, "answer output failed");
         }
-        require(feof(requests) && fclose(output) == 0, "incomplete request or output");
-        fclose(requests);
         llama_free(ctx);
     }
     llama_model_free(model);
