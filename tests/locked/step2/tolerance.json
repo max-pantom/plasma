@@ -1,0 +1,15 @@
+{
+  "chosen": "2026-12-27, before any step 2 engine existed, from llama.cpp F32-expanded against Transformers f32 (top-50 logit max |diff| 0.028, RMSE 0.009, Pearson 0.999997, greedy 914/914). The same rules reject llama.cpp CPU on the Q4_0 file (0.455, 0.188, 0.99883, greedy divergences with regret up to 0.43).",
+  "greedy": {
+    "maxRegret": 0.05,
+    "maxTiesPerPrompt": 2,
+    "maxTiesTotal": 8,
+    "rule": "At the first step where the engine's token differs from the primary reference (same history up to there), the difference is accepted only if reference_logit(reference token) - reference_logit(engine token) <= maxRegret, both read from the primary reference's top 16 at that step (a token outside the top 16 fails). The reference token is then forced (prompt + reference ids, engine.generate with promptIds) and the comparison continues. More than maxTiesPerPrompt in one prompt or maxTiesTotal in the whole run fails."
+  },
+  "logits": {
+    "comparedWith": "primary reference, last prompt position, raw logits",
+    "top50MaxAbsDiff": 0.10,
+    "rmseAllVocab": 0.03,
+    "minPearsonAllVocab": 0.9999
+  }
+}
