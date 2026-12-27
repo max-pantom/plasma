@@ -2,7 +2,7 @@
 //   const tok = await load(wasmBytesOrResponseOrUrl);
 //   tok.loadVocab(bytes, { name: "gpt2.tokenizer.json", table: wwtBytes });   // name drives format + pre-tokenizer inference; table is optional
 //   tok.setOptions({ special: "allow" | "text" | "deny", addSpecial: true });
-//   tok.encodeBytes(Uint8Array) -> Uint32Array VIEW;  tok.encode("text") -> Uint32Array VIEW;  tok.decode(ids) -> string;  tok.decodeBytes(ids) -> Uint8Array
+//   tok.encodeBytes(Uint8Array) -> Uint32Array;  tok.encode("text") -> Uint32Array;  tok.decode(ids) -> string;  tok.decodeBytes(ids) -> Uint8Array
 //
 // Results. encode/encodeBytes return a Uint32Array COPY that you own (default), so nothing you hold can be invalidated by a later call.
 // Pass { view: true } to get a no-copy Uint32Array VIEW of the module's linear memory instead (it saves one copy: about 0.3 us on a 1 KB prompt, nothing

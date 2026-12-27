@@ -71,7 +71,7 @@ Core code does no file access, so the same code runs natively and in WASM. Inval
 import { load } from "./plasma-tok.js";
 const tok = await load(await fetch("plasma_tok.wasm"));
 tok.loadVocab(vocabBytes, { name: "gpt2.tokenizer.json", table: wwtBytes /* optional */ });
-const ids = tok.encode("Hello, world!");      // Uint32Array VIEW into the module's memory
+const ids = tok.encode("Hello, world!");      // Uint32Array you own (a copy)
 tok.decode(ids);                               // "Hello, world!"
 ```
 
