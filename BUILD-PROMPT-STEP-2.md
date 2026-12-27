@@ -4,14 +4,14 @@ You are the coding agent building **Plasma step 2**: **Pulse**, a browser infere
 
 Read this whole prompt before starting. Also read `SPEC.md` (sections 3.2, 3.3, 4.2–4.4, 5 and 6 "Step 2"), `ROADMAP.md` (Step 2), `README.md` (Cell's build, library and WASM wrapper), and Cell's final benchmark `bench/results/report-fair.md`.
 
-The names Cell, Pulse, Vein and Capillary are working names. Max has not confirmed them. Use them in docs and folder names, but keep the existing package names (`plasma-tok`, `plasma-tok-wasm`) unchanged.
+The names Cell, Pulse, Vein and Capillary are final (confirmed by Max, 2026-12-27). Use them in docs and folder names, but keep the existing package names (`plasma-tok`, `plasma-tok-wasm`) unchanged.
 
 ## Rules for this build
 
 - Only build because Max said go. If you were not told that, stop and report.
 - Builder model: Claude Sonnet 5.5 at medium effort (`claude --model claude-sonnet-5-5 --effort medium`). Review: Opus 5.5 at low effort (`--model claude-opus-5-5 --effort low`). Never use Opus to write code. Never use Claude Fable.
 - Work in `~/Desktop/code/plasma/` on Max's Mac (base M4 Mac mini, 16 GB unified memory, macOS 27). Step 1 is merged into `main` (merge commit `7561835`).
-- Create a branch `step-2-pulse` from `main`. Commit and push finished work on that branch. **Do not merge into `main` unless Max asks.**
+- Work on the branch `step-2-pulse` (already created from `main`). Commit and push finished work on that branch. **Do not merge into `main` unless Max asks.**
 - Commit as max-pantom with his GitHub noreply email:
   ```sh
   git config user.name "max-pantom"
