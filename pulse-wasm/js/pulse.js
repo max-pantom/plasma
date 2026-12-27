@@ -467,9 +467,13 @@ export async function load({
     optionalFeatures: [...(subgroups === false ? [] : ["subgroups"]), ...(f16 ? ["shader-f16"] : []), ...(profile ? ["timestamp-query"] : [])],
     onLost(error) { lose(error); onDeviceLost?.(error); },
   });
-  // Kernel 17 is the shader-f16 form of the Q4 prefill matmul (kernel 5): same
-  // bindings and dispatch shape, so it takes its place in the recorded commands.
+  // Kernel 17 is the shader-f16 form of the Q4 prefill matmul (kernel 5), and
+  // kernel 19 is the shader-f16 form of its subgroup variant (kernel 18); kernels
+  // 22 and 23 are the shader-f16 forms of the fused gate+up+SwiGLU kernels 20 and 21.
   if (gpu.kernels.has(17)) gpu.kernels.set(5, gpu.kernels.get(17));
+  if (gpu.kernels.has(19)) gpu.kernels.set(18, gpu.kernels.get(19));
+  if (gpu.kernels.has(22)) gpu.kernels.set(20, gpu.kernels.get(22));
+  if (gpu.kernels.has(23)) gpu.kernels.set(21, gpu.kernels.get(23));
   try {
     const err = io.alloc(1024);
     const graph = await streamModel(wasm, io, gpu, {
@@ -478,7 +482,7 @@ export async function load({
     progress("tokenizer");
     const tokenizer = await loadText(wasm, io, tokenizerUrl, err, graph.context);
     const engine = makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile);
-    if (subgroups !== false && gpu.kernels.has(15) && gpu.kernels.has(16)) {
+    if (subgroups !== false && gpu.kernels.has(15) && gpu.kernels.has(16) && gpu.kernels.has(18) && gpu.kernels.has(21) && gpu.kernels.has(32)) {
       try { await engine.verifySubgroups(); }
       catch (error) { gpu.ready(); if (subgroups === true) throw error; }
     } else if (subgroups === true) throw Error("Pulse subgroup kernels are unavailable");

@@ -73,3 +73,32 @@ tests/unit/vein/prefill.mjs, matmul alone, one 32-token batch, FFN projections, 
 - Two Q4 blocks per barrier, or double buffering: no gain. Barriers are not the limit.
 - f16 activations: 7 to 20% faster than f32 activations, difference from f32 up to 2.7e-3. Not pursued (fails the unit rule).
 - The unrolled step as a helper function: 4x slower, with or without pointer arguments. It is written out inline.
+
+## Round 3
+
+Final round on Apple M4, Chromium `158.0.8127.18` (physical Metal, `lowpowermode 1`), starting from `0f4abce` (tied model + merged decode attention + 128-token batch). Each try was compared against the previous kept engine in 5- or 7-round interleaved A/B (`build/ab-prefill.mjs`), alternating engines on `p128` and `p512` prompts plus 24-token decode check, followed by full equivalence checks when kept.
+
+|Try|Change|Prefill 128 / 512 (tok/s)|TTFT 128 / 512 (ms)|Decode 128 (tok/s)|GPU MB / load ms|Equivalence|Decision|
+|---|---|---|---|---|---|---|---|
+|17|Tiled GQA prefill attention for `head_dim=64` (IDs 31, 32)|1337.4 → 1442.5 / 1193.3 → 1402.7|95.7 → 88.7 / 429.1 → 365.0|145.9 → 145.4|372.4 → 372.4 / 878 → 839|PASS|kept (`8c88aee`)|
+|18|`32x64` `[K,R]` Q4 matmul with `subgroupShuffle` transpose + parallel pipeline compile (IDs 5, 17, 18, 19)|1403.8 → 1608.5 / 1363.0 → 1594.9|91.2 → 79.6 / 375.7 → 321.0|144.3 → 145.6|372.4 → 372.4 / 907 → 1407 (recheck 849 → 857)|PASS|kept (`34d56a7`)|
+|19|Fused `ffn_gate + ffn_up + SwiGLU` Q4 prefill kernel (IDs 20–23)|1632.7 → 1694.1 / 1593.7 → 1663.4|78.4 → 75.6 / 321.3 → 307.8|139.4 → 141.0|372.4 → 372.4 / 887 → 861|PASS|kept (`9218c4f`)|
+|20|`wg(8,16)` SwiGLU + `wg(8,8)` attn + `batch=256` pipe + 1-row `B_GATE`/`B_UP` + skip non-f16|1655.1 → 1676.2 / 1632.7 → 1624.6|77.3 → 76.4 / 313.6 → 315.2|139.3 → 138.5|372.4 → 372.4 / 901 → 1244|NA|reverted (`tries/20.patch`)|
+
+**17.** Tiling K and V in workgroup memory across 16 `(token, q_head)` queries per KV head should cut attention from 92 ms to <20 ms at 512 tokens. Kept (`8c88aee`): `+7.9%` at 128 and `+17.6%` at 512, zero memory change, all checks PASS.
+
+**18.** Doubling token reuse to `32x64` (`4R x 4T` in `wg(8,16)`), transposing `codes` to `[K,R]` with `subgroupShuffle` across 4-lane quads, and compiling pipelines in parallel should raise matmul throughput ~15% without increasing load time. Kept (`34d56a7`): `+14.6%` / `+17.0%` (run 1) and `+9.4%` / `+14.1%` (run 2, `loadMs 849 -> 857 ms`), all checks PASS.
+
+**19.** Fusing `ffn_gate`, `ffn_up`, and `SwiGLU` into one Q4 prefill dispatch shares activation loads across both projections and eliminates 48 dispatches plus intermediate `B_GATE`/`B_UP` writes per batch. Kept (`9218c4f`): `+3.8%` at 128 and `+4.4%` at 512 across 7 rounds (`loadMs 887 -> 861 ms`, `gpuBytes` unchanged), all checks PASS.
+
+**20.** Reducing SwiGLU accumulators (`wg(8,16)` `4R x 2T`), cutting attention shuffles (`wg(8,8)` 2Q/row), raising `prefillBatchSize` to 256 with pipelining (shrinking unused `B_GATE`/`B_UP` to 1 row), and skipping superseded non-f16 shaders should cut both compute and outside-GPU overhead. Reverted (`tries/20.patch`): `+1.3%` at 128 (within noise) and `-0.5%` at 512 (`loadMs 901 -> 1244 ms`). Diagnostic profiling showed `batch=256` + pipelining cut outside-GPU time (`15.01 -> 4.51 ms`) and `attention wg(8,8)` cut attention (`16.25 -> 14.48 ms`), but `wg(8,16)` SwiGLU regressed `+16.9 ms` (`146.60 -> 163.51 ms`) across 24 cold-weight layers at `T=256`.
+
+### Round 3 profiling & microbenchmark screens (not counted as tries)
+
+- **Baseline profile (`0f4abce`, 2026-12-27 13:44 UTC, `lowpowermode 1`)**: p512 GPU `470.81 ms` (`0.778 TFLOP/s` whole-GPU, `0.838 TFLOP/s` matmul), outside-GPU `7.60 ms`; `matmul_q4_prefill_f16` `437.32 ms`, `attention_64` `91.62 ms`, `swiglu` `7.21 ms`, `rmsnorm` `2.16 ms`, `rope_cache` `1.18 ms`.
+- **Post-Try-19 profile (`9218c4f`, 2026-12-27 15:12 UTC, load `1.74`, `lowpowermode 1`)**: p128 TTFT `76.23 ms` (`1679 tok/s`), GPU `75.30 ms`, outside-GPU `1.56 ms` (`swiglu_f16_subg` `36.96 ms`, `matmul_f16_subg` `34.21 ms`, `attn_prefill_subg` `1.44 ms`, `decode_subg` `1.38 ms`, `rmsnorm` `0.66 ms`, `rope` `0.33 ms`). p512 TTFT `311.62 ms` (`1643 tok/s`), GPU `300.88 ms` (`1.218 TFLOP/s` whole-GPU), outside-GPU `15.01 ms` (`swiglu` `146.60 ms`, `matmul` `133.37 ms`, `attn` `16.25 ms`, `rmsnorm` `2.36 ms`, `decode` `1.38 ms`, `rope` `0.92 ms`).
+- **Tint MSL inspection**: dumped compiled Metal for `matmul_q4_prefill_f16` — Tint already proves `codes[]` and `activations[]` indexes in bounds and emits zero workgroup bounds clamps.
+- **Matmul screens**: `32x64 wg(8,16)` `[K,R]` with `subgroupShuffle` reached `~1.5–1.6 TFLOP/s` exact FP32; rejected `vec4<f32>` pre-scaled codes (`-25%` to `-35%`, doubles TG read bytes), pre-scaled `vec4<f16>` codes (`+4%` on SwiGLU but `~5e-4` relative error fails unit tolerance), `subgroupShuffle(vec4<f32>)` zero-TG broadcast (`2.5x–20x` slower due to scalarized shuffles and spilling), `4R x 8T` (`0.75x`), `8R x 4T` (`0.80x`), `8R x 8T` (`0.47x`), `64x32 wg(16,8)` (`0.91x`), `32x64 wg(8,32)` (`0.83x`), double-buffered SwiGLU (`0.82x`), and QKV fusion (needs 9–14 storage buffers vs WebGPU's 8-buffer limit).
+- **Attention screens**: `wg(8,8)` 2Q/row `KV_TILE=16` won `+6%` to `+10%` (`diff=0`); `KV_TILE=32` (`0.74–0.92x`) and `wg(4,16)` 1Q/row (`0.40–0.57x`) regressed.
+- **Engine batch screens**: `batch=256` with pipelining beat `batch=128` by `+4.0%` at p512 (`313.8 -> 301.8 ms`); `batch=512` regressed to `342.9 ms` (`0.915x`) from L2 thrashing.
+

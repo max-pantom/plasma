@@ -1,5 +1,92 @@
 # Pulse prefill speed
 
+## Round 3
+
+Pulse now matches WebLLM's prefill speed at 512 tokens (`0.98x`–`1.01x`, `1497–1516 tok/s`) and reaches `0.85x`–`1.00x` at 128 tokens (`1368–1561 tok/s`, up ~1.4x at 128 and ~1.6x–1.7x at 512 over Round 2), while keeping exact f32 activations (`maxAbsError <= 1.87e-5` in Vein unit tests, `<= 4.7e-5` across all 12 Pulse full-suite prompts). It still misses the `>= 1.2x` prefill and `<= 0.8x` TTFT targets against WebLLM, which uses f16 activations (failing Pulse's unit tolerance).
+
+Three structural changes are kept (all committed on `9218c4f`, `lowpowermode 1`, Apple M4, Chromium `158.0.8127.18`):
+
+1. **Tiled GQA prefill attention for `head_dim = 64`** (`attention_64_prefill`, ID 31; `attention_64_prefill_subgroups`, ID 32; commit `8c88aee`, Try 17). Shares 16-position K and V tiles in workgroup memory across 16 `(token, q_head)` queries of the same KV head with online `exp2` softmax and causal fast-path skipping. Cuts attention at 512 tokens from `91.62 ms` to `16.25 ms` (`5.6x` faster), gaining `+7.9%` at 128 and `+17.6%` at 512.
+2. **`32x64` `[K,R]` Q4 prefill matmul with subgroup transpose and parallel pipeline compilation** (IDs 5, 17, 18, 19 and `vein/js/capillary.js`; commit `34d56a7`, Try 18). Doubles token reuse from 32 to 64 tokens per unpacked weight tile (`4R x 4T` per thread in `wg(8,16)`), transposes `codes` to `[K,R]` (`array<vec4<f16>, 256>`) using `subgroupShuffle` across 4-lane quads (cutting 4x redundant quant loads in the subgroup variants IDs 18/19), and compiles pipelines concurrently in `capillary.js`. Cuts matmul time by ~15%, gaining `+9.4%`–`+14.6%` at 128 and `+14.1%`–`+17.0%` at 512.
+3. **Fused `ffn_gate + ffn_up + SwiGLU` Q4 prefill kernel** (IDs 20–23; commit `9218c4f`, Try 19). Computes `silu(gate @ x) * (up @ x)` in one pass over shared `vec4<f32>` activations (`32R x 32T`, `wg(8,8)`), eliminating `48` dispatches per batch (`293 -> 245`) and the intermediate `B_GATE`/`B_UP` round trips. Gains `+3.8%` at 128 and `+4.4%` at 512 with zero extra GPU memory.
+
+Try 20 combined four microbenchmark-screened changes (`32x32 wg(8,16)` SwiGLU, `wg(8,8)` 2Q/row subgroup attention, `prefillBatchSize = 256` with pipelining + 1-row `B_GATE`/`B_UP`, and skipping superseded non-f16 shaders at load), but was **reverted** (saved in [tries/20.patch](../.wish/pulse-prefill/tries/20.patch)): interleaved A/B was `+1.27%` at 128 (within noise) and `-0.50%` at 512. Post-mortem profiling showed `batch=256` + pipelining cut outside-GPU time (`15.01 -> 4.51 ms`) and `attention wg(8,8)` cut attention (`16.25 -> 14.48 ms`), but `wg(8,16)` SwiGLU regressed `+16.9 ms` (`146.60 -> 163.51 ms`) across 24 cold-weight layers at `T=256` despite winning `+11.9%` on L2-hot single-layer weights in the microbenchmark.
+
+### Engine profile (before and after Round 3)
+
+Measured with GPU timestamp queries (`lowpowermode 1`, Apple M4, Chromium `158.0.8127.18`): baseline `0f4abce` (tied model + merged decode attention + 128-token batch) vs final `9218c4f` (Try 19).
+
+| Component | Baseline p128 (`0f4abce`) | Final p128 (`9218c4f`) | Baseline p512 (`0f4abce`) | Final p512 (`9218c4f`) |
+|---|---:|---:|---:|---:|
+| Plain TTFT (median) | 148.5 ms (862 tok/s)* | 76.23 ms (1679 tok/s) | 476.68 ms (1074 tok/s) | 311.62 ms (1643 tok/s) |
+| Whole-batch GPU sum | 135.20 ms | 75.30 ms | 470.81 ms | 300.88 ms |
+| Outside GPU (host/queue) | 4.01 ms | 1.56 ms | 7.60 ms | 15.01 ms |
+| Q4 prefill matmul (non-FFN-gate/up) | 161.87 ms (all 7 proj) | 34.21 ms (Q/K/V/O/down) | 437.32 ms (all 7 proj) | 133.37 ms (Q/K/V/O/down) |
+| Fused Q4 SwiGLU (gate+up+act) | 1.70 ms (`swiglu` only) | 36.96 ms (49.1%) | 7.21 ms (`swiglu` only) | 146.60 ms (48.7%) |
+| Attention | 13.50 ms (`attention_64`) | 1.44 ms (1.9%) | 91.62 ms (`attention_64`) | 16.25 ms (5.4%) |
+| RMSNorm + RoPE + logits head | 2.88 ms | 2.36 ms | 4.79 ms | 4.65 ms |
+| Dispatches per batch | 293 | 245 | 289×3 + 293 | 241×3 + 245 |
+| Whole-GPU effective TFLOP/s | 0.678 | 1.217 | 0.778 | 1.218 |
+
+\*Baseline profile's p128 run experienced transient contention (`148.5 ms`); clean interleaved A/B put `0f4abce` at `95.71 ms (1337.4 tok/s)` for p128 and `429.08 ms (1193.3 tok/s)` for p512.
+
+### Locked scoreboard, round 3
+
+Two runs of `sh bench/step2/run.sh --tools plasma,webllm` at commit `9218c4f` (`2026-12-27`, `lowpowermode 1`, five timed rounds each, alternating engines, both `equivalence=PASS`). Load averages: Run 1 start `2.48 2.74 2.45` (`15:41 UTC`), Run 2 `2.9 -> 2.3` (`15:45 UTC`); the harness marks both **provisional**. Note: Run 2 overwrote `build/step2/results/report.json`, so Run 1's prefill tok/s figures are derived from its logged integer per-round TTFT ms (`128000 / ttft`, `512000 / ttft`) and Run 1's peak footprint / solo samples were not separately archived.
+
+| Metric | Run | Plasma | WebLLM | Ratio | Target |
+|---|---|---:|---:|---:|---|
+| Prefill, 128 (tok/s) | 1 | ~1561 (1320–1829) | ~1561 (1347–1730) | ~1.00x | >= 1.2x Miss |
+| Prefill, 128 (tok/s) | 2 | 1368 (1314–1638) | 1608 (1498–1681) | 0.85x | >= 1.2x Miss |
+| TTFT, 128 (ms) | 1 | 82 (70–97) | 82 (74–95) | 1.00x | <= 0.8x Miss |
+| TTFT, 128 (ms) | 2 | 94 (78–97) | 80 (76–85) | 1.18x | <= 0.8x Miss |
+| Decode, 128 (tok/s) | 1 | 140.4 (129.0–147.2) | 78.5 (66.6–82.9) | 1.79x | >= 1.2x Met |
+| Decode, 128 (tok/s) | 2 | 141.3 (131.8–149.5) | 81.1 (72.2–82.7) | 1.74x | >= 1.2x Met |
+| Prefill, 512 (tok/s) | 1 | ~1497 (1309–1620) | ~1476 (1399–1759) | ~1.01x | >= 1.2x Miss |
+| Prefill, 512 (tok/s) | 2 | 1516 (1410–1584) | 1545 (1362–1665) | 0.98x | >= 1.2x Miss |
+| TTFT, 512 (ms) | 1 | 342 (316–391) | 347 (291–366) | 0.99x | <= 0.8x Miss |
+| TTFT, 512 (ms) | 2 | 338 (323–363) | 331 (308–376) | 1.02x | <= 0.8x Miss |
+| Decode, 512 (tok/s) | 1 | 129.6 (120.5–130.9) | 70.1 (63.4–70.8) | 1.85x | >= 1.2x Met |
+| Decode, 512 (tok/s) | 2 | 129.6 (115.4–130.7) | 66.0 (63.1–70.3) | 1.96x | >= 1.2x Met |
+| Cold load / ready (ms) | 1 | 1383 / 1452 | 1194 / 1830 | 1.16x / 0.79x | — |
+| Cold load / ready (ms) | 2 | 1427 / 1492 | 1201 / 1827 | 1.19x / 0.82x | — |
+| Peak footprint (MB) | 2 | 720.1 (450.8 above blank) | 1256.7 (991.8 above blank) | 0.57x (0.45x) | <= 0.8x Met |
+| Engine gzip (MB) | 2 | 0.3 | 3.1 | 0.10x | <= 1 MB Met |
+
+Run 2 solo browser medians (prefill tok/s / TTFT ms): Plasma `1457 / 87.8` at 128 and `1555 / 329.2` at 512; WebLLM `1811 / 70.7` at 128 and `2046 / 250.3` at 512. As in Round 2, WebLLM runs faster solo than in the alternating session.
+
+| Try | Decision | Prefill 128 (tok/s) | Prefill 512 (tok/s) | TTFT 128 (ms) | TTFT 512 (ms) | Decode 128 (tok/s) | GPU MB |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 17. Tiled GQA prefill attention (`head_dim=64`) | Kept (`8c88aee`) | 1337.4 → 1442.5 (+7.9%) | 1193.3 → 1402.7 (+17.6%) | 95.7 → 88.7 | 429.1 → 365.0 | 145.9 → 145.4 | 372.4 → 372.4 |
+| 18. `32x64` `[K,R]` Q4 matmul + subgroup transpose + parallel compile | Kept (`34d56a7`) | 1403.8 → 1608.5 (+14.6%) | 1363.0 → 1594.9 (+17.0%) | 91.2 → 79.6 | 375.7 → 321.0 | 144.3 → 145.6 | 372.4 → 372.4 |
+| 19. Fused `ffn_gate + ffn_up + SwiGLU` Q4 prefill | Kept (`9218c4f`) | 1632.7 → 1694.1 (+3.8%) | 1593.7 → 1663.4 (+4.4%) | 78.4 → 75.6 | 321.3 → 307.8 | 139.4 → 141.0 | 372.4 → 372.4 |
+| 20. `wg(8,16)` SwiGLU + `wg(8,8)` attn + `batch=256` pipe + skip | Reverted (`tries/20.patch`) | 1655.1 → 1676.2 (+1.3%) | 1632.7 → 1624.6 (-0.5%) | 77.3 → 76.4 | 313.6 → 315.2 | 139.3 → 138.5 | 372.4 → 372.4 |
+
+Verification on final commit `9218c4f`:
+
+```
+ok: check
+ok: 0 lint findings
+ok listed=0 picked=46 executed=46 passed=46 failed=0 skipped=0 refused=0
+tests/unit/vein/run.sh: PASS (all 26 kernels; matmul_q4_prefill_f16_subgroups max 2.04e-6, matmul_q4_prefill_swiglu_f16_subgroups max 1.87e-5, attention_64_prefill_subgroups max 1.43e-7)
+tests/locked/step2/run.sh (default, no-f16, no-subgroups, both-off): correctness=PASS dev=13/13 heldout=7/7 logits=7/7 behaviour=3/3 near_ties=1/8 equivalence=PASS (all 4)
+tests/unit/pulse/run.sh --full [--no-f16] [--subgroups] [--split]: integration suite passed (tiedOutput false & true on all 4; chat-translate 12/12 untied, 18/18 tied; max logits error 0.000019–0.000024)
+tests/unit/pulse/tied.sh: tied output: all checks passed
+bench/step2/run.sh --tools plasma,webllm (Run 1): metric=decode_ratio_vs_webllm:1.79x equivalence=PASS
+bench/step2/run.sh --tools plasma,webllm (Run 2): metric=decode_ratio_vs_webllm:1.74x equivalence=PASS
+```
+
+### What now limits prefill and what it would take to reach `>= 1.2x` WebLLM
+
+At `9218c4f`, 93%–94.5% of GPU time is inside the two Q4 matrix-multiply kernels (`matmul_q4_prefill_f16_subgroups` 44%–45% and `matmul_q4_prefill_swiglu_f16_subgroups` 49%), sustaining `1.22 TFLOP/s` whole-GPU (`~1.5–1.6 TFLOP/s` on FFN projections) in pure FP32 arithmetic under `lowpowermode 1`. Inspecting Tint's generated Metal confirmed zero workgroup bounds clamps on `codes[]` and `activations[]`. WebGPU's 8-storage-buffer limit blocks QKV fusion across separate weight/bias/output buffers.
+
+To reach `>= 1.2x` WebLLM (`~1930+ tok/s` alternating, `~2450+ tok/s` solo):
+1. **Standardized WebGPU `subgroup_matrix` (`simdgroup_matrix` on Apple Silicon)** — the only path to 2x–4x higher matmul throughput in standard browser WebGPU without losing f32 accumulation precision (still experimental/flagged in Chromium today).
+2. **Permitting `f16` activations (or pre-scaled `f16` weight products)** — WebLLM's primary structural advantage (halves activation TG/register bandwidth and enables native dual-issue `half` FMAs on Apple M4), but currently violates Pulse's strict unit tolerance (`matrix = [5e-4, 2e-5]`).
+3. **Incremental ~4%–5% win already verified in profiling**: landing the non-SwiGLU half of Try 20 (`prefillBatchSize = 256` with 512-token pipelining, 1-row `B_GATE`/`B_UP` sizing, `attention_64_prefill_subgroups` `wg(8,8)`, and skipping superseded non-f16 shader compiles) without `wg(8,16)` SwiGLU saves `~13 ms` at p512 (`~300 ms`, `~1700 tok/s`) at zero memory cost.
+
+---
+
 ## Round 2
 
 Pulse now reads prompts at about twice the round-1 rate. It still misses both targets against WebLLM.

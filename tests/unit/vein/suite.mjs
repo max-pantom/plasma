@@ -137,12 +137,13 @@ export async function run(file, { timing }) {
         const common = `matmul_q${bits}_${mode}`;
         const params = { width: w, rows, tokens, input_token: inputToken, output_width: outputWidth, row_base: rowBase, epilogue };
         const tiled = mode === 'prefill' && bits === 4;
-        const groups = [div(rows, tiled ? 32 : 4), div(tokens, tiled ? 32 : tile)];
+        const groups = [div(rows, tiled ? 32 : 4), div(tokens, tiled ? 64 : tile)];
         const buffers = [...payloads, input, addend, output];
         const label = `matmul Q${bits} ${mode} ${w}x${rows}`;
         await check(common, buffers, params, groups, [[4, expected, matrix]], label, realCase);
         const subgroup = common + '_subgroups';
         const half = common + '_f16';
+        const halfSubgroup = common + '_f16_subgroups';
         if (extended?.pipelines.has(half)) {
           await check(half, buffers, params, groups, [[4, expected, matrix]],
             label + ' f16', realCase, extended);
@@ -150,6 +151,57 @@ export async function run(file, { timing }) {
         if (extended?.pipelines.has(subgroup)) {
           await check(subgroup, buffers, params, groups, [[4, expected, matrix]],
             label + ' subgroups', realCase, extended);
+        }
+        if (extended?.pipelines.has(halfSubgroup)) {
+          await check(halfSubgroup, buffers, params, groups, [[4, expected, matrix]],
+            label + ' f16 subgroups', realCase, extended);
+        }
+      }
+    }
+  }
+
+  {
+    const [fgW, fgRows] = gguf.tensors['blk.0.ffn_gate.weight'].shape;
+    const realGate = await gguf.rows('blk.0.ffn_gate.weight', 0, fgRows);
+    const realUp = await gguf.rows('blk.0.ffn_up.weight', 0, fgRows);
+    for (const [w, rows, gateBytes, upBytes, realCase] of [
+      [32, 5, randomBlocks(32, 5, 4), randomBlocks(32, 5, 4), false],
+      [64, 37, randomBlocks(64, 37, 4), randomBlocks(64, 37, 4), false],
+      [fgW, fgRows, realGate, realUp, true],
+    ]) {
+      const gatePayloads = splitBlocks(gateBytes, 4);
+      const upPayloads = splitBlocks(upBytes, 4);
+      const getG = weightReader(gateBytes, 4);
+      const getU = weightReader(upBytes, 4);
+      const stride = div(w, 32) * 32;
+      const rowBase = 3;
+      for (const tokens of [7, 35]) {
+        const outputWidth = rows + rowBase + 2;
+        const inputToken = 1;
+        const input = floats((tokens + inputToken) * w);
+        const output = zeros(tokens * outputWidth).fill(23);
+        const expected = Float64Array.from(output);
+        for (let t = 0; t < tokens; t++) {
+          for (let r = 0; r < rows; r++) {
+            let g = 0, u = 0;
+            for (let i = 0; i < w; i++) {
+              const x = input[(inputToken + t) * w + i];
+              g += getG(r * stride + i) * x;
+              u += getU(r * stride + i) * x;
+            }
+            expected[t * outputWidth + rowBase + r] = (g / (1 + Math.exp(-g))) * u;
+          }
+        }
+        const params = { width: w, rows, tokens, input_token: inputToken, output_width: outputWidth, row_base: rowBase };
+        const groups = [div(rows, 32), div(tokens, 32)];
+        const buffers = [...gatePayloads, ...upPayloads, input, output];
+        const label = `matmul Q4 prefill swiglu ${w}x${rows}`;
+        await check('matmul_q4_prefill_swiglu', buffers, params, groups, [[5, expected, matrix]], label, realCase);
+        for (const suffix of ['_f16', '_subgroups', '_f16_subgroups']) {
+          const name = 'matmul_q4_prefill_swiglu' + suffix;
+          if (extended?.pipelines.has(name)) {
+            await check(name, buffers, params, groups, [[5, expected, matrix]], label + suffix, realCase, extended);
+          }
         }
       }
     }
@@ -246,6 +298,16 @@ export async function run(file, { timing }) {
       await check('attention_64', [qAfter, kAfter, vAfter, zeros(q.length)],
         { q_heads: qh, kv_heads: kh, head_dim: dim, position, scale }, [qh, tokens],
         [[3, expected, softmax]], `attention_64 ${label}`, dim === headDim);
+      const prefillGroups = [kh, div(tokens * (qh / kh), 16)];
+      const prefillParams = { q_heads: qh, kv_heads: kh, head_dim: dim, position, scale, tokens };
+      await check('attention_64_prefill', [qAfter, kAfter, vAfter, zeros(q.length)],
+        prefillParams, prefillGroups,
+        [[3, expected, softmax]], `attention_64_prefill ${label}`, dim === headDim);
+      if (extended?.pipelines.has('attention_64_prefill_subgroups')) {
+        await check('attention_64_prefill_subgroups', [qAfter, kAfter, vAfter, zeros(q.length)],
+          prefillParams, prefillGroups,
+          [[3, expected, softmax]], `attention_64_prefill_subgroups ${label}`, dim === headDim, extended);
+      }
     }
   }
 

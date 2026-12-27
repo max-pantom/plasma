@@ -55,7 +55,8 @@ export async function createDevice(
   try {
     const url = new URL(manifestUrl, location.href)
     const manifest = await (await source(url)).json()
-    let width = 0
+    const seen = new Set()
+    const specs = []
     for (const k of manifest.kernels ?? manifest) {
       if (k.requires?.some((f) => !device.features.has(f))) continue
       if (k.languageFeatures?.some(f => !navigator.gpu.wgslLanguageFeatures?.has(f))) continue
@@ -63,9 +64,13 @@ export async function createDevice(
         Number.isInteger(k.id) &&
           k.id >= 0 &&
           k.id <= 0xffffffff &&
-          !api.kernels.has(k.id),
+          !seen.has(k.id),
         'bad kernel id',
       )
+      seen.add(k.id)
+      specs.push(k)
+    }
+    const compiled = await Promise.all(specs.map(async (k) => {
       const fields = k.params?.length ?? 0
       const count = k.bindings.length - Number(fields > 0)
       const code = await (await source(new URL(k.file, url))).text()
@@ -77,16 +82,21 @@ export async function createDevice(
           compute: { module, entryPoint: k.entry, constants: k.constants ?? {} },
         })
       } catch (error) {
-        if (k.requires?.length) continue
+        if (k.requires?.length) return null
         throw error
       }
-      api.kernels.set(k.id, {
-        pipeline,
-        layout: pipeline.getBindGroupLayout(0),
-        fields,
-        count,
+      return { id: k.id, pipeline, fields, count }
+    }))
+    let width = 0
+    for (const entry of compiled) {
+      if (!entry) continue
+      api.kernels.set(entry.id, {
+        pipeline: entry.pipeline,
+        layout: entry.pipeline.getBindGroupLayout(0),
+        fields: entry.fields,
+        count: entry.count,
       })
-      width = Math.max(width, fields)
+      width = Math.max(width, entry.fields)
     }
     check(
       Number.isSafeInteger(maxCommands) && maxCommands > 0,
