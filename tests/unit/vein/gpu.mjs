@@ -4,7 +4,7 @@ const usage = () => GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBuffer
 export async function makeGpu(adapter, timing, features = []) {
   const timestamps = timing && adapter.features.has('timestamp-query');
   const device = await adapter.requestDevice({
-    requiredFeatures: [...features, ...(timestamps ? ['timestamp-query'] : [])],
+    requiredFeatures: [...new Set([...features]), ...(timestamps ? ['timestamp-query'] : [])],
   });
   let failure;
   device.addEventListener('uncapturederror', event => { failure = event.error; });

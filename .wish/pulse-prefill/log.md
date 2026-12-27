@@ -12,3 +12,19 @@
 **Try 3.** A larger key tile and parallel exponentiation should reduce barrier overhead, especially at 512 tokens. 128 tokens, prefill 622.8 → 525.1 tok/s, TTFT 205.5 → 243.8 ms, decode 90.3 → 89.4 tok/s. 512 tokens, prefill 557.0 → 577.6 tok/s, TTFT 919.3 → 886.4 ms, decode 67.7 → 70.0 tok/s. Peak 895.7 → 967.1 MB, load 1821.0 → 1748.6 ms. The 512-token median gained 4%, with one paired loss and wide spread. The 128-token median fell 16%. This did not meet the speed gates despite passing equivalence.
 
 **Try 4.** More output values per lane should improve weight and activation reuse and increase arithmetic intensity. 128 tokens, prefill 683.0 → 675.6 tok/s, TTFT 187.4 → 189.5 ms, decode 98.8 → 97.0 tok/s. 512 tokens, prefill 602.1 → 602.1 tok/s, TTFT 850.3 → 850.4 ms, decode 71.9 → 71.3 tok/s. Peak 957.0 → 876.3 MB, load 1754.1 → 1761.3 ms. The 128-token median fell 1.1% and the 512-token median was flat. This follows the unsuccessful attention experiment, so the round stops after two distinct approaches failed to deliver a useful gain.
+
+## Round 2
+
+Provisional medians on the shared Apple M4, Chromium 158.0.8127.18, physical Metal. Each comparison ran the locked public p128 and p512 workloads with 128 generated tokens after warm-up in separate fresh browsers, then reversed the order. Peak MB includes the browser tree. See runs.json for ranges. All screening candidates compare with round 1 unless indicated. Only the final five-run scoreboard is a locked benchmark.
+
+|Try|Change|Prefill 128 / 512 (tok/s)|TTFT 128 / 512 (ms)|Decode 128 / 512 (tok/s)|Peak MB / load ms|Locked / Vein / Pulse|Decision|
+|---|---|---|---|---|---|---|---|
+|5|Half precision shared panels|671.4 / 589.1 → 1081.4 / 776.4|190.7 / 869.3 → 118.4 / 659.6|88.8 / 69.1 → 88.7 / 67.4|934.9 / 1831 → 928.4 / 1729|PASS / FAIL / PASS|Rejected for numerical error.|
+|6|Eight tokens per lane with private Q4 unpack|671.4 / 589.1 → 351.4 / 321.7|190.7 / 869.3 → 364.2 / 1591.7|88.8 / 69.1 → 97.5 / 72.2|934.9 / 1831 → 883.8 / 1989|PASS / PASS / PASS|Reverted after screening.|
+|7|Broadcast activation columns with subgroupShuffle|688.2 / 592.0 → 299.7 / 279.3|186.0 / 865.1 → 427.2 / 1833.2|97.6 / 67.2 → 96.3 / 68.8|935.8 / 1785 → 876.9 / 2008|PASS / PASS / FAIL|Rejected for numerical error.|
+
+**5.** Smaller panels should lower memory traffic but may round dequantized products. Rejected for numerical error.
+
+**6.** Removing both barriers should offset duplicate activation reads. Reverted after screening.
+
+**7.** One activation per lane per token should reduce global loads. Rejected for numerical error.
