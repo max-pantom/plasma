@@ -57,7 +57,7 @@ function render() {
   let ids, ms;
   try {
     tok.setOptions({ special: $("special").value, addSpecial: false });
-    const t0 = performance.now(); ids = tok.encodeBytes(data); ms = performance.now() - t0;
+    const t0 = performance.now(); ids = tok.encodeBytes(data, { copy: true }); ms = performance.now() - t0;
   } catch (e) { showError(String(e.message || e)); return; }
   // timing for tiny inputs is dominated by call overhead and timer resolution: repeat to get a stable number
   let reps = 1, total = ms;

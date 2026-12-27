@@ -10,6 +10,7 @@ pub struct Scratch {
     pub norm: Vec<u8>
     pub cp1: Vec<u32>
     pub cp2: Vec<u32>
+    pub sc: Vec<regex.Scanner>
     pub rk: Vec<u64>
     pub ck0: Vec<u64>
     pub ck1: Vec<u64>
@@ -19,7 +20,7 @@ pub struct Scratch {
 }
 
 pub fn Scratch.new() -> Scratch {
-    Scratch { ids: Vec.with_capacity<u32>(256), nxt: Vec.with_capacity<u32>(256), prv: Vec.with_capacity<u32>(256), heap: Vec.with_capacity<u64>(256), norm: Vec.with_capacity<u8>(256), cp1: [], cp2: [], rk: Vec.with_capacity<u64>(256), ck0: [], ck1: [], cmeta: [], cids: [], cmask: 0 }
+    Scratch { ids: Vec.with_capacity<u32>(256), nxt: Vec.with_capacity<u32>(256), prv: Vec.with_capacity<u32>(256), heap: Vec.with_capacity<u64>(256), norm: Vec.with_capacity<u8>(256), cp1: [], cp2: [], sc: [], rk: Vec.with_capacity<u64>(256), ck0: [], ck1: [], cmeta: [], cids: [], cmask: 0 }
 }
 
 /// A scratch with the piece cache enabled: direct-mapped, exact (keys are the piece bytes), pieces up to 16 bytes and 4 tokens.

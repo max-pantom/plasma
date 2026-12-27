@@ -1,8 +1,16 @@
 // plasma-tok JS wrapper: works in browsers and Node (ES module, no dependencies).
 //   const tok = await load(wasmBytesOrResponseOrUrl);
-//   tok.loadVocab(bytes, { name: "gpt2.tokenizer.json" });   // name drives format + pre-tokenizer inference
+//   tok.loadVocab(bytes, { name: "gpt2.tokenizer.json", table: wwtBytes });   // name drives format + pre-tokenizer inference; table is optional
 //   tok.setOptions({ special: "allow" | "text" | "deny", addSpecial: true });
-//   tok.encode("text") -> Uint32Array;  tok.encodeBytes(Uint8Array) -> Uint32Array;  tok.decode(ids) -> string;  tok.decodeBytes(ids) -> Uint8Array
+//   tok.encodeBytes(Uint8Array) -> Uint32Array VIEW;  tok.encode("text") -> Uint32Array VIEW;  tok.decode(ids) -> string;  tok.decodeBytes(ids) -> Uint8Array
+//
+// Result views. encode/encodeBytes return a Uint32Array that is a VIEW of the module's linear memory (no copy). It stays valid until the next call of
+// encode, encodeBytes, decode, decodeBytes, loadVocab or free on the same tokenizer (any of them may overwrite the buffer or grow the memory, which
+// detaches every view); read or copy it (`.slice()`, or pass { copy: true }) before then. Other tokenizers have their own buffers.
+// Input. encodeBytes reads UTF-8 bytes. encode(text) writes the string straight into the module's input buffer with TextEncoder.encodeInto (no
+// intermediate byte array, no string is created on the way back). Lone surrogates become U+FFFD, as with TextEncoder.
+// Whole-word table. `table` is the optional <sha256-of-vocabulary-file>.wwt file, kept apart from the module (the module is the same for every
+// vocabulary). It is accepted only for the byte-identical vocabulary file it was built from; without it every id is still exact, only slower.
 // The WebAssembly module is stateless (Blood has no global state), so the loaded tokenizer lives in four arrays in linear memory
 // that this wrapper passes to every call. One boundary crossing per encode/decode call.
 
@@ -62,25 +70,36 @@ export async function load(source) {
     v = null;
   }
 
+  // Encodes the n UTF-8 bytes already in the input buffer; returns a view of the output buffer (or a copy).
+  function run(n, copy) {
+    ensureOut(n + v.prefix + 16); // at most one id per byte, plus the ids every encoding starts with
+    const mode = SPECIAL[opts.special ?? defaultSpecial] | ((opts.addSpecial ? 1 : 0) << 8);
+    const r = BigInt.asUintN(64, e.plasma_encode(v.hdr, v.hn, v.b8, v.n8, v.b32, v.n32, v.b64, v.n64, inBuf, n, mode, outBuf, outCap, errp, ERR_CAP, infop, 2));
+    if (r === FAILED) throw new Error(errText(u64(infop, 2)[0]));
+    const ids = u32(outBuf, Number(r));
+    return copy ? ids.slice() : ids;
+  }
+
   const api = {
     wasmBytes: bytes.byteLength,
-    loadVocab(vocabBytes, { name = "vocab" } = {}) {
+    loadVocab(vocabBytes, { name = "vocab", table = null } = {}) {
       vocabBytes = vocabBytes instanceof Uint8Array ? vocabBytes : new Uint8Array(vocabBytes);
+      const tableBytes = table == null ? new Uint8Array(0) : table instanceof Uint8Array ? table : new Uint8Array(table);
       const nameBytes = enc.encode(name);
-      const sp = alloc(vocabBytes.length), np = alloc(nameBytes.length), sz = alloc(6 * 8);
-      u8(sp, vocabBytes.length).set(vocabBytes); u8(np, nameBytes.length).set(nameBytes);
+      const sp = alloc(vocabBytes.length), np = alloc(nameBytes.length), tp = alloc(tableBytes.length), sz = alloc(6 * 8);
+      u8(sp, vocabBytes.length).set(vocabBytes); u8(np, nameBytes.length).set(nameBytes); u8(tp, tableBytes.length).set(tableBytes);
       try {
-        let r = e.plasma_pack(sp, vocabBytes.length, np, nameBytes.length, 0, 0, 0, 0, 0, 0, 0, 0, sz, 6, errp, ERR_CAP);
+        let r = e.plasma_pack(sp, vocabBytes.length, np, nameBytes.length, tp, tableBytes.length, 0, 0, 0, 0, 0, 0, 0, 0, sz, 6, errp, ERR_CAP);
         if (r === 2) throw new Error(errText(u64(sz, 6)[4]));
         const s = Array.from(u64(sz, 6)).map(Number);
         const [hn, n8, n32, n64] = s, prefix = s[5];
         const hdr = alloc(hn * 8), b8 = alloc(n8), b32 = alloc(n32 * 4), b64 = alloc(n64 * 8);
-        r = e.plasma_pack(sp, vocabBytes.length, np, nameBytes.length, hdr, hn, b8, n8, b32, n32, b64, n64, sz, 6, errp, ERR_CAP);
+        r = e.plasma_pack(sp, vocabBytes.length, np, nameBytes.length, tp, tableBytes.length, hdr, hn, b8, n8, b32, n32, b64, n64, sz, 6, errp, ERR_CAP);
         if (r !== 0) { free(hdr, hn * 8); free(b8, n8); free(b32, n32 * 4); free(b64, n64 * 8); throw new Error(r === 2 ? errText(u64(sz, 6)[4]) : "plasma-tok: load failed"); }
         release();
         v = { hdr, hn, b8, n8, b32, n32, b64, n64, prefix };
         defaultSpecial = name.endsWith(".json") || (vocabBytes.length && vocabBytes[0] === 0x7b) ? "allow" : "deny";
-      } finally { free(sp, vocabBytes.length); free(np, nameBytes.length); free(sz, 48); }
+      } finally { free(sp, vocabBytes.length); free(np, nameBytes.length); free(tp, tableBytes.length); free(sz, 48); }
       return api;
     },
     setOptions({ special, addSpecial } = {}) {
@@ -88,17 +107,19 @@ export async function load(source) {
       if (addSpecial !== undefined) opts.addSpecial = !!addSpecial;
       return api;
     },
-    encodeBytes(data) {
+    encodeBytes(data, { copy = false } = {}) {
       if (!v) throw new Error("plasma-tok: no vocabulary loaded");
       const n = data.length;
-      ensureIn(n); ensureOut(n + v.prefix + 16); // at most one id per byte, plus the ids every encoding starts with
+      ensureIn(n);
       u8(inBuf, n).set(data);
-      const mode = SPECIAL[opts.special ?? defaultSpecial] | ((opts.addSpecial ? 1 : 0) << 8);
-      const r = BigInt.asUintN(64, e.plasma_encode(v.hdr, v.hn, v.b8, v.n8, v.b32, v.n32, v.b64, v.n64, inBuf, n, mode, outBuf, outCap, errp, ERR_CAP, infop, 2));
-      if (r === FAILED) throw new Error(errText(u64(infop, 2)[0]));
-      return u32(outBuf, Number(r)).slice();
+      return run(n, copy);
     },
-    encode(text) { return api.encodeBytes(enc.encode(text)); },
+    encode(text, { copy = false } = {}) {
+      if (!v) throw new Error("plasma-tok: no vocabulary loaded");
+      ensureIn(text.length * 3); // UTF-8 needs at most 3 bytes per UTF-16 code unit
+      const n = enc.encodeInto(text, u8(inBuf, inCap)).written;
+      return run(n, copy);
+    },
     decodeBytes(ids) {
       if (!v) throw new Error("plasma-tok: no vocabulary loaded");
       ids = toIds(ids);
@@ -115,7 +136,7 @@ export async function load(source) {
       } finally { free(ip, ids.length * 4); free(op, cap); }
     },
     decode(ids) { return dec.decode(api.decodeBytes(ids)); },
-    free() { release(); },
+    free() { release(); free(inBuf, inCap); free(outBuf, outCap * 4); inBuf = inCap = outBuf = outCap = 0; },
   };
   return api;
 }

@@ -91,6 +91,8 @@ pub struct NfcV {
 pub struct Tok {
     pub vocab: VocabV
     pub scanner: regex.Scanner
+    pub pat: str
+    pub lazy: bool
     pub shortcut: bool
     pub sp_all: SpecialV
     pub sp_text: SpecialV
@@ -210,6 +212,12 @@ pub fn Tokenizer.pack(t: Tokenizer) -> Packed {
 pub fn Packed.prefix_len(p: Packed) -> u64 { p.hdr[HDR_FIXED + 1 + 2 * S_PREFIX] }
 
 pub fn Tok.from_parts(hdr: [u64], b8: [u8], b32: [u32], b64: [u64]) -> Tok from { hdr, b8, b32, b64 } fails { LoadError } {
+    Tok.from_parts_with(hdr, b8, b32, b64, false)?
+}
+
+/// Same as `from_parts`; with `lazy` the pre-tokenizer pattern is not compiled here but by the first encode that needs it (see `Scratch.scanner`).
+/// A call that never reaches the regular-expression fallback (plain ASCII text) then costs no compile at all (about 0.6 ms in WebAssembly).
+pub fn Tok.from_parts_with(hdr: [u64], b8: [u8], b32: [u32], b64: [u64], lazy: bool) -> Tok from { hdr, b8, b32, b64 } fails { LoadError } {
     if hdr.len() != HDR_FIXED + 2 * NSECTIONS { fail load_error("plasma-tok: corrupt packed tokenizer") }
     let flags: u64 = hdr[2]
     let sa: [u8] = b8[hdr[HDR_FIXED + 2 * S_ARENA]..hdr[HDR_FIXED + 2 * S_ARENA] + hdr[HDR_FIXED + 1 + 2 * S_ARENA]]
@@ -240,7 +248,9 @@ pub fn Tok.from_parts(hdr: [u64], b8: [u8], b32: [u32], b64: [u64]) -> Tok from 
     }
     Tok {
         vocab
-        scanner: compile_pattern(pat)?
+        scanner: if lazy { regex.Scanner.empty() } else { compile_pattern(pat)? }
+        pat
+        lazy
         shortcut: (flags & 1) != 0
         sp_all: SpecialV { ids: all_ids, bstart: all_bs, first: all_fi, any: all_ids.len() > 0 }
         sp_text: SpecialV { ids: txt_ids, bstart: txt_bs, first: txt_fi, any: txt_ids.len() > 0 }

@@ -202,9 +202,19 @@ fn emit_piece(t: Tok, d: [u8], p: u64, e: u64, mut out: Vec<u32>, mut s: Scratch
 
 /// End of the piece that starts at `p` by the scalar fast path, else the regular expression (the reference).
 @inline(always)
-fn scalar_end(t: Tok, d: [u8], p: u64) -> u64 {
+fn scalar_end(t: Tok, d: [u8], p: u64, mut s: Scratch) -> u64 {
     let fe: u64 = if t.fast != 0 { fast_end(t.fast, d, p) } else { 0 }
-    if fe != 0 { fe } else { regex.end(t.scanner, d, p) }
+    if fe != 0 { return fe }
+    if !t.lazy { return regex.end(t.scanner, d, p) }
+    regex_end_lazy(t, d, p, mut s)
+}
+
+/// The regular-expression fallback of a tokenizer built with `Tok.from_parts_with(.., lazy: true)`: the pattern is compiled once per `Scratch`, on first use.
+fn regex_end_lazy(t: Tok, d: [u8], p: u64, mut s: Scratch) -> u64 {
+    if s.sc.len() == 0 {
+        s.sc.push(try { compile_pattern(t.pat)? } catch { LoadError { msg } => { regex.Scanner.empty() } })
+    }
+    regex.end(s.sc[0], d, p)
 }
 
 fn encode_pieces(t: Tok, d: [u8], mut out: Vec<u32>, mut s: Scratch) {
@@ -216,7 +226,7 @@ fn encode_pieces(t: Tok, d: [u8], mut out: Vec<u32>, mut s: Scratch) {
             let lim: u64 = blk.risk.trailing_zeros()
             let bits: u64 = (blk.starts & ~1) & (if lim >= 64 { ~0 } else { (1 << lim) - 1 })
             if bits == 0 {
-                let e: u64 = scalar_end(t, d, p)
+                let e: u64 = scalar_end(t, d, p, mut s)
                 emit_piece(t, d, p, e, mut out, mut s)
                 p = e
                 continue
@@ -232,7 +242,7 @@ fn encode_pieces(t: Tok, d: [u8], mut out: Vec<u32>, mut s: Scratch) {
         }
     }
     while p < n {
-        let e: u64 = scalar_end(t, d, p)
+        let e: u64 = scalar_end(t, d, p, mut s)
         emit_piece(t, d, p, e, mut out, mut s)
         p = e
     }

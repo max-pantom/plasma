@@ -140,6 +140,50 @@
    "unit": "MB/s (1T 30 MB, interleaved median of 3; all-core 120 MB, median of 3), load 4.4-8.4",
    "equivalence": "PASS",
    "kept": true
+  },
+  {
+   "n": 6,
+   "idea": "WASM pass: confirmed SIMD128 + lto full build, separate .wwt table, typed-array view out (no slice, encodeInto), lazy pre-tokenizer compile, sized piece cache",
+   "kind": "rethink+polish",
+   "before": {
+    "wasm_mb_s": {
+     "cl100k": 40.1,
+     "o200k": 23.7,
+     "gpt2-json": 27.2,
+     "llama3": 40.9,
+     "qwen2.5": 23.4
+    },
+    "short_call_us": 620
+   },
+   "after": {
+    "wasm_mb_s_with_table": {
+     "cl100k": 48.1,
+     "o200k": 27.9,
+     "gpt2-json": 57.3,
+     "llama3": 50.2,
+     "qwen2.5": 46.1
+    },
+    "wasm_mb_s_no_table": {
+     "cl100k": 37.2,
+     "o200k": 22.6,
+     "gpt2-json": 25.4,
+     "llama3": 40.1,
+     "qwen2.5": 25.8
+    },
+    "native_1t_same_input": {
+     "cl100k": 107.2,
+     "o200k": 103.6,
+     "gpt2-json": 83.9,
+     "llama3": 100.7,
+     "qwen2.5": 75.5
+    },
+    "short_call_us": 5.4,
+    "gzip_bytes": 229144
+   },
+   "unit": "MB/s, Node 22, 8 MB wikitext, 64 KB docs, median of 3 interleaved",
+   "equivalence": "PASS",
+   "kept": true,
+   "note": "WASM >= 0.8x native missed (0.27-0.68x)"
   }
  ],
  "extra": []

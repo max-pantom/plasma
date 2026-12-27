@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 PROJECT=plasma-tok-demo
 [ -f .env.local ] && { set -a; . ./.env.local; set +a; }
 
-blood build plasma_tok_wasm --target wasm32-unknown-unknown --emit cdylib -o demo/dist/plasma_tok.wasm
+blood build plasma_tok_wasm --target wasm32-unknown-unknown --emit cdylib --opt 3 --lto full -o demo/dist/plasma_tok.wasm
 mkdir -p demo/dist/vocab
 cp demo/index.html demo/style.css demo/app.js demo/src/icons.js demo/dist/
 cp plasma-tok-wasm/js/plasma-tok.js demo/dist/

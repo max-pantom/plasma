@@ -12,15 +12,29 @@ fn put_err(msg: str, mut err: [u8]) -> u64 {
     n
 }
 
-/// Loads `src` (tokenizer.json / .tiktoken bytes; `name` picks the format and pattern) and flattens it.
+/// Loads `src` (tokenizer.json / .tiktoken bytes; `name` picks the format and pattern) and flattens it. `table` is the optional whole-word table file
+/// (`<sha256 of src>.wwt`, a separate download; empty = none): it is only accepted for the byte-identical vocabulary it was built from.
 /// sizes[0..4] receive the lengths of hdr, b8, b32, b64 and sizes[5] the number of ids every encoding starts with (the prefix). Returns 0 when the arrays were filled, 1 when they were too small
 /// (call again with arrays of at least those sizes), 2 on a load error (message in `err`, its length in sizes[4]).
 @export("plasma_pack")
-pub fn plasma_pack(src: [u8], name: [u8], mut hdr: [u64], mut b8: [u8], mut b32: [u32], mut b64: [u64], mut sizes: [u64], mut err: [u8]) -> u32 {
+pub fn plasma_pack(src: [u8], name: [u8], table: [u8], mut hdr: [u64], mut b8: [u8], mut b32: [u32], mut b64: [u64], mut sizes: [u64], mut err: [u8]) -> u32 {
     let nm: str = try { std.text.from_utf8_slice(name)? } catch {
         std.Malformed { at } => { sizes[4] = put_err("plasma-tok: the vocabulary file name is not valid UTF-8", mut err); return 2 }
     }
-    let p: plasma_tok.Packed = try { plasma_tok.load_bytes(src, nm)? } catch {
+    let p: plasma_tok.Packed = try {
+        let t: plasma_tok.Tokenizer = plasma_tok.load_tokenizer(src, nm)?
+        if table.len() > 0 {
+            let h: [u8; 32] = std.crypto.sha256(src)
+            let sha: Vec<u8> = []
+            for i in 0..32 { sha.push(h[i]) }
+            let b: plasma_tok.WtBuilt = plasma_tok.wt_parse(table, sha.view_of())?
+            t.wt_ents = b.ents
+            t.wt_disp = b.disp
+            t.wt_nb = b.nb
+            t.wt_m = b.m
+        }
+        t.pack()
+    } catch {
         plasma_tok.LoadError { msg } => { sizes[4] = put_err(msg, mut err); return 2 }
     }
     sizes[0] = p.hdr.len()
@@ -40,12 +54,12 @@ pub fn plasma_pack(src: [u8], name: [u8], mut hdr: [u64], mut b8: [u8], mut b32:
 /// Returns the number of ids written to `out` (capacity must be >= text.len() + the prefix length reported in sizes[5] by plasma_pack), or FAILED with the message length in info[0].
 @export("plasma_encode")
 pub fn plasma_encode(hdr: [u64], b8: [u8], b32: [u32], b64: [u64], text: [u8], mode: u32, mut out: [u32], mut err: [u8], mut info: [u64]) -> u64 {
-    let t: plasma_tok.Tok = try { plasma_tok.Tok.from_parts(hdr, b8, b32, b64)? } catch {
+    let t: plasma_tok.Tok = try { plasma_tok.Tok.from_parts_with(hdr, b8, b32, b64, true)? } catch {
         plasma_tok.LoadError { msg } => { info[0] = put_err(msg, mut err); return FAILED }
     }
     let o: plasma_tok.Options = plasma_tok.Options { special: (mode & 255).to_u8(), add_special: ((mode >> 8) & 1) != 0 }
     let ids: Vec<u32> = Vec.with_capacity<u32>(text.len() + 16)
-    let s: plasma_tok.Scratch = plasma_tok.Scratch.with_cache()
+    let s: plasma_tok.Scratch = plasma_tok.Scratch.with_cache_for(text.len())
     try { t.encode_into(text, o, mut ids, mut s)? } catch {
         plasma_tok.LoadError { msg } => { info[0] = put_err(msg, mut err); return FAILED }
     }
@@ -58,7 +72,7 @@ pub fn plasma_encode(hdr: [u64], b8: [u8], b32: [u32], b64: [u64], text: [u8], m
 /// or FAILED with the message length in info[0].
 @export("plasma_decode")
 pub fn plasma_decode(hdr: [u64], b8: [u8], b32: [u32], b64: [u64], ids: [u32], mut out: [u8], mut err: [u8], mut info: [u64]) -> u64 {
-    let t: plasma_tok.Tok = try { plasma_tok.Tok.from_parts(hdr, b8, b32, b64)? } catch {
+    let t: plasma_tok.Tok = try { plasma_tok.Tok.from_parts_with(hdr, b8, b32, b64, true)? } catch {
         plasma_tok.LoadError { msg } => { info[0] = put_err(msg, mut err); return FAILED }
     }
     let bytes: Vec<u8> = Vec.with_capacity<u8>(ids.len() * 4 + 16)
