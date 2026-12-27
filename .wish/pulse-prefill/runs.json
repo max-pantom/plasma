@@ -1,30 +1,878 @@
 {
- "title": "Pulse prefill speed (step 2, round 1)",
- "slug": "pulse-prefill",
- "metric": "prefill throughput, 128-token prompt, Chromium",
- "unit": "tok/s",
- "lowerIsBetter": false,
- "baseline": 255,
- "final": 255,
- "lockSha": "24c69216ff20723bc020438e619d3e9c7c72a621",
- "scale": "auto",
- "status": "running",
- "startedAt": "2026-12-27T09:20:00Z",
- "budget": "1 hour or 20 tries",
- "rungs": [
-  {
-   "label": "2x",
-   "value": 510
-  },
-  {
-   "label": "WebLLM",
-   "value": 1503
-  },
-  {
-   "label": "1.2x WebLLM",
-   "value": 1804
+  "title": "Pulse prefill speed (step 2, round 1)",
+  "slug": "pulse-prefill",
+  "metric": "prefill throughput, 128-token prompt, Chromium",
+  "unit": "tok/s",
+  "lowerIsBetter": false,
+  "baseline": 255,
+  "final": 635.0151312248527,
+  "lockSha": "24c69216ff20723bc020438e619d3e9c7c72a621",
+  "scale": "auto",
+  "status": "stopped",
+  "startedAt": "2026-12-27T09:20:00Z",
+  "budget": "1 hour or 20 tries",
+  "rungs": [
+    {
+      "label": "2x",
+      "value": 510
+    },
+    {
+      "label": "WebLLM",
+      "value": 1503
+    },
+    {
+      "label": "1.2x WebLLM",
+      "value": 1804
+    }
+  ],
+  "tries": [
+    {
+      "n": 1,
+      "idea": "Share f32 Q4 tiles across 16 tokens",
+      "kind": "rethink",
+      "prediction": "Sharing both operands should cut redundant reads and unpacking enough to materially raise throughput.",
+      "kept": true,
+      "equivalence": "PASS",
+      "decision": "Prefill rose 92% at 128 and 81% at 512, with overlapping decode and cold load ranges and lower sampled peak footprint. Locked proof passed both modes and Vein and Pulse passed.",
+      "metrics": {
+        "before": {
+          "prompts": {
+            "128": {
+              "prefillTps": {
+                "median": 230.753,
+                "min": 198.813,
+                "max": 239.516
+              },
+              "ttftMs": {
+                "median": 554.705,
+                "min": 534.41,
+                "max": 643.82
+              },
+              "decodeTps": {
+                "median": 94.146,
+                "min": 88.677,
+                "max": 98.797
+              }
+            },
+            "512": {
+              "prefillTps": {
+                "median": 226.15,
+                "min": 184.619,
+                "max": 233.988
+              },
+              "ttftMs": {
+                "median": 2263.985,
+                "min": 2188.145,
+                "max": 2773.285
+              },
+              "decodeTps": {
+                "median": 70.257,
+                "min": 65.226,
+                "max": 72.398
+              }
+            }
+          },
+          "loadMs": {
+            "median": 1881.615,
+            "min": 1766.405,
+            "max": 2071.415
+          },
+          "readyMs": {
+            "median": 2391.47,
+            "min": 2270.86,
+            "max": 2557.5
+          },
+          "peakMB": 897.6
+        },
+        "after": {
+          "prompts": {
+            "128": {
+              "prefillTps": {
+                "median": 443.16,
+                "min": 382.466,
+                "max": 457.192
+              },
+              "ttftMs": {
+                "median": 288.835,
+                "min": 279.97,
+                "max": 334.67
+              },
+              "decodeTps": {
+                "median": 97.26,
+                "min": 85.127,
+                "max": 100.359
+              }
+            },
+            "512": {
+              "prefillTps": {
+                "median": 408.333,
+                "min": 387.788,
+                "max": 419.633
+              },
+              "ttftMs": {
+                "median": 1253.88,
+                "min": 1220.115,
+                "max": 1320.31
+              },
+              "decodeTps": {
+                "median": 71.12,
+                "min": 64.193,
+                "max": 72.714
+              }
+            }
+          },
+          "loadMs": {
+            "median": 1844.49,
+            "min": 1836.46,
+            "max": 2032.775
+          },
+          "readyMs": {
+            "median": 2121.43,
+            "min": 2108.925,
+            "max": 2252.845
+          },
+          "peakMB": 858.8
+        }
+      },
+      "loadAverage": {
+        "start": [
+          3.4873046875,
+          3.6337890625,
+          3.60498046875
+        ],
+        "end": [
+          3.18310546875,
+          3.35302734375,
+          3.48388671875
+        ]
+      },
+      "before": 230.753,
+      "after": 443.16
+    },
+    {
+      "n": 2,
+      "idea": "Two f32 token accumulators per lane",
+      "kind": "polish",
+      "prediction": "Reusing each weight vector for two outputs should reduce shared-memory reads and raise throughput on full tiles.",
+      "kept": true,
+      "equivalence": "PASS",
+      "decision": "Every speed pair improved prefill at both lengths. The five-pair guard recheck measured cold load 1920.2 \u2192 1868.2 ms and median paired peak difference +4.8 MB with 39.6 MB median absolute deviation. Peak observations spanned 875.4\u2013967.6 MB before and 851.7\u2013953.0 MB after. This puts the apparent cold-load and footprint regressions from the first comparison within observed variation.",
+      "metrics": {
+        "before": {
+          "prompts": {
+            "128": {
+              "prefillTps": {
+                "median": 429.35,
+                "min": 410.869,
+                "max": 455.135
+              },
+              "ttftMs": {
+                "median": 298.125,
+                "min": 281.235,
+                "max": 311.535
+              },
+              "decodeTps": {
+                "median": 98.509,
+                "min": 88.233,
+                "max": 99.18
+              }
+            },
+            "512": {
+              "prefillTps": {
+                "median": 417.601,
+                "min": 356.67,
+                "max": 419.547
+              },
+              "ttftMs": {
+                "median": 1226.05,
+                "min": 1220.365,
+                "max": 1435.5
+              },
+              "decodeTps": {
+                "median": 72.867,
+                "min": 63.945,
+                "max": 73.702
+              }
+            }
+          },
+          "loadMs": {
+            "median": 2009.06,
+            "min": 1820.02,
+            "max": 2094.63
+          },
+          "readyMs": {
+            "median": 2313.905,
+            "min": 2117.68,
+            "max": 2429.995
+          },
+          "peakMB": 907.8
+        },
+        "after": {
+          "prompts": {
+            "128": {
+              "prefillTps": {
+                "median": 639.824,
+                "min": 569.218,
+                "max": 719.465
+              },
+              "ttftMs": {
+                "median": 200.055,
+                "min": 177.91,
+                "max": 224.87
+              },
+              "decodeTps": {
+                "median": 98.415,
+                "min": 89.718,
+                "max": 99.261
+              }
+            },
+            "512": {
+              "prefillTps": {
+                "median": 605.781,
+                "min": 579.674,
+                "max": 609.84
+              },
+              "ttftMs": {
+                "median": 845.19,
+                "min": 839.565,
+                "max": 883.255
+              },
+              "decodeTps": {
+                "median": 72.808,
+                "min": 64.872,
+                "max": 73.393
+              }
+            }
+          },
+          "loadMs": {
+            "median": 2283.68,
+            "min": 1839.29,
+            "max": 2624.44
+          },
+          "readyMs": {
+            "median": 2432.81,
+            "min": 2109.995,
+            "max": 2818.525
+          },
+          "peakMB": 974.2
+        }
+      },
+      "loadAverage": {
+        "start": [
+          1.87255859375,
+          2.685546875,
+          3.1767578125
+        ],
+        "end": [
+          2.63330078125,
+          2.60888671875,
+          3.0615234375
+        ]
+      },
+      "before": 429.35,
+      "after": 639.824,
+      "guardRecheck": {
+        "before": {
+          "loads": [
+            {
+              "loadMs": 2066.4550000000745,
+              "readyMs": 2347.265000000596,
+              "workloads": [
+                "p128",
+                "p512",
+                "code",
+                "french"
+              ]
+            },
+            {
+              "loadMs": 1927.5249999985099,
+              "readyMs": 2208.8849999997765,
+              "workloads": [
+                "p128",
+                "p512",
+                "code",
+                "french"
+              ]
+            },
+            {
+              "loadMs": 1920.230000000447,
+              "readyMs": 2197.589999999851,
+              "workloads": [
+                "p128",
+                "p512",
+                "code",
+                "french"
+              ]
+            },
+            {
+              "loadMs": 1828.730000000447,
+              "readyMs": 2130.8450000006706,
+              "workloads": [
+                "p128",
+                "p512",
+                "code",
+                "french"
+              ]
+            },
+            {
+              "loadMs": 1854.6850000005215,
+              "readyMs": 2192.495000001043,
+              "workloads": [
+                "p128",
+                "p512",
+                "code",
+                "french"
+              ]
+            }
+          ],
+          "peaks": [
+            {
+              "total": 875.4,
+              "blank": 263,
+              "aboveBlank": 612.4
+            },
+            {
+              "total": 899.5,
+              "blank": 260.3,
+              "aboveBlank": 639.2
+            },
+            {
+              "total": 943.5,
+              "blank": 257.9,
+              "aboveBlank": 685.6
+            },
+            {
+              "total": 913.1,
+              "blank": 260.1,
+              "aboveBlank": 653
+            },
+            {
+              "total": 967.6,
+              "blank": 262.7,
+              "aboveBlank": 704.9000000000001
+            }
+          ]
+        },
+        "after": {
+          "loads": [
+            {
+              "loadMs": 1954.890000000596,
+              "readyMs": 2141.0400000009686,
+              "workloads": [
+                "p128",
+                "p512",
+                "code",
+                "french"
+              ]
+            },
+            {
+              "loadMs": 1868.1549999993294,
+              "readyMs": 2063.035000000149,
+              "workloads": [
+                "p128",
+                "p512",
+                "code",
+                "french"
+              ]
+            },
+            {
+              "loadMs": 1834.5600000005215,
+              "readyMs": 2022.515000000596,
+              "workloads": [
+                "p128",
+                "p512",
+                "code",
+                "french"
+              ]
+            },
+            {
+              "loadMs": 2060.0800000000745,
+              "readyMs": 2303.7200000006706,
+              "workloads": [
+                "p128",
+                "p512",
+                "code",
+                "french"
+              ]
+            },
+            {
+              "loadMs": 1801.5100000016391,
+              "readyMs": 1990.4550000000745,
+              "workloads": [
+                "p128",
+                "p512",
+                "code",
+                "french"
+              ]
+            }
+          ],
+          "peaks": [
+            {
+              "total": 943.5,
+              "blank": 257.6,
+              "aboveBlank": 685.9
+            },
+            {
+              "total": 943.9,
+              "blank": 253.9,
+              "aboveBlank": 690
+            },
+            {
+              "total": 948.3,
+              "blank": 257.7,
+              "aboveBlank": 690.5999999999999
+            },
+            {
+              "total": 851.7,
+              "blank": 262.9,
+              "aboveBlank": 588.8000000000001
+            },
+            {
+              "total": 953,
+              "blank": 257.4,
+              "aboveBlank": 695.6
+            }
+          ]
+        },
+        "loadAverage": {
+          "start": [
+            2.421875,
+            2.55908203125,
+            3.02978515625
+          ],
+          "end": [
+            2.4931640625,
+            2.529296875,
+            2.95751953125
+          ]
+        }
+      }
+    },
+    {
+      "n": 3,
+      "idea": "Widen the prefill attention softmax tile to 32 positions",
+      "kind": "rethink",
+      "prediction": "A larger key tile and parallel exponentiation should reduce barrier overhead, especially at 512 tokens.",
+      "kept": false,
+      "equivalence": "PASS",
+      "decision": "The 512-token median gained 4%, with one paired loss and wide spread. The 128-token median fell 16%. This did not meet the speed gates despite passing equivalence.",
+      "metrics": {
+        "before": {
+          "prompts": {
+            "128": {
+              "prefillTps": {
+                "median": 622.75,
+                "min": 512.646,
+                "max": 673.737
+              },
+              "ttftMs": {
+                "median": 205.54,
+                "min": 189.985,
+                "max": 249.685
+              },
+              "decodeTps": {
+                "median": 90.349,
+                "min": 80.244,
+                "max": 97.871
+              }
+            },
+            "512": {
+              "prefillTps": {
+                "median": 556.964,
+                "min": 464.867,
+                "max": 573.856
+              },
+              "ttftMs": {
+                "median": 919.27,
+                "min": 892.21,
+                "max": 1101.39
+              },
+              "decodeTps": {
+                "median": 67.675,
+                "min": 65.298,
+                "max": 73.756
+              }
+            }
+          },
+          "loadMs": {
+            "median": 1820.97,
+            "min": 1762.665,
+            "max": 1966.54
+          },
+          "readyMs": {
+            "median": 2041.585,
+            "min": 1961.65,
+            "max": 2166.925
+          },
+          "peakMB": 895.7
+        },
+        "after": {
+          "prompts": {
+            "128": {
+              "prefillTps": {
+                "median": 525.107,
+                "min": 509.037,
+                "max": 674.483
+              },
+              "ttftMs": {
+                "median": 243.76,
+                "min": 189.775,
+                "max": 251.455
+              },
+              "decodeTps": {
+                "median": 89.382,
+                "min": 79.369,
+                "max": 99.056
+              }
+            },
+            "512": {
+              "prefillTps": {
+                "median": 577.637,
+                "min": 506.111,
+                "max": 614.509
+              },
+              "ttftMs": {
+                "median": 886.37,
+                "min": 833.185,
+                "max": 1011.635
+              },
+              "decodeTps": {
+                "median": 69.998,
+                "min": 57.046,
+                "max": 72.706
+              }
+            }
+          },
+          "loadMs": {
+            "median": 1748.6,
+            "min": 1744.745,
+            "max": 1777.985
+          },
+          "readyMs": {
+            "median": 1949.32,
+            "min": 1945.095,
+            "max": 1971.13
+          },
+          "peakMB": 967.1
+        }
+      },
+      "loadAverage": {
+        "start": [
+          2.10400390625,
+          2.27294921875,
+          2.7421875
+        ],
+        "end": [
+          4.2587890625,
+          2.99853515625,
+          2.95703125
+        ]
+      },
+      "before": 622.75,
+      "after": 525.107
+    },
+    {
+      "n": 4,
+      "idea": "Widen the matmul register tile to four tokens by eight rows",
+      "kind": "polish",
+      "prediction": "More output values per lane should improve weight and activation reuse and increase arithmetic intensity.",
+      "kept": false,
+      "equivalence": "PASS",
+      "decision": "The 128-token median fell 1.1% and the 512-token median was flat. This follows the unsuccessful attention experiment, so the round stops after two distinct approaches failed to deliver a useful gain.",
+      "metrics": {
+        "before": {
+          "prompts": {
+            "128": {
+              "prefillTps": {
+                "median": 683.049,
+                "min": 647.38,
+                "max": 690.232
+              },
+              "ttftMs": {
+                "median": 187.395,
+                "min": 185.445,
+                "max": 197.72
+              },
+              "decodeTps": {
+                "median": 98.849,
+                "min": 94.577,
+                "max": 100.086
+              }
+            },
+            "512": {
+              "prefillTps": {
+                "median": 602.112,
+                "min": 599.669,
+                "max": 607.319
+              },
+              "ttftMs": {
+                "median": 850.34,
+                "min": 843.05,
+                "max": 853.805
+              },
+              "decodeTps": {
+                "median": 71.873,
+                "min": 71.217,
+                "max": 72.3
+              }
+            }
+          },
+          "loadMs": {
+            "median": 1754.115,
+            "min": 1705.99,
+            "max": 1765.365
+          },
+          "readyMs": {
+            "median": 1955.015,
+            "min": 1896.15,
+            "max": 1984.08
+          },
+          "peakMB": 957
+        },
+        "after": {
+          "prompts": {
+            "128": {
+              "prefillTps": {
+                "median": 675.622,
+                "min": 672.976,
+                "max": 682.739
+              },
+              "ttftMs": {
+                "median": 189.455,
+                "min": 187.48,
+                "max": 190.2
+              },
+              "decodeTps": {
+                "median": 97.031,
+                "min": 95.375,
+                "max": 98.303
+              }
+            },
+            "512": {
+              "prefillTps": {
+                "median": 602.105,
+                "min": 596.98,
+                "max": 605.14
+              },
+              "ttftMs": {
+                "median": 850.35,
+                "min": 846.085,
+                "max": 857.65
+              },
+              "decodeTps": {
+                "median": 71.334,
+                "min": 70.925,
+                "max": 72.129
+              }
+            }
+          },
+          "loadMs": {
+            "median": 1761.31,
+            "min": 1719.57,
+            "max": 2532.335
+          },
+          "readyMs": {
+            "median": 1945.115,
+            "min": 1901.18,
+            "max": 2713.965
+          },
+          "peakMB": 876.3
+        }
+      },
+      "loadAverage": {
+        "start": [
+          1.6484375,
+          2.33837890625,
+          2.685546875
+        ],
+        "end": [
+          1.9619140625,
+          2.1962890625,
+          2.572265625
+        ]
+      },
+      "before": 683.049,
+      "after": 675.622
+    }
+  ],
+  "extra": [
+    {
+      "name": "Prefill (512)",
+      "unit": "tok/s",
+      "before": 240,
+      "after": 569.7878875558744
+    },
+    {
+      "name": "TTFT (128)",
+      "unit": "ms",
+      "before": 502,
+      "after": 201.56999999843538,
+      "lowerIsBetter": true
+    },
+    {
+      "name": "TTFT (512)",
+      "unit": "ms",
+      "before": 2134,
+      "after": 898.5800000000745,
+      "lowerIsBetter": true
+    },
+    {
+      "name": "Decode (128)",
+      "unit": "tok/s",
+      "before": 98.4,
+      "after": 96.33545979331811
+    },
+    {
+      "name": "Decode (512)",
+      "unit": "tok/s",
+      "before": 73,
+      "after": 71.1283362409748
+    },
+    {
+      "name": "Peak footprint",
+      "unit": "MB",
+      "before": 852.3,
+      "after": 856,
+      "lowerIsBetter": true
+    },
+    {
+      "name": "Cold load",
+      "unit": "ms",
+      "before": 1725,
+      "after": 1716.25,
+      "lowerIsBetter": true
+    }
+  ],
+  "finalBenchmark": {
+    "loadAverage": {
+      "start": [
+        2.3994140625,
+        2.126953125,
+        2.3427734375
+      ],
+      "end": [
+        2.3408203125,
+        2.13134765625,
+        2.3193359375
+      ]
+    },
+    "commit": "083e411",
+    "runs": 5,
+    "engines": {
+      "plasma": {
+        "loadMs": {
+          "median": 1716.25,
+          "min": 1704.5800000000745,
+          "max": 1723.160000000149,
+          "n": 5
+        },
+        "readyMs": {
+          "median": 1898.1049999985844,
+          "min": 1881.155000001192,
+          "max": 1898.2200000006706,
+          "n": 5
+        },
+        "peakMB": 856,
+        "prompts": {
+          "128": {
+            "ttftMs": {
+              "median": 201.56999999843538,
+              "min": 172.535000000149,
+              "max": 206.8300000000745,
+              "n": 5
+            },
+            "decodeTps": {
+              "median": 96.33545979331811,
+              "min": 86.54439148048394,
+              "max": 98.26184848333583,
+              "n": 5
+            },
+            "prefillTps": {
+              "median": 635.0151312248527,
+              "min": 618.865735144582,
+              "max": 741.8784594423709,
+              "n": 5
+            }
+          },
+          "512": {
+            "ttftMs": {
+              "median": 898.5800000000745,
+              "min": 863.230000000447,
+              "max": 968.8799999989569,
+              "n": 5
+            },
+            "decodeTps": {
+              "median": 71.1283362409748,
+              "min": 70.90713677535601,
+              "max": 71.28183828563776,
+              "n": 5
+            },
+            "prefillTps": {
+              "median": 569.7878875558744,
+              "min": 528.4452150942853,
+              "max": 593.1211843885579,
+              "n": 5
+            }
+          }
+        }
+      },
+      "webllm": {
+        "loadMs": {
+          "median": 1141.370000001043,
+          "min": 1122.7999999988824,
+          "max": 1158.9599999990314,
+          "n": 5
+        },
+        "readyMs": {
+          "median": 1779.7200000006706,
+          "min": 1775.2750000003725,
+          "max": 1823.7949999999255,
+          "n": 5
+        },
+        "peakMB": 1257.8,
+        "prompts": {
+          "128": {
+            "ttftMs": {
+              "median": 86.9199999999255,
+              "min": 80.55500000156462,
+              "max": 103,
+              "n": 5
+            },
+            "decodeTps": {
+              "median": 78.5827872758268,
+              "min": 73.14067197269034,
+              "max": 81.35992799326834,
+              "n": 5
+            },
+            "prefillTps": {
+              "median": 1472.6184997711657,
+              "min": 1242.7184466019417,
+              "max": 1588.9764756689697,
+              "n": 5
+            }
+          },
+          "512": {
+            "ttftMs": {
+              "median": 348.4900000002235,
+              "min": 265.06000000052154,
+              "max": 369.9750000014901,
+              "n": 5
+            },
+            "decodeTps": {
+              "median": 68.37662057976954,
+              "min": 64.59225503261108,
+              "max": 69.44634313055366,
+              "n": 5
+            },
+            "prefillTps": {
+              "median": 1469.1956727586778,
+              "min": 1383.8772890004402,
+              "max": 1931.638119667217,
+              "n": 5
+            }
+          }
+        }
+      }
+    }
   }
- ],
- "tries": [],
- "extra": []
 }

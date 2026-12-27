@@ -1,0 +1,179 @@
+From 09067b3e77aa82dedfbe3488f28a94d1e3bfde6f Mon Sep 17 00:00:00 2001
+From: max-pantom <207670636+max-pantom@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 10:33:27 +0100
+Subject: [PATCH] wish(pulse-prefill): try 4 WIP: widen the Q4 register tile to
+ four tokens by eight rows
+
+---
+ pulse-wasm/src/record.blood         |  2 +-
+ tests/unit/vein/suite.mjs           |  2 +-
+ vein/kernels/README.md              |  2 +-
+ vein/kernels/matmul_q4_prefill.wgsl | 89 ++++++++++++++++++++---------
+ 4 files changed, 64 insertions(+), 31 deletions(-)
+
+diff --git a/pulse-wasm/src/record.blood b/pulse-wasm/src/record.blood
+index 3172970..0ce6c0a 100644
+--- a/pulse-wasm/src/record.blood
++++ b/pulse-wasm/src/record.blood
+@@ -80,7 +80,7 @@ fn write_plan(plan: pulse.Plan, decode: bool, handles: [u32], weights: [u32], mu
+                         let n = if op.one_row { 1 } else { t }
+                         let id = if single { 3 } else { 5 }
+                         let q4_prefill = !single && q8 == 0
+-                        let row_tile: u32 = if q4_prefill { 32 } else { 4 }
++                        let row_tile: u32 = if q4_prefill { 64 } else { 4 }
+                         let token_tile: u32 = if q4_prefill { 32 } else { 4 }
+                         r.emit(mut words, id + q8, [scales, data, a, b, target], [width, rows, n, 0, dst, base, add], ceil(rows, row_tile), ceil(n, token_tile), 1)?
+                     }
+diff --git a/tests/unit/vein/suite.mjs b/tests/unit/vein/suite.mjs
+index e3aa2c6..8199b63 100644
+--- a/tests/unit/vein/suite.mjs
++++ b/tests/unit/vein/suite.mjs
+@@ -137,7 +137,7 @@ export async function run(file, { timing }) {
+         const common = `matmul_q${bits}_${mode}`;
+         const params = { width: w, rows, tokens, input_token: inputToken, output_width: outputWidth, row_base: rowBase, epilogue };
+         const tiled = mode === 'prefill' && bits === 4;
+-        const groups = [div(rows, tiled ? 32 : 4), div(tokens, tiled ? 32 : tile)];
++        const groups = [div(rows, tiled ? 64 : 4), div(tokens, tiled ? 32 : tile)];
+         const buffers = [...payloads, input, addend, output];
+         const label = `matmul Q${bits} ${mode} ${w}x${rows}`;
+         await check(common, buffers, params, groups, [[4, expected, matrix]], label, realCase);
+diff --git a/vein/kernels/README.md b/vein/kernels/README.md
+index 53cdae3..5e20618 100644
+--- a/vein/kernels/README.md
++++ b/vein/kernels/README.md
+@@ -60,7 +60,7 @@ dispatch formulas are element counts. Skip empty work on the host.
+ | IDs and kernels | Storage bindings and shapes | Uniform fields, in order | Workgroup size and dispatch |
+ | --- | --- | --- | --- |
+ | 1–2 `embedding_q4`, `embedding_q8` | scales u32, quants u32, ids u32 `[tokens]`, output **RW** `[tokens,width]` | width, tokens, row_base, rows | 128 lanes. `(ceil(width/128),tokens)`. |
+-| 3–6 `matmul_q4_decode`, `matmul_q8_decode`, `matmul_q4_prefill`, `matmul_q8_prefill` | scales u32, quants u32, input `[input_token+tokens,width]`, addend, output **RW** `[tokens,output_width]` | width, rows, tokens, input_token, output_width, row_base, epilogue | `(32,4)` lanes. Decode `(ceil(rows/4),1)`, exactly one token. Q4 prefill uses `(8,16)` lanes and `(ceil(rows/32),ceil(tokens/32))`. Q8 prefill `(ceil(rows/4),ceil(tokens/4))`. |
++| 3–6 `matmul_q4_decode`, `matmul_q8_decode`, `matmul_q4_prefill`, `matmul_q8_prefill` | scales u32, quants u32, input `[input_token+tokens,width]`, addend, output **RW** `[tokens,output_width]` | width, rows, tokens, input_token, output_width, row_base, epilogue | `(32,4)` lanes. Decode `(ceil(rows/4),1)`, exactly one token. Q4 prefill uses `(8,8)` lanes and `(ceil(rows/64),ceil(tokens/32))`. Q8 prefill `(ceil(rows/4),ceil(tokens/4))`. |
+ | 7 `rmsnorm` | input `[input_token+T,width]`, weight `[width]`, output **RW** `[T,width]` | width, input_token, epsilon f32 | 128 lanes. `(T)`. |
+ | 8 `rope_cache` | q **RW** `[tokens,q_heads,head_dim]`, k and v each `[tokens,kv_heads,head_dim]`, cache_k and cache_v each **RW** `[capacity,kv_heads,head_dim]` | q_heads, kv_heads, head_dim, rotary_dim, position, tokens, theta f32 | 128 lanes. `(ceil(head_dim/128),q_heads,tokens)`. |
+ | 9 `attention` | q `[T,q_heads,head_dim]`, cache_k and cache_v each `[capacity,kv_heads,head_dim]`, output **RW** `[T,q_heads,head_dim]` | q_heads, kv_heads, head_dim, position, scale f32 | 128 lanes. `(q_heads,T)` for either prefill or decode. |
+diff --git a/vein/kernels/matmul_q4_prefill.wgsl b/vein/kernels/matmul_q4_prefill.wgsl
+index b9d13ef..54b4bf2 100644
+--- a/vein/kernels/matmul_q4_prefill.wgsl
++++ b/vein/kernels/matmul_q4_prefill.wgsl
+@@ -1,4 +1,4 @@
+-// A 32-token by 32-row tile, with a 32-column shared reduction tile.
++// A 32-token by 64-row tile, with a 32-column shared reduction tile.
+ struct Params {
+     width: u32,
+     rows: u32,
+@@ -16,9 +16,9 @@ struct Params {
+ @group(0) @binding(4) var<storage, read_write> output: array<f32>;
+ @group(0) @binding(5) var<uniform> p: Params;
+ 
+-// Each lane reads a pair of activations and reuses its weight vector for both.
+-var<workgroup> activations: array<vec2<f32>, 16 * 33>;
+-var<workgroup> weights: array<f32, 32 * 32>;
++// Each lane accumulates a register tile of four tokens by eight rows.
++var<workgroup> activations: array<vec4<f32>, 8 * 33>;
++var<workgroup> weights: array<f32, 32 * 65>;
+ 
+ fn load_activation(token: u32, column: u32) -> f32 {
+     if (token < p.tokens && column < p.width) {
+@@ -39,46 +39,79 @@ fn store_rows(token: u32, first_row: u32, sum: vec4<f32>) {
+     }
+ }
+ 
+-@compute @workgroup_size(8, 16)
+-fn main(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_id) local: vec3<u32>) {
+-    let row_start = group.x * 32u;
+-    let token = group.y * 32u + local.y;
+-    let load_row = local.y * 2u + local.x / 4u;
+-    let word = local.x % 4u;
++fn stage_weights(block: u32, blocks: u32, row_start: u32, lane: u32) {
++    let word = lane % 4u;
+     let packed_column = word * 4u;
+-    let output_row = local.x * 4u;
+-    let blocks = (p.width + 31u) / 32u;
+     let shifts = vec4<u32>(0u, 8u, 16u, 24u);
+-    var sum = vec4<f32>(0.0);
+-    var next_sum = vec4<f32>(0.0);
+-    for (var block = 0u; block < blocks; block++) {
++    for (var row = lane / 4u; row < 64u; row += 16u) {
+         var low = vec4<f32>(0.0);
+         var high = vec4<f32>(0.0);
+-        if (row_start + load_row < p.rows) {
+-            let index = (row_start + load_row) * blocks + block;
++        if (row_start + row < p.rows) {
++            let index = (row_start + row) * blocks + block;
+             let scale = unpack2x16float(scales[index / 2u])[index % 2u];
+             let packed = vec4<u32>(quants[index * 4u + word]);
+             low = (vec4<f32>((packed >> shifts) & vec4<u32>(15u)) - 8.0) * scale;
+             high = (vec4<f32>((packed >> (shifts + 4u)) & vec4<u32>(15u)) - 8.0) * scale;
+         }
+         for (var j = 0u; j < 4u; j++) {
+-            weights[(packed_column + j) * 32u + load_row] = low[j];
+-            weights[(packed_column + j + 16u) * 32u + load_row] = high[j];
++            weights[(packed_column + j) * 65u + row] = low[j];
++            weights[(packed_column + j + 16u) * 65u + row] = high[j];
++        }
++    }
++}
++
++fn panel(offset: u32) -> vec4<f32> {
++    return vec4<f32>(weights[offset], weights[offset + 1u], weights[offset + 2u], weights[offset + 3u]);
++}
++
++@compute @workgroup_size(8, 8)
++fn main(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_id) local: vec3<u32>,
++        @builtin(local_invocation_index) lane: u32) {
++    let row_start = group.x * 64u;
++    let token = group.y * 32u + local.y;
++    let output_row = local.x * 8u;
++    let blocks = (p.width + 31u) / 32u;
++    var lo0 = vec4<f32>(0.0);
++    var lo1 = vec4<f32>(0.0);
++    var lo2 = vec4<f32>(0.0);
++    var lo3 = vec4<f32>(0.0);
++    var hi0 = vec4<f32>(0.0);
++    var hi1 = vec4<f32>(0.0);
++    var hi2 = vec4<f32>(0.0);
++    var hi3 = vec4<f32>(0.0);
++    for (var block = 0u; block < blocks; block++) {
++        stage_weights(block, blocks, row_start, lane);
++        for (var j = 0u; j < 4u; j++) {
+             let column = block * 32u + local.x * 4u + j;
+-            activations[local.y * 33u + local.x * 4u + j] =
+-                vec2<f32>(load_activation(token, column), load_activation(token + 16u, column));
++            activations[local.y * 33u + local.x * 4u + j] = vec4<f32>(
++                load_activation(token, column), load_activation(token + 8u, column),
++                load_activation(token + 16u, column), load_activation(token + 24u, column));
+         }
+         workgroupBarrier();
+         for (var k = 0u; k < 32u; k++) {
+-            let w = k * 32u + output_row;
+-            let panel = vec4<f32>(weights[w], weights[w + 1u], weights[w + 2u], weights[w + 3u]);
+-            let pair = activations[local.y * 33u + k];
+-            sum = fma(vec4<f32>(pair.x), panel, sum);
+-            next_sum = fma(vec4<f32>(pair.y), panel, next_sum);
++            let w = k * 65u + output_row;
++            let low = panel(w);
++            let high = panel(w + 4u);
++            let a = activations[local.y * 33u + k];
++            lo0 = fma(vec4<f32>(a.x), low, lo0);
++            hi0 = fma(vec4<f32>(a.x), high, hi0);
++            lo1 = fma(vec4<f32>(a.y), low, lo1);
++            hi1 = fma(vec4<f32>(a.y), high, hi1);
++            lo2 = fma(vec4<f32>(a.z), low, lo2);
++            hi2 = fma(vec4<f32>(a.z), high, hi2);
++            lo3 = fma(vec4<f32>(a.w), low, lo3);
++            hi3 = fma(vec4<f32>(a.w), high, hi3);
+         }
+         workgroupBarrier();
+     }
+ 
+-    store_rows(token, row_start + output_row, sum);
+-    store_rows(token + 16u, row_start + output_row, next_sum);
++    let row = row_start + output_row;
++    store_rows(token, row, lo0);
++    store_rows(token, row + 4u, hi0);
++    store_rows(token + 8u, row, lo1);
++    store_rows(token + 8u, row + 4u, hi1);
++    store_rows(token + 16u, row, lo2);
++    store_rows(token + 16u, row + 4u, hi2);
++    store_rows(token + 24u, row, lo3);
++    store_rows(token + 24u, row + 4u, hi3);
+ }

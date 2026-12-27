@@ -1,0 +1,227 @@
+From 972afc86001a73b48c5bab200dacc1d23b0ee042 Mon Sep 17 00:00:00 2001
+From: max-pantom <207670636+max-pantom@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 10:28:24 +0100
+Subject: [PATCH] wish(pulse-prefill): try 3 WIP: process 32 KV positions per
+ softmax update
+
+---
+ pulse-wasm/src/record.blood         |  5 +-
+ tests/unit/vein/suite.mjs           | 12 +++--
+ vein/kernels/README.md              |  1 +
+ vein/kernels/attention_prefill.wgsl | 80 +++++++++++++++++++++++++++++
+ vein/kernels/manifest.json          | 55 ++++++++++++++++++++
+ 5 files changed, 148 insertions(+), 5 deletions(-)
+ create mode 100644 vein/kernels/attention_prefill.wgsl
+
+diff --git a/pulse-wasm/src/record.blood b/pulse-wasm/src/record.blood
+index 3172970..42b96d7 100644
+--- a/pulse-wasm/src/record.blood
++++ b/pulse-wasm/src/record.blood
+@@ -112,7 +112,8 @@ fn write_plan(plan: pulse.Plan, decode: bool, handles: [u32], weights: [u32], mu
+             },
+             .Attention => {
+                 let scale: f32 = 1.0 / hd.to_f32().sqrt()
+-                r.emit(mut words, 9, [a, buf(handles, op.b), buf(handles, op.c), out], [qh, kh, hd, 0, scale.to_bits()], qh, t, 1)?
++                let id: u32 = if !decode && hd <= 128 { 17 } else { 9 }
++                r.emit(mut words, id, [a, buf(handles, op.b), buf(handles, op.c), out], [qh, kh, hd, 0, scale.to_bits()], qh, t, 1)?
+             },
+             .SiluMul => {
+                 r.emit(mut words, 11, [a, buf(handles, op.b), out], [width, t], ceil(width * t, 128), 1, 1)?
+@@ -177,7 +178,7 @@ pub fn patch(mut words: [u32], pos: u32, tokens: u32, core: u32, k: u32, subgrou
+                 words[args + 4] = pos
+                 words[args + 5] = tokens
+             },
+-            9 => {
++            9 | 17 => {
+                 words[p + 2] = tokens
+                 words[args + 3] = pos
+             },
+diff --git a/tests/unit/vein/suite.mjs b/tests/unit/vein/suite.mjs
+index e3aa2c6..402eafd 100644
+--- a/tests/unit/vein/suite.mjs
++++ b/tests/unit/vein/suite.mjs
+@@ -234,9 +234,15 @@ export async function run(file, { timing }) {
+         }
+       }
+     }
+-    await check('attention', [qAfter, kAfter, vAfter, zeros(q.length)],
+-      { q_heads: qh, kv_heads: kh, head_dim: dim, position, scale }, [qh, tokens],
+-      [[3, expected, softmax]], `attention ${label}`, dim === headDim);
++    const attentionInputs = [qAfter, kAfter, vAfter, zeros(q.length)];
++    const attentionParams = { q_heads: qh, kv_heads: kh, head_dim: dim, position, scale };
++    const attentionExpected = [[3, expected, softmax]];
++    await check('attention', attentionInputs, attentionParams, [qh, tokens],
++      attentionExpected, `attention ${label}`, dim === headDim);
++    if (dim <= 128) {
++      await check('attention_prefill', attentionInputs, attentionParams, [qh, tokens],
++        attentionExpected, `prefill attention ${label}`, dim === headDim);
++    }
+   }
+ 
+   for (const [vocab, k] of [[1, 1], [17, 32], [1025, 4], [vocabulary, 1], [vocabulary, 8]]) {
+diff --git a/vein/kernels/README.md b/vein/kernels/README.md
+index 53cdae3..d470a25 100644
+--- a/vein/kernels/README.md
++++ b/vein/kernels/README.md
+@@ -64,6 +64,7 @@ dispatch formulas are element counts. Skip empty work on the host.
+ | 7 `rmsnorm` | input `[input_token+T,width]`, weight `[width]`, output **RW** `[T,width]` | width, input_token, epsilon f32 | 128 lanes. `(T)`. |
+ | 8 `rope_cache` | q **RW** `[tokens,q_heads,head_dim]`, k and v each `[tokens,kv_heads,head_dim]`, cache_k and cache_v each **RW** `[capacity,kv_heads,head_dim]` | q_heads, kv_heads, head_dim, rotary_dim, position, tokens, theta f32 | 128 lanes. `(ceil(head_dim/128),q_heads,tokens)`. |
+ | 9 `attention` | q `[T,q_heads,head_dim]`, cache_k and cache_v each `[capacity,kv_heads,head_dim]`, output **RW** `[T,q_heads,head_dim]` | q_heads, kv_heads, head_dim, position, scale f32 | 128 lanes. `(q_heads,T)` for either prefill or decode. |
++| 17 `attention_prefill` | Same as attention, for head dimensions up to 128 | Same as attention | 128 lanes. `(q_heads,T)` for prefill. |
+ | 10 `bias_add` | left `[tokens,width]`, right `[width]`, output **RW** `[tokens,width]` | width, tokens | 128 lanes. `(ceil(width*tokens/128))`. |
+ | 11 `swiglu` | left (gate), right (up), output **RW**, all `[tokens,width]` | width, tokens | 128 lanes. `(ceil(width*tokens/128))`. |
+ | 12 `residual_add` | left, right, output **RW**, all `[tokens,width]` | width, tokens | 128 lanes. `(ceil(width*tokens/128))`. |
+diff --git a/vein/kernels/attention_prefill.wgsl b/vein/kernels/attention_prefill.wgsl
+new file mode 100644
+index 0000000..02c87d2
+--- /dev/null
++++ b/vein/kernels/attention_prefill.wgsl
+@@ -0,0 +1,80 @@
++// One token/head per workgroup. Process 32 cached positions per softmax update.
++struct Params {
++    q_heads: u32,
++    kv_heads: u32,
++    head_dim: u32,
++    position: u32,
++    scale: f32,
++}
++
++@group(0) @binding(0) var<storage, read> q: array<f32>;
++@group(0) @binding(1) var<storage, read> cache_k: array<f32>;
++@group(0) @binding(2) var<storage, read> cache_v: array<f32>;
++@group(0) @binding(3) var<storage, read_write> output: array<f32>;
++@group(0) @binding(4) var<uniform> p: Params;
++
++var<workgroup> dots: array<f32, 128>;
++var<workgroup> probabilities: array<f32, 32>;
++var<workgroup> maximum: f32;
++var<workgroup> rescale: f32;
++var<workgroup> normalizer: f32;
++
++fn score(key_lane: u32) -> f32 {
++    let dot = key_lane * 4u;
++    return ((dots[dot] + dots[dot + 1u]) + (dots[dot + 2u] + dots[dot + 3u])) * p.scale;
++}
++
++@compute @workgroup_size(128)
++fn main(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) lane: u32) {
++    let head = group.x;
++    let token = group.y;
++    let last = p.position + token;
++    let kv_head = head / (p.q_heads / p.kv_heads);
++    let base = (token * p.q_heads + head) * p.head_dim;
++    let stride = p.kv_heads * p.head_dim;
++    let key_lane = lane / 4u;
++    let dim_lane = lane % 4u;
++    var prev_max = -3.402823e38;
++    var total = 0.0;
++    var numerator = 0.0;
++
++    for (var first = 0u; first <= last; first += 32u) {
++        let count = min(32u, last - first + 1u);
++        var sum = 0.0;
++        if (key_lane < count) {
++            let key = (first + key_lane) * stride + kv_head * p.head_dim;
++            for (var d = dim_lane; d < p.head_dim; d += 4u) {
++                sum = fma(q[base + d], cache_k[key + d], sum);
++            }
++        }
++        dots[lane] = sum;
++        workgroupBarrier();
++
++        if (lane == 0u) {
++            var tile_max = prev_max;
++            for (var j = 0u; j < count; j++) { tile_max = max(tile_max, score(j)); }
++            rescale = exp(prev_max - tile_max);
++            maximum = tile_max;
++            prev_max = tile_max;
++        }
++        workgroupBarrier();
++
++        if (lane < count) { probabilities[lane] = exp(score(lane) - maximum); }
++        workgroupBarrier();
++
++        if (lane == 0u) {
++            total *= rescale;
++            for (var j = 0u; j < count; j++) { total += probabilities[j]; }
++            normalizer = total;
++        }
++        if (lane < p.head_dim) {
++            numerator *= rescale;
++            for (var j = 0u; j < count; j++) {
++                let at = (first + j) * stride + kv_head * p.head_dim + lane;
++                numerator = fma(probabilities[j], cache_v[at], numerator);
++            }
++        }
++        workgroupBarrier();
++    }
++    if (lane < p.head_dim) { output[base + lane] = numerator / normalizer; }
++}
+diff --git a/vein/kernels/manifest.json b/vein/kernels/manifest.json
+index 782a562..718ba6e 100644
+--- a/vein/kernels/manifest.json
++++ b/vein/kernels/manifest.json
+@@ -865,5 +865,60 @@
+     "languageFeatures": [
+       "subgroup_id"
+     ]
++  },
++  {
++    "id": 17,
++    "name": "attention_prefill",
++    "file": "attention_prefill.wgsl",
++    "entry": "main",
++    "bindings": [
++      {
++        "name": "q",
++        "access": "read",
++        "type": "f32"
++      },
++      {
++        "name": "cache_k",
++        "access": "read",
++        "type": "f32"
++      },
++      {
++        "name": "cache_v",
++        "access": "read",
++        "type": "f32"
++      },
++      {
++        "name": "output",
++        "access": "read_write",
++        "type": "f32"
++      },
++      {
++        "name": "p",
++        "access": "uniform",
++        "type": "Params"
++      }
++    ],
++    "params": [
++      {
++        "name": "q_heads",
++        "type": "u32"
++      },
++      {
++        "name": "kv_heads",
++        "type": "u32"
++      },
++      {
++        "name": "head_dim",
++        "type": "u32"
++      },
++      {
++        "name": "position",
++        "type": "u32"
++      },
++      {
++        "name": "scale",
++        "type": "f32"
++      }
++    ]
+   }
+ ]
+-- 
+2.50.1 (Apple Git-155)
+
