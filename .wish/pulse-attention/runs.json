@@ -5,7 +5,7 @@
  "unit": "tok/s",
  "lowerIsBetter": false,
  "baseline": 71.1,
- "final": 71.1,
+ "final": 110.6,
  "lockSha": "24c69216ff20723bc020438e619d3e9c7c72a621",
  "scale": "auto",
  "status": "running",
@@ -21,6 +21,17 @@
    "value": 103
   }
  ],
- "tries": [],
+ "tries": [
+  {
+   "n": 1,
+   "idea": "Barrier-free attention: each lane runs its own online softmax, then a fixed tree merge",
+   "kind": "rethink",
+   "before": 71.5,
+   "after": 110.6,
+   "equivalence": "PASS",
+   "kept": true,
+   "notes": "Attention should stop growing with the cache once the six barriers per 16 positions are gone. Decode 128: 97.2 \u2192 118.0, 512: 71.5 \u2192 110.6, 2000: 35.2 \u2192 96.8, 4000: 20.1 \u2192 79.1 tok/s. Prefill 128: 634 \u2192 703, 512: 590 \u2192 695 tok/s; TTFT 202 \u2192 182 and 868 \u2192 737 ms. Peak 923 \u2192 840 MB, load 1773 \u2192 1774 ms (3 cold pairs). Output ids identical in all four workloads. Locked proof, Vein (with new attention_64 cases) and all four Pulse variants passed. Head sizes other than 64 keep the old kernel."
+  }
+ ],
  "extra": []
 }

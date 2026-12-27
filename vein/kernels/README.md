@@ -64,6 +64,7 @@ dispatch formulas are element counts. Skip empty work on the host.
 | 7 `rmsnorm` | input `[input_token+T,width]`, weight `[width]`, output **RW** `[T,width]` | width, input_token, epsilon f32 | 128 lanes. `(T)`. |
 | 8 `rope_cache` | q **RW** `[tokens,q_heads,head_dim]`, k and v each `[tokens,kv_heads,head_dim]`, cache_k and cache_v each **RW** `[capacity,kv_heads,head_dim]` | q_heads, kv_heads, head_dim, rotary_dim, position, tokens, theta f32 | 128 lanes. `(ceil(head_dim/128),q_heads,tokens)`. |
 | 9 `attention` | q `[T,q_heads,head_dim]`, cache_k and cache_v each `[capacity,kv_heads,head_dim]`, output **RW** `[T,q_heads,head_dim]` | q_heads, kv_heads, head_dim, position, scale f32 | 128 lanes. `(q_heads,T)` for either prefill or decode. |
+| 30 `attention_64` | Same as attention, for head_dim 64 | Same as attention | 64 lanes. `(q_heads,T)`. |
 | 10 `bias_add` | left `[tokens,width]`, right `[width]`, output **RW** `[tokens,width]` | width, tokens | 128 lanes. `(ceil(width*tokens/128))`. |
 | 11 `swiglu` | left (gate), right (up), output **RW**, all `[tokens,width]` | width, tokens | 128 lanes. `(ceil(width*tokens/128))`. |
 | 12 `residual_add` | left, right, output **RW**, all `[tokens,width]` | width, tokens | 128 lanes. `(ceil(width*tokens/128))`. |
