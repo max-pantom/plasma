@@ -1,8 +1,7 @@
-// The f16 twin of matmul_q4_prefill: a 32-token by 32-row tile.
-// A Q4 weight is an integer code (nibble - 8) times one scale per 32 columns.
-// The codes are exact in f16, so the shared panel holds unscaled codes at half
-// the size and each 32-column partial sum is scaled once in f32. Activations,
-// sums and outputs stay f32.
+// tile: 32 64
+// shader-f16 Q4 prefill matmul without subgroups (32 rows x 64 tokens).
+// Stores integer nibble codes [-8, 7] in [K, R] vec4<f16> workgroup layout
+// and activations in [16, 33] bank-conflict-free vec4<f32> layout.
 enable f16;
 
 struct Params {
@@ -22,19 +21,20 @@ struct Params {
 @group(0) @binding(4) var<storage, read_write> output: array<f32>;
 @group(0) @binding(5) var<uniform> p: Params;
 
-// Each lane reads a pair of activations and reuses its weight vector for both.
-var<workgroup> activations: array<vec2<f32>, 16 * 33>;
-var<workgroup> codes: array<f16, 32 * 32>;
-var<workgroup> factors: array<f32, 32>;
-
-fn load_activation(token: u32, column: u32) -> f32 {
-    if (token < p.tokens && column < p.width) {
-        return input[(p.input_token + token) * p.width + column];
+fn load_act4(token: u32, col: u32) -> vec4<f32> {
+    if (token >= p.tokens) { return vec4<f32>(0.0); }
+    let base = (p.input_token + token) * p.width + col;
+    if (col + 3u < p.width) {
+        return vec4<f32>(input[base], input[base + 1u], input[base + 2u], input[base + 3u]);
     }
-    return 0.0;
+    var v = vec4<f32>(0.0);
+    if (col < p.width) { v.x = input[base]; }
+    if (col + 1u < p.width) { v.y = input[base + 1u]; }
+    if (col + 2u < p.width) { v.z = input[base + 2u]; }
+    return v;
 }
 
-fn store_rows(token: u32, first_row: u32, sum: vec4<f32>) {
+fn store_row4(token: u32, first_row: u32, sum: vec4<f32>) {
     if (token >= p.tokens) { return; }
     for (var j = 0u; j < 4u && first_row + j < p.rows; j++) {
         let column = p.row_base + first_row + j;
@@ -46,81 +46,123 @@ fn store_rows(token: u32, first_row: u32, sum: vec4<f32>) {
     }
 }
 
+var<workgroup> activations: array<vec4<f32>, 528>;
+var<workgroup> codes: array<vec4<f16>, 256>;
+var<workgroup> factors: array<f32, 32>;
+
 @compute @workgroup_size(8, 16)
-fn main(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_id) local: vec3<u32>) {
+fn main(
+    @builtin(workgroup_id) group: vec3<u32>,
+    @builtin(local_invocation_id) local: vec3<u32>,
+    @builtin(local_invocation_index) tid: u32,
+) {
     let row_start = group.x * 32u;
-    let token = group.y * 32u + local.y;
-    let load_row = local.y * 2u + local.x / 4u;
-    let word = local.x % 4u;
-    let packed_column = word * 4u;
-    let output_row = local.x * 4u;
-    let pairs = local.y * 33u;
+    let tok_start = group.y * 64u;
     let blocks = (p.width + 31u) / 32u;
-    let shifts = vec4<u32>(0u, 8u, 16u, 24u);
-    var sum = vec4<f32>(0.0);
-    var next_sum = vec4<f32>(0.0);
+    var s0 = vec4<f32>(0.0);
+    var s1 = vec4<f32>(0.0);
+    var s2 = vec4<f32>(0.0);
+    var s3 = vec4<f32>(0.0);
+
     for (var block = 0u; block < blocks; block++) {
-        var low = vec4<f32>(0.0);
-        var high = vec4<f32>(0.0);
-        if (row_start + load_row < p.rows) {
-            let index = (row_start + load_row) * blocks + block;
-            if (word == 0u) { factors[load_row] = unpack2x16float(scales[index / 2u])[index % 2u]; }
-            let packed = vec4<u32>(quants[index * 4u + word]);
-            low = vec4<f32>((packed >> shifts) & vec4<u32>(15u)) - 8.0;
-            high = vec4<f32>((packed >> (shifts + 4u)) & vec4<u32>(15u)) - 8.0;
+        {
+            let grp = tid >> 4u;
+            let sub = tid & 15u;
+            let wd = sub >> 2u;
+            let b = sub & 3u;
+            let sh = vec4<u32>(b << 3u);
+            let r0 = grp << 2u;
+            var qv = vec4<u32>(0u);
+            if (row_start + r0 + 0u < p.rows) {
+                let bi = (row_start + r0 + 0u) * blocks + block;
+                qv.x = quants[(bi << 2u) | wd];
+                if (wd == 0u && b == 0u) { factors[r0] = unpack2x16float(scales[bi >> 1u])[bi & 1u]; }
+            } else if (wd == 0u && b == 0u) { factors[r0] = 0.0; }
+            if (row_start + r0 + 1u < p.rows) {
+                let bi = (row_start + r0 + 1u) * blocks + block;
+                qv.y = quants[(bi << 2u) | wd];
+                if (wd == 0u && b == 1u) { factors[r0 + 1u] = unpack2x16float(scales[bi >> 1u])[bi & 1u]; }
+            } else if (wd == 0u && b == 1u) { factors[r0 + 1u] = 0.0; }
+            if (row_start + r0 + 2u < p.rows) {
+                let bi = (row_start + r0 + 2u) * blocks + block;
+                qv.z = quants[(bi << 2u) | wd];
+                if (wd == 0u && b == 2u) { factors[r0 + 2u] = unpack2x16float(scales[bi >> 1u])[bi & 1u]; }
+            } else if (wd == 0u && b == 2u) { factors[r0 + 2u] = 0.0; }
+            if (row_start + r0 + 3u < p.rows) {
+                let bi = (row_start + r0 + 3u) * blocks + block;
+                qv.w = quants[(bi << 2u) | wd];
+                if (wd == 0u && b == 3u) { factors[r0 + 3u] = unpack2x16float(scales[bi >> 1u])[bi & 1u]; }
+            } else if (wd == 0u && b == 3u) { factors[r0 + 3u] = 0.0; }
+            codes[((wd << 2u) + b) * 8u + grp] = vec4<f16>(vec4<f32>((qv >> sh) & vec4<u32>(15u)) - 8.0);
+            codes[((wd << 2u) + 16u + b) * 8u + grp] = vec4<f16>(vec4<f32>((qv >> (sh + 4u)) & vec4<u32>(15u)) - 8.0);
         }
-        for (var j = 0u; j < 4u; j++) {
-            codes[(packed_column + j) * 32u + load_row] = f16(low[j]);
-            codes[(packed_column + j + 16u) * 32u + load_row] = f16(high[j]);
-            let column = block * 32u + local.x * 4u + j;
-            activations[pairs + local.x * 4u + j] =
-                vec2<f32>(load_activation(token, column), load_activation(token + 16u, column));
+        {
+            let col0 = block * 32u + local.x * 4u;
+            let bt = tok_start + local.y;
+            let a0 = load_act4(bt, col0);
+            let a1 = load_act4(bt + 16u, col0);
+            let a2 = load_act4(bt + 32u, col0);
+            let a3 = load_act4(bt + 48u, col0);
+            let ap = local.y * 33u + local.x * 4u;
+            activations[ap + 0u] = vec4<f32>(a0.x, a1.x, a2.x, a3.x);
+            activations[ap + 1u] = vec4<f32>(a0.y, a1.y, a2.y, a3.y);
+            activations[ap + 2u] = vec4<f32>(a0.z, a1.z, a2.z, a3.z);
+            activations[ap + 3u] = vec4<f32>(a0.w, a1.w, a2.w, a3.w);
         }
         workgroupBarrier();
-        // The 32 columns of the tile, unrolled by hand: a loop is slower here, and
-        // so is a helper function.
-        var part = vec4<f32>(0.0);
-        var next_part = vec4<f32>(0.0);
-        { let w = 0u + output_row; let c = vec4<f32>(vec4<f16>(codes[w], codes[w + 1u], codes[w + 2u], codes[w + 3u])); let a = activations[pairs + 0u]; part = fma(vec4<f32>(a.x), c, part); next_part = fma(vec4<f32>(a.y), c, next_part); }
-        { let w = 32u + output_row; let c = vec4<f32>(vec4<f16>(codes[w], codes[w + 1u], codes[w + 2u], codes[w + 3u])); let a = activations[pairs + 1u]; part = fma(vec4<f32>(a.x), c, part); next_part = fma(vec4<f32>(a.y), c, next_part); }
-        { let w = 64u + output_row; let c = vec4<f32>(vec4<f16>(codes[w], codes[w + 1u], codes[w + 2u], codes[w + 3u])); let a = activations[pairs + 2u]; part = fma(vec4<f32>(a.x), c, part); next_part = fma(vec4<f32>(a.y), c, next_part); }
-        { let w = 96u + output_row; let c = vec4<f32>(vec4<f16>(codes[w], codes[w + 1u], codes[w + 2u], codes[w + 3u])); let a = activations[pairs + 3u]; part = fma(vec4<f32>(a.x), c, part); next_part = fma(vec4<f32>(a.y), c, next_part); }
-        { let w = 128u + output_row; let c = vec4<f32>(vec4<f16>(codes[w], codes[w + 1u], codes[w + 2u], codes[w + 3u])); let a = activations[pairs + 4u]; part = fma(vec4<f32>(a.x), c, part); next_part = fma(vec4<f32>(a.y), c, next_part); }
-        { let w = 160u + output_row; let c = vec4<f32>(vec4<f16>(codes[w], codes[w + 1u], codes[w + 2u], codes[w + 3u])); let a = activations[pairs + 5u]; part = fma(vec4<f32>(a.x), c, part); next_part = fma(vec4<f32>(a.y), c, next_part); }
-        { let w = 192u + output_row; let c = vec4<f32>(vec4<f16>(codes[w], codes[w + 1u], codes[w + 2u], codes[w + 3u])); let a = activations[pairs + 6u]; part = fma(vec4<f32>(a.x), c, part); next_part = fma(vec4<f32>(a.y), c, next_part); }
-        { let w = 224u + output_row; let c = vec4<f32>(vec4<f16>(codes[w], codes[w + 1u], codes[w + 2u], codes[w + 3u])); let a = activations[pairs + 7u]; part = fma(vec4<f32>(a.x), c, part); next_part = fma(vec4<f32>(a.y), c, next_part); }
-        { let w = 256u + output_row; let c = vec4<f32>(vec4<f16>(codes[w], codes[w + 1u], codes[w + 2u], codes[w + 3u])); let a = activations[pairs + 8u]; part = fma(vec4<f32>(a.x), c, part); next_part = fma(vec4<f32>(a.y), c, next_part); }
-        { let w = 288u + output_row; let c = vec4<f32>(vec4<f16>(codes[w], codes[w + 1u], codes[w + 2u], codes[w + 3u])); let a = activations[pairs + 9u]; part = fma(vec4<f32>(a.x), c, part); next_part = fma(vec4<f32>(a.y), c, next_part); }
-        { let w = 320u + output_row; let c = vec4<f32>(vec4<f16>(codes[w], codes[w + 1u], codes[w + 2u], codes[w + 3u])); let a = activations[pairs + 10u]; part = fma(vec4<f32>(a.x), c, part); next_part = fma(vec4<f32>(a.y), c, next_part); }
-        { let w = 352u + output_row; let c = vec4<f32>(vec4<f16>(codes[w], codes[w + 1u], codes[w + 2u], codes[w + 3u])); let a = activations[pairs + 11u]; part = fma(vec4<f32>(a.x), c, part); next_part = fma(vec4<f32>(a.y), c, next_part); }
-        { let w = 384u + output_row; let c = vec4<f32>(vec4<f16>(codes[w], codes[w + 1u], codes[w + 2u], codes[w + 3u])); let a = activations[pairs + 12u]; part = fma(vec4<f32>(a.x), c, part); next_part = fma(vec4<f32>(a.y), c, next_part); }
-        { let w = 416u + output_row; let c = vec4<f32>(vec4<f16>(codes[w], codes[w + 1u], codes[w + 2u], codes[w + 3u])); let a = activations[pairs + 13u]; part = fma(vec4<f32>(a.x), c, part); next_part = fma(vec4<f32>(a.y), c, next_part); }
-        { let w = 448u + output_row; let c = vec4<f32>(vec4<f16>(codes[w], codes[w + 1u], codes[w + 2u], codes[w + 3u])); let a = activations[pairs + 14u]; part = fma(vec4<f32>(a.x), c, part); next_part = fma(vec4<f32>(a.y), c, next_part); }
-        { let w = 480u + output_row; let c = vec4<f32>(vec4<f16>(codes[w], codes[w + 1u], codes[w + 2u], codes[w + 3u])); let a = activations[pairs + 15u]; part = fma(vec4<f32>(a.x), c, part); next_part = fma(vec4<f32>(a.y), c, next_part); }
-        { let w = 512u + output_row; let c = vec4<f32>(vec4<f16>(codes[w], codes[w + 1u], codes[w + 2u], codes[w + 3u])); let a = activations[pairs + 16u]; part = fma(vec4<f32>(a.x), c, part); next_part = fma(vec4<f32>(a.y), c, next_part); }
-        { let w = 544u + output_row; let c = vec4<f32>(vec4<f16>(codes[w], codes[w + 1u], codes[w + 2u], codes[w + 3u])); let a = activations[pairs + 17u]; part = fma(vec4<f32>(a.x), c, part); next_part = fma(vec4<f32>(a.y), c, next_part); }
-        { let w = 576u + output_row; let c = vec4<f32>(vec4<f16>(codes[w], codes[w + 1u], codes[w + 2u], codes[w + 3u])); let a = activations[pairs + 18u]; part = fma(vec4<f32>(a.x), c, part); next_part = fma(vec4<f32>(a.y), c, next_part); }
-        { let w = 608u + output_row; let c = vec4<f32>(vec4<f16>(codes[w], codes[w + 1u], codes[w + 2u], codes[w + 3u])); let a = activations[pairs + 19u]; part = fma(vec4<f32>(a.x), c, part); next_part = fma(vec4<f32>(a.y), c, next_part); }
-        { let w = 640u + output_row; let c = vec4<f32>(vec4<f16>(codes[w], codes[w + 1u], codes[w + 2u], codes[w + 3u])); let a = activations[pairs + 20u]; part = fma(vec4<f32>(a.x), c, part); next_part = fma(vec4<f32>(a.y), c, next_part); }
-        { let w = 672u + output_row; let c = vec4<f32>(vec4<f16>(codes[w], codes[w + 1u], codes[w + 2u], codes[w + 3u])); let a = activations[pairs + 21u]; part = fma(vec4<f32>(a.x), c, part); next_part = fma(vec4<f32>(a.y), c, next_part); }
-        { let w = 704u + output_row; let c = vec4<f32>(vec4<f16>(codes[w], codes[w + 1u], codes[w + 2u], codes[w + 3u])); let a = activations[pairs + 22u]; part = fma(vec4<f32>(a.x), c, part); next_part = fma(vec4<f32>(a.y), c, next_part); }
-        { let w = 736u + output_row; let c = vec4<f32>(vec4<f16>(codes[w], codes[w + 1u], codes[w + 2u], codes[w + 3u])); let a = activations[pairs + 23u]; part = fma(vec4<f32>(a.x), c, part); next_part = fma(vec4<f32>(a.y), c, next_part); }
-        { let w = 768u + output_row; let c = vec4<f32>(vec4<f16>(codes[w], codes[w + 1u], codes[w + 2u], codes[w + 3u])); let a = activations[pairs + 24u]; part = fma(vec4<f32>(a.x), c, part); next_part = fma(vec4<f32>(a.y), c, next_part); }
-        { let w = 800u + output_row; let c = vec4<f32>(vec4<f16>(codes[w], codes[w + 1u], codes[w + 2u], codes[w + 3u])); let a = activations[pairs + 25u]; part = fma(vec4<f32>(a.x), c, part); next_part = fma(vec4<f32>(a.y), c, next_part); }
-        { let w = 832u + output_row; let c = vec4<f32>(vec4<f16>(codes[w], codes[w + 1u], codes[w + 2u], codes[w + 3u])); let a = activations[pairs + 26u]; part = fma(vec4<f32>(a.x), c, part); next_part = fma(vec4<f32>(a.y), c, next_part); }
-        { let w = 864u + output_row; let c = vec4<f32>(vec4<f16>(codes[w], codes[w + 1u], codes[w + 2u], codes[w + 3u])); let a = activations[pairs + 27u]; part = fma(vec4<f32>(a.x), c, part); next_part = fma(vec4<f32>(a.y), c, next_part); }
-        { let w = 896u + output_row; let c = vec4<f32>(vec4<f16>(codes[w], codes[w + 1u], codes[w + 2u], codes[w + 3u])); let a = activations[pairs + 28u]; part = fma(vec4<f32>(a.x), c, part); next_part = fma(vec4<f32>(a.y), c, next_part); }
-        { let w = 928u + output_row; let c = vec4<f32>(vec4<f16>(codes[w], codes[w + 1u], codes[w + 2u], codes[w + 3u])); let a = activations[pairs + 29u]; part = fma(vec4<f32>(a.x), c, part); next_part = fma(vec4<f32>(a.y), c, next_part); }
-        { let w = 960u + output_row; let c = vec4<f32>(vec4<f16>(codes[w], codes[w + 1u], codes[w + 2u], codes[w + 3u])); let a = activations[pairs + 30u]; part = fma(vec4<f32>(a.x), c, part); next_part = fma(vec4<f32>(a.y), c, next_part); }
-        { let w = 992u + output_row; let c = vec4<f32>(vec4<f16>(codes[w], codes[w + 1u], codes[w + 2u], codes[w + 3u])); let a = activations[pairs + 31u]; part = fma(vec4<f32>(a.x), c, part); next_part = fma(vec4<f32>(a.y), c, next_part); }
-        // Rows past the end keep a stale factor; store_rows never writes them.
-        let factor = vec4<f32>(factors[output_row], factors[output_row + 1u],
-            factors[output_row + 2u], factors[output_row + 3u]);
-        sum = fma(factor, part, sum);
-        next_sum = fma(factor, next_part, next_sum);
+
+        let lx = local.x;
+        let ap_0 = local.y * 33u;
+        var p0 = vec4<f32>(0.0);
+        var p1 = vec4<f32>(0.0);
+        var p2 = vec4<f32>(0.0);
+        var p3 = vec4<f32>(0.0);
+        { let c = vec4<f32>(codes[0u + lx]); let a = activations[ap_0 + 0u]; p0 = fma(vec4<f32>(a.x), c, p0); p1 = fma(vec4<f32>(a.y), c, p1); p2 = fma(vec4<f32>(a.z), c, p2); p3 = fma(vec4<f32>(a.w), c, p3); }
+        { let c = vec4<f32>(codes[8u + lx]); let a = activations[ap_0 + 1u]; p0 = fma(vec4<f32>(a.x), c, p0); p1 = fma(vec4<f32>(a.y), c, p1); p2 = fma(vec4<f32>(a.z), c, p2); p3 = fma(vec4<f32>(a.w), c, p3); }
+        { let c = vec4<f32>(codes[16u + lx]); let a = activations[ap_0 + 2u]; p0 = fma(vec4<f32>(a.x), c, p0); p1 = fma(vec4<f32>(a.y), c, p1); p2 = fma(vec4<f32>(a.z), c, p2); p3 = fma(vec4<f32>(a.w), c, p3); }
+        { let c = vec4<f32>(codes[24u + lx]); let a = activations[ap_0 + 3u]; p0 = fma(vec4<f32>(a.x), c, p0); p1 = fma(vec4<f32>(a.y), c, p1); p2 = fma(vec4<f32>(a.z), c, p2); p3 = fma(vec4<f32>(a.w), c, p3); }
+        { let c = vec4<f32>(codes[32u + lx]); let a = activations[ap_0 + 4u]; p0 = fma(vec4<f32>(a.x), c, p0); p1 = fma(vec4<f32>(a.y), c, p1); p2 = fma(vec4<f32>(a.z), c, p2); p3 = fma(vec4<f32>(a.w), c, p3); }
+        { let c = vec4<f32>(codes[40u + lx]); let a = activations[ap_0 + 5u]; p0 = fma(vec4<f32>(a.x), c, p0); p1 = fma(vec4<f32>(a.y), c, p1); p2 = fma(vec4<f32>(a.z), c, p2); p3 = fma(vec4<f32>(a.w), c, p3); }
+        { let c = vec4<f32>(codes[48u + lx]); let a = activations[ap_0 + 6u]; p0 = fma(vec4<f32>(a.x), c, p0); p1 = fma(vec4<f32>(a.y), c, p1); p2 = fma(vec4<f32>(a.z), c, p2); p3 = fma(vec4<f32>(a.w), c, p3); }
+        { let c = vec4<f32>(codes[56u + lx]); let a = activations[ap_0 + 7u]; p0 = fma(vec4<f32>(a.x), c, p0); p1 = fma(vec4<f32>(a.y), c, p1); p2 = fma(vec4<f32>(a.z), c, p2); p3 = fma(vec4<f32>(a.w), c, p3); }
+        { let c = vec4<f32>(codes[64u + lx]); let a = activations[ap_0 + 8u]; p0 = fma(vec4<f32>(a.x), c, p0); p1 = fma(vec4<f32>(a.y), c, p1); p2 = fma(vec4<f32>(a.z), c, p2); p3 = fma(vec4<f32>(a.w), c, p3); }
+        { let c = vec4<f32>(codes[72u + lx]); let a = activations[ap_0 + 9u]; p0 = fma(vec4<f32>(a.x), c, p0); p1 = fma(vec4<f32>(a.y), c, p1); p2 = fma(vec4<f32>(a.z), c, p2); p3 = fma(vec4<f32>(a.w), c, p3); }
+        { let c = vec4<f32>(codes[80u + lx]); let a = activations[ap_0 + 10u]; p0 = fma(vec4<f32>(a.x), c, p0); p1 = fma(vec4<f32>(a.y), c, p1); p2 = fma(vec4<f32>(a.z), c, p2); p3 = fma(vec4<f32>(a.w), c, p3); }
+        { let c = vec4<f32>(codes[88u + lx]); let a = activations[ap_0 + 11u]; p0 = fma(vec4<f32>(a.x), c, p0); p1 = fma(vec4<f32>(a.y), c, p1); p2 = fma(vec4<f32>(a.z), c, p2); p3 = fma(vec4<f32>(a.w), c, p3); }
+        { let c = vec4<f32>(codes[96u + lx]); let a = activations[ap_0 + 12u]; p0 = fma(vec4<f32>(a.x), c, p0); p1 = fma(vec4<f32>(a.y), c, p1); p2 = fma(vec4<f32>(a.z), c, p2); p3 = fma(vec4<f32>(a.w), c, p3); }
+        { let c = vec4<f32>(codes[104u + lx]); let a = activations[ap_0 + 13u]; p0 = fma(vec4<f32>(a.x), c, p0); p1 = fma(vec4<f32>(a.y), c, p1); p2 = fma(vec4<f32>(a.z), c, p2); p3 = fma(vec4<f32>(a.w), c, p3); }
+        { let c = vec4<f32>(codes[112u + lx]); let a = activations[ap_0 + 14u]; p0 = fma(vec4<f32>(a.x), c, p0); p1 = fma(vec4<f32>(a.y), c, p1); p2 = fma(vec4<f32>(a.z), c, p2); p3 = fma(vec4<f32>(a.w), c, p3); }
+        { let c = vec4<f32>(codes[120u + lx]); let a = activations[ap_0 + 15u]; p0 = fma(vec4<f32>(a.x), c, p0); p1 = fma(vec4<f32>(a.y), c, p1); p2 = fma(vec4<f32>(a.z), c, p2); p3 = fma(vec4<f32>(a.w), c, p3); }
+        { let c = vec4<f32>(codes[128u + lx]); let a = activations[ap_0 + 16u]; p0 = fma(vec4<f32>(a.x), c, p0); p1 = fma(vec4<f32>(a.y), c, p1); p2 = fma(vec4<f32>(a.z), c, p2); p3 = fma(vec4<f32>(a.w), c, p3); }
+        { let c = vec4<f32>(codes[136u + lx]); let a = activations[ap_0 + 17u]; p0 = fma(vec4<f32>(a.x), c, p0); p1 = fma(vec4<f32>(a.y), c, p1); p2 = fma(vec4<f32>(a.z), c, p2); p3 = fma(vec4<f32>(a.w), c, p3); }
+        { let c = vec4<f32>(codes[144u + lx]); let a = activations[ap_0 + 18u]; p0 = fma(vec4<f32>(a.x), c, p0); p1 = fma(vec4<f32>(a.y), c, p1); p2 = fma(vec4<f32>(a.z), c, p2); p3 = fma(vec4<f32>(a.w), c, p3); }
+        { let c = vec4<f32>(codes[152u + lx]); let a = activations[ap_0 + 19u]; p0 = fma(vec4<f32>(a.x), c, p0); p1 = fma(vec4<f32>(a.y), c, p1); p2 = fma(vec4<f32>(a.z), c, p2); p3 = fma(vec4<f32>(a.w), c, p3); }
+        { let c = vec4<f32>(codes[160u + lx]); let a = activations[ap_0 + 20u]; p0 = fma(vec4<f32>(a.x), c, p0); p1 = fma(vec4<f32>(a.y), c, p1); p2 = fma(vec4<f32>(a.z), c, p2); p3 = fma(vec4<f32>(a.w), c, p3); }
+        { let c = vec4<f32>(codes[168u + lx]); let a = activations[ap_0 + 21u]; p0 = fma(vec4<f32>(a.x), c, p0); p1 = fma(vec4<f32>(a.y), c, p1); p2 = fma(vec4<f32>(a.z), c, p2); p3 = fma(vec4<f32>(a.w), c, p3); }
+        { let c = vec4<f32>(codes[176u + lx]); let a = activations[ap_0 + 22u]; p0 = fma(vec4<f32>(a.x), c, p0); p1 = fma(vec4<f32>(a.y), c, p1); p2 = fma(vec4<f32>(a.z), c, p2); p3 = fma(vec4<f32>(a.w), c, p3); }
+        { let c = vec4<f32>(codes[184u + lx]); let a = activations[ap_0 + 23u]; p0 = fma(vec4<f32>(a.x), c, p0); p1 = fma(vec4<f32>(a.y), c, p1); p2 = fma(vec4<f32>(a.z), c, p2); p3 = fma(vec4<f32>(a.w), c, p3); }
+        { let c = vec4<f32>(codes[192u + lx]); let a = activations[ap_0 + 24u]; p0 = fma(vec4<f32>(a.x), c, p0); p1 = fma(vec4<f32>(a.y), c, p1); p2 = fma(vec4<f32>(a.z), c, p2); p3 = fma(vec4<f32>(a.w), c, p3); }
+        { let c = vec4<f32>(codes[200u + lx]); let a = activations[ap_0 + 25u]; p0 = fma(vec4<f32>(a.x), c, p0); p1 = fma(vec4<f32>(a.y), c, p1); p2 = fma(vec4<f32>(a.z), c, p2); p3 = fma(vec4<f32>(a.w), c, p3); }
+        { let c = vec4<f32>(codes[208u + lx]); let a = activations[ap_0 + 26u]; p0 = fma(vec4<f32>(a.x), c, p0); p1 = fma(vec4<f32>(a.y), c, p1); p2 = fma(vec4<f32>(a.z), c, p2); p3 = fma(vec4<f32>(a.w), c, p3); }
+        { let c = vec4<f32>(codes[216u + lx]); let a = activations[ap_0 + 27u]; p0 = fma(vec4<f32>(a.x), c, p0); p1 = fma(vec4<f32>(a.y), c, p1); p2 = fma(vec4<f32>(a.z), c, p2); p3 = fma(vec4<f32>(a.w), c, p3); }
+        { let c = vec4<f32>(codes[224u + lx]); let a = activations[ap_0 + 28u]; p0 = fma(vec4<f32>(a.x), c, p0); p1 = fma(vec4<f32>(a.y), c, p1); p2 = fma(vec4<f32>(a.z), c, p2); p3 = fma(vec4<f32>(a.w), c, p3); }
+        { let c = vec4<f32>(codes[232u + lx]); let a = activations[ap_0 + 29u]; p0 = fma(vec4<f32>(a.x), c, p0); p1 = fma(vec4<f32>(a.y), c, p1); p2 = fma(vec4<f32>(a.z), c, p2); p3 = fma(vec4<f32>(a.w), c, p3); }
+        { let c = vec4<f32>(codes[240u + lx]); let a = activations[ap_0 + 30u]; p0 = fma(vec4<f32>(a.x), c, p0); p1 = fma(vec4<f32>(a.y), c, p1); p2 = fma(vec4<f32>(a.z), c, p2); p3 = fma(vec4<f32>(a.w), c, p3); }
+        { let c = vec4<f32>(codes[248u + lx]); let a = activations[ap_0 + 31u]; p0 = fma(vec4<f32>(a.x), c, p0); p1 = fma(vec4<f32>(a.y), c, p1); p2 = fma(vec4<f32>(a.z), c, p2); p3 = fma(vec4<f32>(a.w), c, p3); }
+
+        let fbase = lx * 4u;
+        let f = vec4<f32>(factors[fbase], factors[fbase + 1u], factors[fbase + 2u], factors[fbase + 3u]);
+        s0 = fma(f, p0, s0);
+        s1 = fma(f, p1, s1);
+        s2 = fma(f, p2, s2);
+        s3 = fma(f, p3, s3);
         workgroupBarrier();
     }
 
-    store_rows(token, row_start + output_row, sum);
-    store_rows(token + 16u, row_start + output_row, next_sum);
+    let out_row = row_start + local.x * 4u;
+    let base_tok = tok_start + local.y;
+    store_row4(base_tok, out_row, s0);
+    store_row4(base_tok + 16u, out_row, s1);
+    store_row4(base_tok + 32u, out_row, s2);
+    store_row4(base_tok + 48u, out_row, s3);
 }

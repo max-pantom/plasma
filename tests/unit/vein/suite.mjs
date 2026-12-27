@@ -137,12 +137,13 @@ export async function run(file, { timing }) {
         const common = `matmul_q${bits}_${mode}`;
         const params = { width: w, rows, tokens, input_token: inputToken, output_width: outputWidth, row_base: rowBase, epilogue };
         const tiled = mode === 'prefill' && bits === 4;
-        const groups = [div(rows, tiled ? 32 : 4), div(tokens, tiled ? 32 : tile)];
+        const groups = [div(rows, tiled ? 32 : 4), div(tokens, tiled ? 64 : tile)];
         const buffers = [...payloads, input, addend, output];
         const label = `matmul Q${bits} ${mode} ${w}x${rows}`;
         await check(common, buffers, params, groups, [[4, expected, matrix]], label, realCase);
         const subgroup = common + '_subgroups';
         const half = common + '_f16';
+        const halfSubgroup = common + '_f16_subgroups';
         if (extended?.pipelines.has(half)) {
           await check(half, buffers, params, groups, [[4, expected, matrix]],
             label + ' f16', realCase, extended);
@@ -150,6 +151,10 @@ export async function run(file, { timing }) {
         if (extended?.pipelines.has(subgroup)) {
           await check(subgroup, buffers, params, groups, [[4, expected, matrix]],
             label + ' subgroups', realCase, extended);
+        }
+        if (extended?.pipelines.has(halfSubgroup)) {
+          await check(halfSubgroup, buffers, params, groups, [[4, expected, matrix]],
+            label + ' f16 subgroups', realCase, extended);
         }
       }
     }

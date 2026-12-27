@@ -1112,5 +1112,148 @@
     "requires": [
       "subgroups"
     ]
+  },
+  {
+    "id": 18,
+    "name": "matmul_q4_prefill_subgroups",
+    "file": "matmul_q4_prefill_subgroups.wgsl",
+    "entry": "main",
+    "bindings": [
+      {
+        "name": "scales",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "quants",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "input",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "addend",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "output",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "p",
+        "access": "uniform",
+        "type": "Params"
+      }
+    ],
+    "params": [
+      {
+        "name": "width",
+        "type": "u32"
+      },
+      {
+        "name": "rows",
+        "type": "u32"
+      },
+      {
+        "name": "tokens",
+        "type": "u32"
+      },
+      {
+        "name": "input_token",
+        "type": "u32"
+      },
+      {
+        "name": "output_width",
+        "type": "u32"
+      },
+      {
+        "name": "row_base",
+        "type": "u32"
+      },
+      {
+        "name": "epilogue",
+        "type": "u32"
+      }
+    ],
+    "requires": [
+      "subgroups"
+    ]
+  },
+  {
+    "id": 19,
+    "name": "matmul_q4_prefill_f16_subgroups",
+    "file": "matmul_q4_prefill_f16_subgroups.wgsl",
+    "entry": "main",
+    "bindings": [
+      {
+        "name": "scales",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "quants",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "input",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "addend",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "output",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "p",
+        "access": "uniform",
+        "type": "Params"
+      }
+    ],
+    "params": [
+      {
+        "name": "width",
+        "type": "u32"
+      },
+      {
+        "name": "rows",
+        "type": "u32"
+      },
+      {
+        "name": "tokens",
+        "type": "u32"
+      },
+      {
+        "name": "input_token",
+        "type": "u32"
+      },
+      {
+        "name": "output_width",
+        "type": "u32"
+      },
+      {
+        "name": "row_base",
+        "type": "u32"
+      },
+      {
+        "name": "epilogue",
+        "type": "u32"
+      }
+    ],
+    "requires": [
+      "shader-f16",
+      "subgroups"
+    ]
   }
 ]
