@@ -5,7 +5,7 @@
  "unit": "tok/s",
  "lowerIsBetter": false,
  "baseline": 71.1,
- "final": 110.6,
+ "final": 118.9,
  "lockSha": "24c69216ff20723bc020438e619d3e9c7c72a621",
  "scale": "auto",
  "status": "running",
@@ -41,6 +41,16 @@
    "equivalence": "PASS",
    "kept": false,
    "notes": "The decode Q4 matmul is the largest cost, so cheaper unpacking should speed it up. Decode 128: 111.3 \u2192 114.8, 512: 107.2 \u2192 107.9 tok/s (5 interleaved rounds, ranges overlap). Within noise: unpacking is not what limits this kernel."
+  },
+  {
+   "n": 3,
+   "idea": "Queue the next greedy step on the GPU before the current token is read back",
+   "kind": "rethink",
+   "before": 104.2,
+   "after": 118.9,
+   "equivalence": "PASS",
+   "kept": true,
+   "notes": "About 2.5 ms of each 8.7 ms step was submit-to-mapped wait with the GPU idle. The greedy token is now copied to the input buffer on the GPU and the next step is queued before the readback resolves; sampling is unchanged. 5 rounds: decode 128: 106.0 \u2192 123.8, 512: 104.2 \u2192 118.9, 2000: 97.4 \u2192 101.7, 4000: 79.0 \u2192 82.9 tok/s. A 12-round recheck under rising load: 128: 107.0 \u2192 119.9, 512: 106.8 \u2192 115.7. TTFT 128: 182 \u2192 209 ms in the first run and 193 \u2192 203 ms in the recheck, ranges overlapping; the change does nothing before the first token. Output ids identical. Locked proof (subgroups on and off) and all four Pulse variants passed, with a new test that replays queued steps against fresh prefills and aborts mid-run."
   }
  ],
  "extra": []
