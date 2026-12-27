@@ -23,26 +23,17 @@ VOCAB_SRC=""
 for cand in data/vocab/qwen2.5.tokenizer.json /Users/mac/Desktop/code/plasma/data/vocab/qwen2.5.tokenizer.json; do
   if [ -f "$cand" ]; then VOCAB_SRC="$cand"; break; fi
 done
-if [ -n "$VOCAB_SRC" ]; then
-  cp "$VOCAB_SRC" "$DIST/vocab/qwen2.5.tokenizer.json"
-else
-  echo "deploy-pulse-demo: warning: qwen2.5.tokenizer.json not found; skipping vocab copy" >&2
+if [ -z "$VOCAB_SRC" ]; then
+  echo "deploy-pulse-demo: data/vocab/qwen2.5.tokenizer.json is required" >&2
+  exit 2
 fi
+cp "$VOCAB_SRC" "$DIST/vocab/qwen2.5.tokenizer.json"
 
-# Build and include the real Pulse WASM engine once integration (`pulse-wasm/`) lands.
-if [ -f pulse-wasm/package.blood ] && [ -f pulse-wasm/js/pulse.js ]; then
-  blood build pulse_wasm --target wasm32-unknown-unknown --emit cdylib --opt 3 --lto full -o "$DIST/pulse.wasm"
-  cp pulse-wasm/js/pulse.js "$DIST/"
-  if [ -d vein/kernels ]; then
-    mkdir -p "$DIST/kernels"
-    cp -R vein/kernels/* "$DIST/kernels/"
-  fi
-  if [ -f plasma-tok-wasm/js/plasma-tok.js ]; then
-    cp plasma-tok-wasm/js/plasma-tok.js "$DIST/"
-  fi
-else
-  echo "deploy-pulse-demo: pulse-wasm/ not yet present; built static assets + ?mock=1 engine only"
-fi
+blood build pulse_wasm --target wasm32-unknown-unknown --emit cdylib --opt 3 --lto full -o "$DIST/pulse.wasm"
+mkdir -p "$DIST/pulse-wasm/js" "$DIST/vein/js" "$DIST/vein/kernels"
+cp pulse-wasm/js/pulse.js "$DIST/pulse-wasm/js/"
+cp vein/js/capillary.js "$DIST/vein/js/"
+cp vein/kernels/manifest.json vein/kernels/*.wgsl "$DIST/vein/kernels/"
 
 # Verify no file in demo-pulse/dist exceeds Cloudflare Pages' 25 MiB (26,214,400 byte) per-file limit.
 MAX_BYTES=26214400

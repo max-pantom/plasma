@@ -1,0 +1,145 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { createReadStream } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { homedir } from "node:os";
+import { fileURLToPath } from "node:url";
+import { extname, join, resolve, sep } from "node:path";
+
+const root = fileURLToPath(new URL("../../../", import.meta.url));
+const build = join(root, "build");
+const data = process.env.PULSE_DATA ?? join(homedir(), "Desktop/code/plasma/data");
+const model = process.env.PULSE_MODEL ?? join(data, "models/qwen2.5-0.5b-instruct-q4_0.gguf");
+const dist = join(root, "demo-pulse/dist");
+const chrome = process.env.PULSE_CHROMIUM ?? join(homedir(),
+  "Library/Caches/ms-playwright/chromium-1254/chrome-mac-arm64",
+  "Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing");
+await mkdir(build, { recursive: true });
+const profile = await mkdtemp(join(build, "pulse-chromium-"));
+const server = createServer(async (request, response) => {
+  const path = new URL(request.url, "http://localhost").pathname;
+  const file = path === "/model.gguf" ? model : path.startsWith("/reference/")
+    ? resolve(build, "pulse-reference", "." + path.slice(10)) : resolve(dist, "." + path);
+  if (file !== model && !file.startsWith(dist + sep) && !file.startsWith(join(build, "pulse-reference") + sep)) {
+    response.writeHead(403).end();
+    return;
+  }
+  try {
+    const size = (await stat(file)).size;
+    const types = { ".html": "text/html", ".js": "text/javascript", ".json": "application/json", ".wasm": "application/wasm", ".css": "text/css" };
+    response.writeHead(200, { "Content-Length": size, "Content-Type": types[extname(file)] ?? "application/octet-stream" });
+    createReadStream(file).pipe(response);
+  } catch { response.writeHead(404).end(); }
+});
+await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+const origin = `http://127.0.0.1:${server.address().port}`;
+const child = spawn(chrome, ["--headless", "--enable-gpu", "--disable-software-rasterizer",
+  "--remote-debugging-port=0", "--window-size=1280,1000", `--user-data-dir=${profile}`, "about:blank"],
+{ stdio: ["ignore", "ignore", "pipe"] });
+let log = "";
+child.stderr.on("data", chunk => { log = (log + chunk).slice(-5000); });
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+let socket;
+const deadline = setTimeout(() => child.kill("SIGKILL"), 240_000);
+try {
+  let target;
+  for (let i = 0; i < 200 && !target; i++) {
+    if (child.exitCode !== null) throw Error(log);
+    try {
+      const port = (await readFile(join(profile, "DevToolsActivePort"), "utf8")).split("\n")[0];
+      target = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(t => t.type === "page");
+    } catch {}
+    if (!target) await wait(100);
+  }
+  assert(target, log);
+  socket = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    socket.addEventListener("open", resolve, { once: true });
+    socket.addEventListener("error", reject, { once: true });
+  });
+  let id = 0;
+  const pending = new Map();
+  socket.onclose = () => {
+    for (const { reject } of pending.values()) reject(Error(`Chromium disconnected\n${log}`));
+  };
+  socket.onmessage = ({ data }) => {
+    const m = JSON.parse(data);
+    if (m.id) {
+      const { resolve, reject } = pending.get(m.id);
+      pending.delete(m.id);
+      if (m.error) reject(Error(m.error.message));
+      else resolve(m.result);
+    } else if (m.method === "Runtime.consoleAPICalled") {
+      console.log(...m.params.args.map(a => a.value ?? a.description));
+    }
+  };
+  function call(method, params = {}) {
+    return new Promise((resolve, reject) => {
+      pending.set(++id, { resolve, reject });
+      socket.send(JSON.stringify({ id, method, params }));
+    });
+  }
+  async function evaluate(expression) {
+    const result = await call("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+    if (result.exceptionDetails) throw Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
+    return result.result.value;
+  }
+  console.log((await call("Browser.getVersion")).product, "unsafe WebGPU flag omitted");
+  await call("Runtime.enable");
+  await call("Page.enable");
+  const demo = process.argv.includes("--demo");
+  if (demo) {
+    // Exercise the staged page with the verified local copy of the same GGUF.
+    await call("Page.addScriptToEvaluateOnNewDocument", { source: `
+      const originalFetch = window.fetch;
+      window.fetch = (url, options) => originalFetch(
+        String(url).startsWith("https://huggingface.co/Qwen/") ? location.origin + "/model.gguf" : url, options);
+    ` });
+  }
+  await call("Page.navigate", { url: origin + "/index.html" + (demo ? "" : "?mock=1") });
+  for (let i = 0; i < 200; i++) {
+    if (await evaluate(`location.origin === "${origin}" && !!document.getElementById("send")`)) break;
+    await wait(100);
+  }
+  if (demo) {
+    for (let i = 0; i < 900; i++) {
+      if (await evaluate('!document.getElementById("send").disabled')) break;
+      const error = await evaluate('document.getElementById("error").textContent');
+      if (error) throw Error(error);
+      await wait(100);
+    }
+    await evaluate(`document.getElementById("prompt").value = "What is the capital of France? Answer in one sentence.";
+      document.getElementById("p-temp").value = 0;
+      document.getElementById("p-max").value = 40;
+      document.getElementById("send").click()`);
+    for (let i = 0; i < 600; i++) {
+      if (await evaluate('!document.getElementById("send").disabled')) break;
+      await wait(100);
+    }
+    const cache = await evaluate(`(async () => (await import("/pulse-wasm/js/pulse.js")).isWeightsCached(
+      "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_0.gguf"
+    ))()`);
+    // The fetch interception preserves the model's cache key.
+    assert.equal(cache, true, "The staged page did not cache the streamed weights");
+    const text = await evaluate('document.getElementById("transcript").innerText');
+    assert.match(text, /Paris/i);
+    console.log(text);
+    const { data } = await call("Page.captureScreenshot", { format: "png" });
+    await writeFile(join(build, "pulse-real-output.png"), Buffer.from(data, "base64"));
+  } else {
+    const options = JSON.stringify({ full: process.argv.includes("--full"), subgroup: process.argv.includes("--subgroups"), split: process.argv.includes("--split") });
+    const script = await readFile(new URL("./browser.js", import.meta.url), "utf8");
+    console.log(await evaluate(`(async () => { ${script}\n return run(${options}); })()`));
+  }
+} finally {
+  clearTimeout(deadline);
+  socket?.close();
+  if (child.exitCode === null && child.signalCode === null) {
+    child.kill();
+    await new Promise(resolve => child.once("exit", resolve));
+  }
+  server.closeAllConnections();
+  await new Promise(resolve => server.close(resolve));
+  await rm(profile, { force: true, recursive: true, maxRetries: 3, retryDelay: 100 });
+}

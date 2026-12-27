@@ -1,10 +1,5 @@
 import { ICONS } from "./src/icons.js";
-import {
-  DEFAULT_MODEL_URL,
-  clearWeightsCache,
-  fetchCachedModel,
-  isWeightsCached,
-} from "./cache.js";
+import { DEFAULT_MODEL_URL } from "./cache.js";
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -54,7 +49,7 @@ const fmtMs = (ms) => {
 };
 
 let engine = null;
-let modelBlobRevoke = null;
+let weightCache;
 let abortCtrl = null;
 let generating = false;
 let messages = [];
@@ -72,8 +67,7 @@ function setProgress(stage, loaded, total) {
     tokenizer: "Loading Qwen2.5 tokenizer…",
     cache: "Reading cached weights…",
     download: "Downloading weights from Hugging Face…",
-    weights: "Loading weights…",
-    gpu: "Uploading weights to WebGPU…",
+    upload: "Uploading weights to WebGPU…",
     ready: "Ready",
   };
   $("load-stage").textContent = labels[stage] || stage || "Loading…";
@@ -179,10 +173,6 @@ async function loadEngine() {
   showError("");
   $("no-webgpu").hidden = true;
   $("device-lost").hidden = true;
-  if (modelBlobRevoke) {
-    modelBlobRevoke();
-    modelBlobRevoke = null;
-  }
   if (engine) {
     try { engine.unload(); } catch { /* ignore */ }
     engine = null;
@@ -206,7 +196,8 @@ async function loadEngine() {
     mod = await import("./mock-engine.js");
   } else {
     try {
-      mod = await import("./pulse.js");
+      mod = await import("./pulse-wasm/js/pulse.js");
+      weightCache = mod;
     } catch {
       $("load-stage").textContent = "Engine module not built yet";
       showError(
@@ -217,28 +208,13 @@ async function loadEngine() {
   }
 
   const tTotal0 = performance.now();
-  let modelUrl = DEFAULT_MODEL_URL;
-  let downloadedBytes = 0;
-  let fromCache = false;
-
   try {
-    if (!USE_MOCK) {
-      const cached = await fetchCachedModel(DEFAULT_MODEL_URL, {
-        onProgress: ({ stage, loaded, total }) => setProgress(stage, loaded, total),
-      });
-      modelUrl = cached.objectUrl;
-      modelBlobRevoke = cached.revoke;
-      downloadedBytes = cached.bytes;
-      fromCache = cached.cached;
-      $("clear-cache").hidden = !(await isWeightsCached(DEFAULT_MODEL_URL));
-    }
-
     const eng = await mod.load({
       wasmUrl: "pulse.wasm",
-      modelUrl,
+      modelUrl: DEFAULT_MODEL_URL,
+      kernelsUrl: "vein/kernels/manifest.json",
       tokenizerUrl: "vocab/qwen2.5.tokenizer.json",
       onProgress: ({ stage, loaded, total }) => setProgress(stage, loaded, total),
-      onDeviceLost: (info) => showDeviceLost(info?.message || info?.reason || "device lost"),
     });
 
     if (eng.lost && typeof eng.lost.then === "function") {
@@ -252,10 +228,12 @@ async function loadEngine() {
     engine = eng;
     const info = eng.info();
     const totalLoadMs = USE_MOCK ? info.loadMs : performance.now() - tTotal0;
-    const sizeBytes = downloadedBytes || info.downloadBytes || 0;
+    const sizeBytes = info.downloadBytes || 0;
+    const fromCache = info.cached;
+    $("clear-cache").hidden = !info.cacheAvailable;
 
     setProgress("ready", sizeBytes || 1, sizeBytes || 1);
-    $("load-detail").textContent = fromCache ? "cached in browser" : USE_MOCK ? "mock" : "cached";
+    $("load-detail").textContent = fromCache ? "cached in browser" : USE_MOCK ? "mock" : info.cacheAvailable ? "saved in browser" : "loaded from network";
     $("adapter-line").textContent =
       `Model: ${info.model || "Qwen2.5-0.5B-Instruct Q4_0"} · Adapter: ${info.adapter || "WebGPU"}`;
     $("s-load").textContent = fmtMs(totalLoadMs);
@@ -380,7 +358,7 @@ $("clear").addEventListener("click", resetTranscript);
 $("reload-btn").addEventListener("click", loadEngine);
 
 $("clear-cache").addEventListener("click", async () => {
-  await clearWeightsCache();
+  await weightCache?.clearWeightsCache();
   $("clear-cache").hidden = true;
   $("load-detail").textContent = "cache cleared";
 });
@@ -421,7 +399,6 @@ document.addEventListener("keydown", (ev) => {
 });
 
 window.addEventListener("beforeunload", () => {
-  if (modelBlobRevoke) modelBlobRevoke();
   if (engine) {
     try { engine.unload(); } catch { /* ignore */ }
   }
