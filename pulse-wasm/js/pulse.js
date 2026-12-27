@@ -1,5 +1,8 @@
 import { createDevice } from "../../vein/js/capillary.js";
 
+import { common, identity, persistence } from "./kv.js";
+export { clearSavedKv, savedKvBytes } from "./kv.js";
+
 const CACHE = "plasma-pulse-weights-v1";
 const CHUNK = 1 << 20;
 const HEADER_LIMIT = 16 * CHUNK;
@@ -74,7 +77,7 @@ function wholeSource(response, save, cached) {
   const size = Number(response.headers.get("content-length") ?? 0);
   let end = 0;
   return {
-    size, expected: size, cached, at: 0, pause: false,
+    size, etag: response.headers.get("etag"), expected: size, cached, at: 0, pause: false,
     async next() {
       const { done, value } = await reader.read();
       if (done) return null;
@@ -113,7 +116,7 @@ function rangeSource(url, first, cache) {
   let offset = 0, end = first.end, skip = 0, parts, save;
   const header = [];
   return {
-    size, expected: 0, discarded: 0, cached: false, at: 0, pause: false,
+    size, etag, expected: 0, discarded: 0, cached: false, at: 0, pause: false,
     async next() {
       this.pause = false;
       for (;;) {
@@ -188,7 +191,7 @@ function partialSource(response) {
   const expected = parts.reduce((sum, [from, to]) => sum + to - from, 0);
   let part = 0, offset = 0, held;
   return {
-    size: Number(response.headers.get("x-pulse-size")), expected, cached: true, at: 0, pause: false,
+    etag: response.headers.get("etag"), size: Number(response.headers.get("x-pulse-size")), expected, cached: true, at: 0, pause: false,
     async next() {
       this.pause = false;
       if (!held?.length) {
@@ -283,7 +286,8 @@ function memoryIO(wasm) {
 
 async function streamModel(wasm, io, gpu, options, progress, err) {
   const { modelUrl, cacheWeights = true, contextLength, prefillBatchSize, tiedOutput } = options;
-  const source = await weightSource(new URL(modelUrl, location.href).href, cacheWeights, tiedOutput);
+  const url = new URL(modelUrl, location.href).href;
+  const source = await weightSource(url, cacheWeights, tiedOutput);
   const total = source.size;
   const tied = Number(tiedOutput);
   let downloaded = 0, chunk, pos = 0, ok = false;
@@ -365,6 +369,9 @@ async function streamModel(wasm, io, gpu, options, progress, err) {
         graph = {
           ident: io.string(name, 512), vocab, layers, context, batch, eos, tiles, selected,
           ids: bindings[0], logits: bindings[24], width: sizes[1] / (batch * 4),
+          // pulse.B_CACHE = 13, followed by K then V for each layer.
+          kv: Array.from({ length: layers * 2 }, (_, i) => bindings[2 * (13 + i)]),
+          stride: sizes[13] / context,
           lists: [],
         };
       } finally {
@@ -475,6 +482,7 @@ async function streamModel(wasm, io, gpu, options, progress, err) {
       await gpu.device.queue.onSubmittedWorkDone();
       gpu.ready();
       ok = true;
+      graph.model = identity(url, source.size || downloaded, source.etag, tiedOutput, layers, graph.stride);
       graph.cached = source.cached;
       graph.cacheAvailable = await source.finish(true);
       graph.downloadBytes = downloaded + (source.discarded ?? 0);
@@ -499,7 +507,7 @@ export async function load({
   subgroups = "auto", f16 = true, bindingLimit, cacheWeights = true, profile = false,
   // Project logits with the 4-bit embedding; output.weight is never fetched.
   // `false` loads the file's separate 8-bit output layer instead.
-  tiedOutput = true,
+  tiedOutput = true, reuseKv = true, saveKv = false,
 }) {
   for (const [name, value] of Object.entries({ contextLength, prefillBatchSize })) {
     if (!Number.isInteger(value) || value < 1 || value > 32768) throw RangeError(`Invalid Pulse ${name}`);
@@ -534,7 +542,7 @@ export async function load({
     }, progress, err);
     progress("tokenizer");
     const tokenizer = await loadText(wasm, io, tokenizerUrl, err, graph.context);
-    const engine = makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile);
+    const engine = makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile, reuseKv, saveKv);
     if (subgroups !== false) await engine.verifySubgroups(subgroups === true);
     engine.loadMs = performance.now() - loadedAt;
     engine.wasmBytes = binary.byteLength;
@@ -600,7 +608,7 @@ async function loadText(wasm, io, url, err, context) {
   };
 }
 
-function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile) {
+function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile, reuseKv, saveKv) {
   const { vocab, batch, context, ids, logits, selected, lists } = graph;
   const limits = Object.fromEntries([
     "maxBufferSize", "maxStorageBufferBindingSize", "maxComputeWorkgroupsPerDimension",
@@ -613,6 +621,20 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile) {
   const cands = io.alloc(vocab * 8);
   const prob = io.alloc(vocab * 8);
   const rng = io.alloc(8);
+
+  const disk = saveKv ? persistence(gpu, graph, saveKv) : null;
+  const prefix = new Uint32Array(context);
+  let valid = 0;
+  lost.then(() => { valid = 0; });
+
+  async function prepare(prompt) {
+    const memory = Math.min(prompt.length - 1, common(prefix.subarray(0, valid), prompt));
+    valid = 0;
+    const start = disk && memory < prompt.length - 1 ? await disk.restore(prompt, memory) : memory;
+    prefix.set(prompt);
+    valid = start;
+    return start;
+  }
 
   function views() {
     if (memory === wasm.memory.buffer) return;
@@ -651,7 +673,7 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile) {
     for (const id of prompt) if (id >= vocab) throw RangeError(`Pulse token ID ${id} exceeds vocabulary size ${vocab}`);
   }
 
-  async function prefill(prompt, signal, mode, k, capture, batchSize = batch, start = 0) {
+  async function prefill(prompt, signal, mode, k, capture, batchSize = batch, start = 0, track = false) {
     for (let at = start; at < prompt.length;) {
       if (signal?.aborted) return false;
       const n = Math.min(batchSize, prompt.length - at);
@@ -659,6 +681,7 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile) {
       inputView.set(prompt.subarray(at, at + n));
       if (at + n === prompt.length) {
         await submit(at, n, false, mode, k, capture);
+        if (track) valid = at + n;
         return !signal?.aborted;
       }
       submit(at, n, false, "core", 0);
@@ -666,6 +689,7 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile) {
       // bounds queued work when a long prompt arrives.
       await gpu.device.queue.onSubmittedWorkDone();
       at += n;
+      if (track) valid = at;
     }
     return false;
   }
@@ -685,19 +709,24 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile) {
         attentionSubgroups: Boolean(subgroup & ATTENTION), contextLength: context, prefillBatchSize: batch,
       };
     },
+    async kvSaved() { await disk?.done(); },
     unload() {
+      valid = 0;
       gpu.destroy();
       if (!busy) release();
     },
-    async debugLogits(promptIds, { trace = false, batchSize = batch, decodeLast = false } = {}) {
+    async debugLogits(promptIds, { trace = false, batchSize = batch, decodeLast = false, reuse = false } = {}) {
       if (busy) throw Error("Pulse engine is already generating");
       validate(promptIds);
       if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > batch) throw RangeError("Invalid debug batch size");
       if (trace && !decodeLast && promptIds.length > batchSize)
         throw RangeError("Pulse prefill activation trace requires one batch");
       busy = true;
+      const track = reuse && reuseKv && !trace && !decodeLast;
+      if (!track) valid = 0;
       let traceBuffer, tracePtr, traceBytes;
       try {
+        if (track) promptIds = promptIds.slice();
         let capture;
         if (trace) {
           const checkpoints = lists[Number(decodeLast)].trace;
@@ -720,7 +749,8 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile) {
           inputView[0] = promptIds.at(-1);
           await submit(promptIds.length - 1, 1, true, "logits", 0, capture);
         } else {
-          await prefill(promptIds, undefined, "logits", 0, capture, batchSize);
+          const start = track ? await prepare(promptIds) : 0;
+          await prefill(promptIds, undefined, "logits", 0, capture, batchSize, start, track);
         }
         const result = io.floats(output, vocab).slice();
         if (!trace) return result;
@@ -732,6 +762,9 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile) {
             values: io.floats(tracePtr + offset, size / 4).slice(),
           })),
         };
+      } catch (error) {
+        valid = 0;
+        throw error;
       } finally {
         if (traceBuffer && !gpu.error) gpu.free(traceBuffer);
         if (tracePtr) io.free(tracePtr, traceBytes);
@@ -740,66 +773,18 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile) {
       }
     },
     // Raw f32 logits at the last prompt position (the step 2 correctness proof).
-    logits(promptIds) {
-      return engine.debugLogits(promptIds);
+    logits(promptIds, { reuse = false } = {}) {
+      return engine.debugLogits(promptIds, { reuse });
     },
     async verifySubgroups(required = false) {
-      const has = id => gpu.kernels.has(id);
-      const ids = Uint32Array.from({ length: Math.min(context, 81) }, (_, i) => (785 + i * 997) % vocab);
       if (busy) throw Error("Pulse engine is already generating");
-      subgroup = 0;
-      // Both paths overwrite everything from start onward, so seed the KV
-      // prefix just once with plain kernels. Keep 80 tokens in the large tile.
-      const start = Number(context > 80);
-      if (start) {
-        views();
-        inputView[0] = ids[0];
-        submit(0, 1, false, "core", 0);
+      busy = true;
+      valid = 0;
+      try { await verifySubgroups(required); }
+      finally {
+        busy = false;
+        if (gpu.error) release();
       }
-      async function logits(decode) {
-        if (decode) {
-          views();
-          inputView[0] = ids[start];
-          await submit(start, 1, true, "logits", 0);
-        } else {
-          await prefill(ids, undefined, "logits", 0, undefined, batch, start);
-        }
-        return io.floats(output, vocab).slice();
-      }
-      async function verify(mask) {
-        const previous = subgroup;
-        try {
-          const baseline = await logits(mask === DECODE);
-          subgroup |= mask;
-          const variant = await logits(mask === DECODE);
-          let peak = 0, a = 0, b = 0;
-          for (let i = 0; i < vocab; i++) {
-            if (baseline[i] > baseline[a]) a = i;
-            if (variant[i] > variant[b]) b = i;
-            peak = Math.max(peak, Math.abs(baseline[i] - variant[i]));
-          }
-          if (!(peak < 0.02) || a !== b) throw Error(`Pulse subgroup verification failed (max difference ${peak}, ids ${a}/${b})`);
-          return true;
-        } catch (error) {
-          subgroup = previous;
-          gpu.ready();
-          if (required && !(mask & ATTENTION)) throw error;
-          return false;
-        }
-      }
-      if (context >= 2 && has(15) && has(16))
-        await verify(DECODE);
-      // WGSL does not guarantee linear lane mapping. Exercise the matmul
-      // four-lane transposes and attention's 16-wide XOR rows across tiles,
-      // including a final batch at a nonzero position when context permits.
-      const matmul = has(18) && has(21) ? MATMUL : 0;
-      const attention = gpu.adapter?.subgroupMinSize >= 16 && has(32) ? ATTENTION : 0;
-      if (matmul || attention) {
-        if (!await verify(matmul | attention) && attention && matmul)
-          await verify(matmul);
-      }
-      if (required && (subgroup & (DECODE | MATMUL)) !== (DECODE | MATMUL))
-        throw Error("Pulse subgroup kernels are unavailable");
     },
     async generate({
       messages, promptIds, maxTokens = 128, temperature = 0, topP = 1, topK = 0,
@@ -814,7 +799,7 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile) {
       let queued;
       try {
         const start = performance.now();
-        const prompt = promptIds ?? tokenizer.chat(messages);
+        let prompt = promptIds ?? tokenizer.chat(messages);
         const tokenizeMs = performance.now() - start;
         validate(prompt, Math.max(0, maxTokens - 1));
         const greedy = !(temperature > 0) || topK === 1 || topP <= 0;
@@ -827,7 +812,14 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile) {
         if (!greedy) new BigUint64Array(wasm.memory.buffer, rng, 1)[0] = BigInt.asUintN(64, BigInt(seed));
         const stepStats = profile ? [] : undefined;
         const prefillStart = performance.now();
-        const ready = !signal?.aborted && maxTokens > 0 && await prefill(prompt, signal, mode, k);
+        let reusedTokens = 0, ready = false;
+        if (!signal?.aborted && maxTokens > 0) {
+          // Snapshot caller-owned ids before yielding or invoking callbacks.
+          prompt = prompt.slice();
+          if (reuseKv) reusedTokens = await prepare(prompt);
+          else { valid = 0; prefix.set(prompt); }
+          ready = await prefill(prompt, signal, mode, k, undefined, batch, reusedTokens, true);
+        }
         const prefillMs = ready ? performance.now() - prefillStart : 0;
         if (signal?.aborted) finishReason = "abort";
         const step = (i, slot, fed) => {
@@ -862,27 +854,93 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile) {
           const current = queued ?? step(n, 0, false);
           queued = greedy && n + 1 < maxTokens ? step(n + 1, current.slot ^ 1, true) : undefined;
           await current.done;
+          // The speculative next step may consume a stop token. Only claim
+          // this confirmed input, never the last emitted but unfed token.
+          prefix[valid++] = id;
           ({ slot: at, stats } = current);
         }
         text += utf8.decode();
+        if (disk && ready && finishReason !== "abort") disk.save(prefix.slice(0, valid));
         const decodeMs = n > 1 ? last - first : 0;
         return {
           ids: generated.slice(0, n), promptIds: prompt.slice(), text, finishReason,
-          stats: { promptTokens: prompt.length, newTokens: n, tokenizeMs, prefillMs,
+          stats: { reusedTokens, promptTokens: prompt.length, newTokens: n, tokenizeMs, prefillMs,
             ttftMs: n ? first - start : 0, decodeMs, decodeTokensPerSec: decodeMs > 0 ? (n - 1) * 1000 / decodeMs : 0,
             ...(profile ? { steps: stepStats } : {}),
           },
         };
+      } catch (error) {
+        valid = 0;
+        throw error;
       } finally {
         // After a stop or abort the queued step has no use. Its KV entries are
         // past the end and get overwritten; only wait for its staging buffer.
-        await queued?.done.catch(() => {});
+        await queued?.done.catch(() => { valid = 0; });
         busy = false;
         if (gpu.error) release();
       }
     },
   };
+  async function verifySubgroups(required) {
+    const has = id => gpu.kernels.has(id);
+    const ids = Uint32Array.from({ length: Math.min(context, 81) }, (_, i) => (785 + i * 997) % vocab);
+    subgroup = 0;
+    // Both paths overwrite everything from start onward, so seed the KV
+    // prefix just once with plain kernels. Keep 80 tokens in the large tile.
+    const start = Number(context > 80);
+    if (start) {
+      views();
+      inputView[0] = ids[0];
+      submit(0, 1, false, "core", 0);
+    }
+    async function logits(decode) {
+      if (decode) {
+        views();
+        inputView[0] = ids[start];
+        await submit(start, 1, true, "logits", 0);
+      } else {
+        await prefill(ids, undefined, "logits", 0, undefined, batch, start);
+      }
+      return io.floats(output, vocab).slice();
+    }
+    async function verify(mask) {
+      const previous = subgroup;
+      try {
+        const baseline = await logits(mask === DECODE);
+        subgroup |= mask;
+        const variant = await logits(mask === DECODE);
+        let peak = 0, a = 0, b = 0;
+        for (let i = 0; i < vocab; i++) {
+          if (baseline[i] > baseline[a]) a = i;
+          if (variant[i] > variant[b]) b = i;
+          peak = Math.max(peak, Math.abs(baseline[i] - variant[i]));
+        }
+        if (!(peak < 0.02) || a !== b) throw Error(`Pulse subgroup verification failed (max difference ${peak}, ids ${a}/${b})`);
+        return true;
+      } catch (error) {
+        subgroup = previous;
+        gpu.ready();
+        if (required && !(mask & ATTENTION)) throw error;
+        return false;
+      }
+    }
+    if (context >= 2 && has(15) && has(16))
+      await verify(DECODE);
+    // WGSL does not guarantee linear lane mapping. Exercise the matmul
+    // four-lane transposes and attention's 16-wide XOR rows across tiles,
+    // including a final batch at a nonzero position when context permits.
+    const matmul = has(18) && has(21) ? MATMUL : 0;
+    const attention = gpu.adapter?.subgroupMinSize >= 16 && has(32) ? ATTENTION : 0;
+    if (matmul || attention) {
+      if (!await verify(matmul | attention) && attention && matmul)
+        await verify(matmul);
+    }
+    if (required && (subgroup & (DECODE | MATMUL)) !== (DECODE | MATMUL))
+      throw Error("Pulse subgroup kernels are unavailable");
+  }
+
   function release() {
+    valid = 0;
     if (!wasm) return;
     wasmMemoryBytes = wasm.memory.buffer.byteLength;
     wasm = io = tokenizer = memory = inputView = outputWords = null;

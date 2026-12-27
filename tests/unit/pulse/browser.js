@@ -41,6 +41,7 @@ async function run({ full, subgroup, f16, split, tied }) {
     if (stopped.finishReason !== "abort" || stopped.ids.length !== 1 || stopped.stats.decodeTokensPerSec !== 0)
       throw Error("Abort or single-token speed contract failed");
     await checkQueuedSteps(engine, promptIds);
+    if (full && tied) await checkSavedKv(load, options, promptIds);
     try {
       await engine.generate({ promptIds: new Uint32Array(info.contextLength + 1), maxTokens: 1 });
       throw Error("Oversized context accepted");
@@ -118,7 +119,9 @@ async function checkQueuedSteps(engine, promptIds) {
   }
   let thrown = 0;
   await run(promptIds, 12, { onToken: () => { if (thrown++ === 2) throw Error("from onToken"); } }).catch(() => {});
-  if (!same((await run(promptIds, 12)).ids, full)) throw Error("A request after a callback error differs");
+  const recovered = await run(promptIds, 12);
+  if (thrown !== 3 || recovered.stats.reusedTokens || !same(recovered.ids, full))
+    throw Error("A request after a callback error differs");
   console.log("Queued decode steps, abort and callback errors passed");
 }
 
@@ -205,4 +208,43 @@ async function compare(engine, fixtures) {
     console.log(name, `${difference < 0 ? got.length + "/" + wanted.length : "mismatch at " + difference}; max logits error by batch [1,7,19,32,128]: ${errors.map(e => e.toFixed(6)).join(", ")}`);
   }
   if (failures.length) throw Error(failures.join("\n"));
+}
+
+async function checkSavedKv(load, options, promptIds) {
+  const { clearSavedKv, savedKvBytes } = await import("/pulse-wasm/js/pulse.js");
+  const { identity, DEFAULT_LIMIT } = await import("/pulse-wasm/js/kv.js");
+  const key = (size, etag) => identity(options.modelUrl, size, etag, true, 24, 512);
+  if (key(10, "a") === key(11, "a") || key(10, "a") === key(10, "b")) throw Error("Stale model identity");
+  if (DEFAULT_LIMIT !== 256 * 1024 ** 2) throw Error("Wrong default KV limit");
+  await clearSavedKv();
+  const engine = await load({ ...options, saveKv: true });
+  const run = () => engine.generate({ promptIds, maxTokens: 2, ignoreEos: true });
+  const put = Cache.prototype.put;
+  try {
+    Cache.prototype.put = () => { throw new DOMException("Full", "QuotaExceededError"); };
+    await run();
+    await engine.kvSaved();
+    if (await savedKvBytes()) throw Error("Failed transaction left saved KV");
+    Cache.prototype.put = put;
+    await run();
+    await engine.kvSaved();
+    if (!(await savedKvBytes())) throw Error("Missing saved KV");
+    const cache = await caches.open("plasma-pulse-kv");
+    const index = "/.pulse-kv/index";
+    const entries = await (await cache.match(index)).json();
+    entries[0].digest = "damaged";
+    await cache.put(index, new Response(JSON.stringify(entries)));
+    await engine.logits(promptIds);
+    if ((await run()).stats.reusedTokens) throw Error("Trusted damaged metadata");
+    if (!await clearSavedKv()) throw Error("Clear failed");
+    await engine.kvSaved();
+    if (await savedKvBytes()) throw Error("Save survived clear");
+    await run();
+    engine.unload();
+    await engine.kvSaved();
+  } finally {
+    Cache.prototype.put = put;
+    engine.unload();
+    await clearSavedKv();
+  }
 }
