@@ -1,12 +1,12 @@
 {
-  "title": "Pulse prefill speed (step 2, rounds 1 and 2)",
+  "title": "Pulse prefill speed (step 2, rounds 1, 2 and 3)",
   "slug": "pulse-prefill",
   "metric": "prefill throughput, 128-token prompt, Chromium",
   "unit": "tok/s",
   "lowerIsBetter": false,
   "baseline": 255,
-  "final": 1163.5834734895116,
-  "lockSha": "24c69216ff20723bc020438e619d3e9c7c72a621",
+  "final": 1367.5213675268103,
+  "lockSha": "1c3891d6b78405936b35805536a502941158261c",
   "scale": "auto",
   "status": "stopped",
   "startedAt": "2026-12-27T09:20:00Z",
@@ -156,7 +156,7 @@
       "prediction": "Reusing each weight vector for two outputs should reduce shared-memory reads and raise throughput on full tiles.",
       "kept": true,
       "equivalence": "PASS",
-      "decision": "Every speed pair improved prefill at both lengths. The five-pair guard recheck measured cold load 1920.2 \u2192 1868.2 ms and median paired peak difference +4.8 MB with 39.6 MB median absolute deviation. Peak observations spanned 875.4\u2013967.6 MB before and 851.7\u2013953.0 MB after. This puts the apparent cold-load and footprint regressions from the first comparison within observed variation.",
+      "decision": "Every speed pair improved prefill at both lengths. The five-pair guard recheck measured cold load 1920.2 → 1868.2 ms and median paired peak difference +4.8 MB with 39.6 MB median absolute deviation. Peak observations spanned 875.4–967.6 MB before and 851.7–953.0 MB after. This puts the apparent cold-load and footprint regressions from the first comparison within observed variation.",
       "metrics": {
         "before": {
           "prompts": {
@@ -1373,9 +1373,9 @@
                 "max": 688.2
               },
               "ttftMs": {
-                "median": 186.0,
-                "min": 186.0,
-                "max": 186.0
+                "median": 186,
+                "min": 186,
+                "max": 186
               },
               "decodeTps": {
                 "median": 97.6,
@@ -1385,9 +1385,9 @@
             },
             "512": {
               "prefillTps": {
-                "median": 592.0,
-                "min": 592.0,
-                "max": 592.0
+                "median": 592,
+                "min": 592,
+                "max": 592
               },
               "ttftMs": {
                 "median": 865.1,
@@ -1402,9 +1402,9 @@
             }
           },
           "loadMs": {
-            "median": 1785.0,
-            "min": 1785.0,
-            "max": 1785.0
+            "median": 1785,
+            "min": 1785,
+            "max": 1785
           },
           "peakMB": 935.8
         },
@@ -1446,9 +1446,9 @@
             }
           },
           "loadMs": {
-            "median": 1778.0,
-            "min": 1778.0,
-            "max": 1778.0
+            "median": 1778,
+            "min": 1778,
+            "max": 1778
           },
           "peakMB": 878.8
         }
@@ -1753,7 +1753,7 @@
             "min": 1788.8,
             "max": 1788.8
           },
-          "peakMB": 894.0
+          "peakMB": 894
         }
       }
     },
@@ -1838,9 +1838,9 @@
                 "max": 539.6
               },
               "ttftMs": {
-                "median": 949.0,
-                "min": 949.0,
-                "max": 949.0
+                "median": 949,
+                "min": 949,
+                "max": 949
               },
               "decodeTps": {
                 "median": 66.8,
@@ -2160,6 +2160,410 @@
           "peakMB": 920
         }
       }
+    },
+    {
+      "n": 17,
+      "idea": "Tiled GQA prefill attention for head_dim=64 (IDs 31, 32)",
+      "prediction": "Tiling K and V in workgroup memory across 16 queries per KV head should cut attention from 92 ms to <20 ms at 512 tokens.",
+      "kind": "rethink",
+      "before": 1337.4,
+      "after": 1442.5,
+      "equivalence": "PASS",
+      "kept": true,
+      "decision": "Kept (8c88aee): +7.9% at 128 and +17.6% at 512 in 5-round interleaved A/B, zero GPU memory change, all checks PASS.",
+      "metrics": {
+        "before": {
+          "prompts": {
+            "128": {
+              "prefillTps": {
+                "median": 1337.4,
+                "min": 1239.1,
+                "max": 1415.9
+              },
+              "ttftMs": {
+                "median": 95.71,
+                "min": 90.4,
+                "max": 103.3
+              },
+              "decodeTps": {
+                "median": 145.9,
+                "min": 145.9,
+                "max": 145.9
+              }
+            },
+            "512": {
+              "prefillTps": {
+                "median": 1193.3,
+                "min": 1162.6,
+                "max": 1215.6
+              },
+              "ttftMs": {
+                "median": 429.08,
+                "min": 421.2,
+                "max": 440.4
+              },
+              "decodeTps": {
+                "median": 145.9,
+                "min": 145.9,
+                "max": 145.9
+              }
+            }
+          },
+          "loadMs": {
+            "median": 878,
+            "min": 878,
+            "max": 878
+          },
+          "gpuBytes": 390480896
+        },
+        "after": {
+          "prompts": {
+            "128": {
+              "prefillTps": {
+                "median": 1442.5,
+                "min": 1427,
+                "max": 1513
+              },
+              "ttftMs": {
+                "median": 88.74,
+                "min": 84.6,
+                "max": 89.7
+              },
+              "decodeTps": {
+                "median": 145.4,
+                "min": 145.4,
+                "max": 145.4
+              }
+            },
+            "512": {
+              "prefillTps": {
+                "median": 1402.7,
+                "min": 1392.4,
+                "max": 1408.9
+              },
+              "ttftMs": {
+                "median": 365,
+                "min": 363.4,
+                "max": 367.7
+              },
+              "decodeTps": {
+                "median": 145.4,
+                "min": 145.4,
+                "max": 145.4
+              }
+            }
+          },
+          "loadMs": {
+            "median": 839,
+            "min": 839,
+            "max": 839
+          },
+          "gpuBytes": 390480896
+        }
+      }
+    },
+    {
+      "n": 18,
+      "idea": "32x64 [K,R] Q4 matmul with subgroupShuffle transpose + parallel pipeline compile (IDs 5, 17, 18, 19)",
+      "prediction": "Doubling token reuse to 64 tokens per weight tile and eliminating 4x redundant quant loads via subgroupShuffle should raise matmul throughput ~15%.",
+      "kind": "rethink",
+      "before": 1403.8,
+      "after": 1608.5,
+      "equivalence": "PASS",
+      "kept": true,
+      "decision": "Kept (34d56a7): +14.6% at 128 and +17.0% at 512 (recheck +9.4% / +14.1%, loadMs 849 -> 857 ms), zero GPU memory change, all checks PASS.",
+      "metrics": {
+        "before": {
+          "prompts": {
+            "128": {
+              "prefillTps": {
+                "median": 1403.8,
+                "min": 1386.8,
+                "max": 1436.6
+              },
+              "ttftMs": {
+                "median": 91.18,
+                "min": 89.1,
+                "max": 92.3
+              },
+              "decodeTps": {
+                "median": 144.3,
+                "min": 144.3,
+                "max": 144.3
+              }
+            },
+            "512": {
+              "prefillTps": {
+                "median": 1363,
+                "min": 1331.9,
+                "max": 1398.9
+              },
+              "ttftMs": {
+                "median": 375.65,
+                "min": 366,
+                "max": 384.4
+              },
+              "decodeTps": {
+                "median": 144.3,
+                "min": 144.3,
+                "max": 144.3
+              }
+            }
+          },
+          "loadMs": {
+            "median": 907,
+            "min": 849,
+            "max": 907
+          },
+          "gpuBytes": 390480896
+        },
+        "after": {
+          "prompts": {
+            "128": {
+              "prefillTps": {
+                "median": 1608.5,
+                "min": 1592,
+                "max": 1729.7
+              },
+              "ttftMs": {
+                "median": 79.58,
+                "min": 74,
+                "max": 80.4
+              },
+              "decodeTps": {
+                "median": 145.6,
+                "min": 145.6,
+                "max": 145.6
+              }
+            },
+            "512": {
+              "prefillTps": {
+                "median": 1594.9,
+                "min": 1549.2,
+                "max": 1608
+              },
+              "ttftMs": {
+                "median": 321.03,
+                "min": 318.4,
+                "max": 330.5
+              },
+              "decodeTps": {
+                "median": 145.6,
+                "min": 145.6,
+                "max": 145.6
+              }
+            }
+          },
+          "loadMs": {
+            "median": 857,
+            "min": 857,
+            "max": 1407
+          },
+          "gpuBytes": 390480896
+        }
+      }
+    },
+    {
+      "n": 19,
+      "idea": "Fused ffn_gate + ffn_up + SwiGLU Q4 prefill kernel (IDs 20-23)",
+      "prediction": "Computing silu(gate @ x) * (up @ x) in one pass over shared activations removes 48 dispatches and intermediate B_GATE/B_UP writes per batch.",
+      "kind": "rethink",
+      "before": 1632.7,
+      "after": 1694.1,
+      "equivalence": "PASS",
+      "kept": true,
+      "decision": "Kept (9218c4f): +3.8% at 128 and +4.4% at 512 in 7-round interleaved A/B (loadMs 887 -> 861 ms, gpuBytes unchanged), all checks PASS.",
+      "metrics": {
+        "before": {
+          "prompts": {
+            "128": {
+              "prefillTps": {
+                "median": 1632.7,
+                "min": 1574.4,
+                "max": 1673.2
+              },
+              "ttftMs": {
+                "median": 78.4,
+                "min": 76.5,
+                "max": 81.3
+              },
+              "decodeTps": {
+                "median": 139.4,
+                "min": 139.4,
+                "max": 139.4
+              }
+            },
+            "512": {
+              "prefillTps": {
+                "median": 1593.7,
+                "min": 1528.4,
+                "max": 1637.4
+              },
+              "ttftMs": {
+                "median": 321.26,
+                "min": 312.7,
+                "max": 335
+              },
+              "decodeTps": {
+                "median": 139.4,
+                "min": 139.4,
+                "max": 139.4
+              }
+            }
+          },
+          "loadMs": {
+            "median": 887,
+            "min": 887,
+            "max": 887
+          },
+          "gpuBytes": 390480896
+        },
+        "after": {
+          "prompts": {
+            "128": {
+              "prefillTps": {
+                "median": 1694.1,
+                "min": 1634.7,
+                "max": 1743.9
+              },
+              "ttftMs": {
+                "median": 75.55,
+                "min": 73.4,
+                "max": 78.3
+              },
+              "decodeTps": {
+                "median": 141,
+                "min": 141,
+                "max": 141
+              }
+            },
+            "512": {
+              "prefillTps": {
+                "median": 1663.4,
+                "min": 1590.1,
+                "max": 1674.8
+              },
+              "ttftMs": {
+                "median": 307.8,
+                "min": 305.7,
+                "max": 322
+              },
+              "decodeTps": {
+                "median": 141,
+                "min": 141,
+                "max": 141
+              }
+            }
+          },
+          "loadMs": {
+            "median": 861,
+            "min": 861,
+            "max": 861
+          },
+          "gpuBytes": 390480896
+        }
+      }
+    },
+    {
+      "n": 20,
+      "idea": "wg(8,16) SwiGLU + wg(8,8) attn + batch=256 pipe + 1-row B_GATE/B_UP + skip non-f16",
+      "prediction": "Halving SwiGLU register accumulators, cutting attention shuffles, and pipelining 256-token batches should cut both GPU and outside-GPU time.",
+      "kind": "rethink",
+      "before": 1655.1,
+      "after": 1676.2,
+      "equivalence": "NA",
+      "kept": false,
+      "decision": "Reverted (tries/20.patch): +1.3% at 128 (within noise) and -0.5% at 512. Profiling showed batch=256+pipe (-10.5 ms) and attn wg(8,8) (-1.8 ms) won, but wg(8,16) SwiGLU regressed +16.9 ms across 24 cold-weight layers at T=256.",
+      "metrics": {
+        "before": {
+          "prompts": {
+            "128": {
+              "prefillTps": {
+                "median": 1655.1,
+                "min": 1443.1,
+                "max": 1797.8
+              },
+              "ttftMs": {
+                "median": 77.33,
+                "min": 71.2,
+                "max": 88.7
+              },
+              "decodeTps": {
+                "median": 139.3,
+                "min": 139.3,
+                "max": 139.3
+              }
+            },
+            "512": {
+              "prefillTps": {
+                "median": 1632.7,
+                "min": 1501.9,
+                "max": 1665.6
+              },
+              "ttftMs": {
+                "median": 313.6,
+                "min": 307.4,
+                "max": 340.9
+              },
+              "decodeTps": {
+                "median": 139.3,
+                "min": 139.3,
+                "max": 139.3
+              }
+            }
+          },
+          "loadMs": {
+            "median": 901,
+            "min": 901,
+            "max": 901
+          },
+          "gpuBytes": 390480896
+        },
+        "after": {
+          "prompts": {
+            "128": {
+              "prefillTps": {
+                "median": 1676.2,
+                "min": 1574.4,
+                "max": 1810.5
+              },
+              "ttftMs": {
+                "median": 76.37,
+                "min": 70.7,
+                "max": 81.3
+              },
+              "decodeTps": {
+                "median": 138.5,
+                "min": 138.5,
+                "max": 138.5
+              }
+            },
+            "512": {
+              "prefillTps": {
+                "median": 1624.6,
+                "min": 1568.6,
+                "max": 1650
+              },
+              "ttftMs": {
+                "median": 315.15,
+                "min": 310.3,
+                "max": 326.4
+              },
+              "decodeTps": {
+                "median": 138.5,
+                "min": 138.5,
+                "max": 138.5
+              }
+            }
+          },
+          "loadMs": {
+            "median": 1244,
+            "min": 1244,
+            "max": 1244
+          },
+          "gpuBytes": 390454784
+        }
+      }
     }
   ],
   "extra": [
@@ -2167,39 +2571,39 @@
       "name": "Prefill (512)",
       "unit": "tok/s",
       "before": 240,
-      "after": 880.5345119656922
+      "after": 1515.6673228651196
     },
     {
       "name": "TTFT (128)",
       "unit": "ms",
       "before": 502,
-      "after": 110.00499999895692,
+      "after": 93.59999999962747,
       "lowerIsBetter": true
     },
     {
       "name": "TTFT (512)",
       "unit": "ms",
       "before": 2134,
-      "after": 581.464999999851,
+      "after": 337.804999999702,
       "lowerIsBetter": true
     },
     {
       "name": "Decode (128)",
       "unit": "tok/s",
       "before": 98.4,
-      "after": 98.15135402484272
+      "after": 141.3160193393989
     },
     {
       "name": "Decode (512)",
       "unit": "tok/s",
       "before": 73,
-      "after": 71.35292448662865
+      "after": 129.5574643462234
     },
     {
       "name": "Peak footprint",
       "unit": "MB",
       "before": 852.3,
-      "after": 839.9,
+      "after": 720.1,
       "lowerIsBetter": true
     },
     {
@@ -2207,68 +2611,69 @@
       "unit": "ms",
       "before": 1725,
       "after": {
-        "median": 1997.875,
-        "min": 1748.625,
-        "max": 2066.970000002533,
+        "median": 1426.964999999851,
+        "min": 1380.6300000008196,
+        "max": 2025.190000001341,
         "n": 5
       },
       "lowerIsBetter": true
     }
   ],
   "finalBenchmark": {
-    "commit": "90e7487",
+    "commit": "9218c4f",
     "runs": 5,
+    "lowPowerMode": 1,
     "loadAverage": {
-      "run1": "2.4 -> 2.7",
-      "run2": "3.6 -> 3.3"
+      "run1": "2.48 start",
+      "run2": "2.9 -> 2.3"
     },
     "engines": {
       "plasma": {
         "loadMs": {
-          "median": 1997.875,
-          "min": 1748.625,
-          "max": 2066.970000002533,
+          "median": 1426.964999999851,
+          "min": 1380.6300000008196,
+          "max": 2025.190000001341,
           "n": 5
         },
         "readyMs": {
-          "median": 2086.449999999255,
-          "min": 1841.140000000596,
-          "max": 2147.095000002533,
+          "median": 1492.3450000006706,
+          "min": 1449.175000000745,
+          "max": 2092.835000000894,
           "n": 5
         },
-        "peakMB": 839.9,
+        "peakMB": 720.1,
         "prompts": {
           "p128": {
             "promptTokens": 128,
             "newTokens": 128,
             "decodeTps": {
-              "median": 98.15135402484272,
-              "min": 85.6066274358442,
-              "max": 99.81530239309252,
+              "median": 141.3160193393989,
+              "min": 131.82752392631932,
+              "max": 149.49530620045826,
               "n": 5
             },
             "ttftMs": {
-              "median": 110.00499999895692,
-              "min": 91.97999999672174,
-              "max": 136.08500000089407,
+              "median": 93.59999999962747,
+              "min": 78.12999999895692,
+              "max": 97.44500000029802,
               "n": 5
             },
             "prefillTps": {
-              "median": 1163.5834734895116,
-              "min": 940.5886027053609,
-              "max": 1391.606871108524,
+              "median": 1367.5213675268103,
+              "min": 1313.5614962246245,
+              "max": 1638.2951491323292,
               "n": 5
             },
             "selfDecodeTps": {
-              "median": 98.15135402484272,
-              "min": 85.60633891346497,
-              "max": 99.81530239309252,
+              "median": 141.31680557263763,
+              "min": 131.82683973699972,
+              "max": 149.49530620045826,
               "n": 5
             },
             "selfTtftMs": {
-              "median": 110,
-              "min": 91.95499999821186,
-              "max": 136.07499999925494,
+              "median": 93.5949999988079,
+              "min": 78.10999999940395,
+              "max": 97.4400000013411,
               "n": 5
             },
             "selfPrefillTps": null,
@@ -2278,92 +2683,92 @@
             "promptTokens": 512,
             "newTokens": 128,
             "decodeTps": {
-              "median": 71.35292448662865,
-              "min": 69.50658533838116,
-              "max": 72.74851925264888,
+              "median": 129.5574643462234,
+              "min": 115.41152843029671,
+              "max": 130.68667098845782,
               "n": 5
             },
             "ttftMs": {
-              "median": 581.464999999851,
-              "min": 547.5049999989569,
-              "max": 681.3649999983609,
+              "median": 337.804999999702,
+              "min": 323.2099999990314,
+              "max": 363.23499999940395,
               "n": 5
             },
             "prefillTps": {
-              "median": 880.5345119656922,
-              "min": 751.4327856600084,
-              "max": 935.1512771590678,
+              "median": 1515.6673228651196,
+              "min": 1409.5557972134848,
+              "max": 1584.109402560361,
               "n": 5
             },
             "selfDecodeTps": {
-              "median": 71.35292448662865,
-              "min": 69.50658533838116,
-              "max": 72.74851925264888,
+              "median": 129.5574643462234,
+              "min": 115.41152843029671,
+              "max": 130.68667098845782,
               "n": 5
             },
             "selfTtftMs": {
-              "median": 581.445000000298,
-              "min": 547.5,
-              "max": 681.359999999404,
+              "median": 337.7949999999255,
+              "min": 323.2050000000745,
+              "max": 363.2299999985844,
               "n": 5
             },
             "selfPrefillTps": null,
-            "textSample": "The survey notes for the river survey show a consistent pattern of heron sightings over the years. In the first few years, the survey recorded 11 herons in week"
+            "textSample": "The survey notes for the river survey show a consistent pattern of heron sightings over the years. In the first 15 years (1-15), the survey recorded 11 herons e"
           }
         }
       },
       "webllm": {
         "loadMs": {
-          "median": 1138.519999999553,
-          "min": 1124.3850000016391,
-          "max": 1258.155000001192,
+          "median": 1200.5449999999255,
+          "min": 1190.184999998659,
+          "max": 1337.995000001043,
           "n": 5
         },
         "readyMs": {
-          "median": 1815.265000000596,
-          "min": 1757.25,
-          "max": 1886.809999998659,
+          "median": 1826.7750000003725,
+          "min": 1809.035000000149,
+          "max": 1998.585000000894,
           "n": 5
         },
-        "peakMB": 1258.3,
+        "peakMB": 1256.7,
         "prompts": {
           "p128": {
             "promptTokens": 128,
             "newTokens": 128,
             "decodeTps": {
-              "median": 75.96579744648606,
-              "min": 67.40547311207868,
-              "max": 78.61829887341658,
+              "median": 81.13071947616386,
+              "min": 72.23851222795385,
+              "max": 82.6844449074716,
               "n": 5
             },
             "ttftMs": {
-              "median": 79.64000000059605,
-              "min": 73.88000000268221,
-              "max": 97.08999999985099,
+              "median": 79.59999999962747,
+              "min": 76.14000000059605,
+              "max": 85.47500000149012,
               "n": 5
             },
             "prefillTps": {
-              "median": 1607.2325464470368,
-              "min": 1318.364404163111,
-              "max": 1732.5392527795475,
+              "median": 1608.0402010125508,
+              "min": 1497.5138929250486,
+              "max": 1681.1137378381663,
               "n": 5
             },
             "selfDecodeTps": {
-              "median": 76.42246579753349,
-              "min": 68.17474206261917,
-              "max": 79.14671120550057,
+              "median": 81.67386404215941,
+              "min": 73.12466892336033,
+              "max": 83.2268422955124,
               "n": 5
             },
             "selfTtftMs": {
-              "median": 79.4400000013411,
-              "min": 73.60999999940395,
-              "max": 96.71499999985099,
+              "median": 79.22500000149012,
+              "min": 75.6550000011921,
+              "max": 85.19999999925494,
               "n": 5
             },
             "selfPrefillTps": {
-              "median": 1611.2789526414792,
-              "min": 1323.476192940053,
-              "max": 1738.894172001582,
+              "median": 1615.6516250879456,
+              "min": 1502.3474178535134,
+              "max": 1691.890820143852,
               "n": 5
             },
             "textSample": "In the first four weeks, the river survey recorded a total of 11 + 18 + 25 + 9 = 63 herons near the old stone bridge. In week five, the river survey recorded on"
@@ -2372,39 +2777,39 @@
             "promptTokens": 512,
             "newTokens": 128,
             "decodeTps": {
-              "median": 67.80873664851882,
-              "min": 65.59629355113094,
-              "max": 71.99566892192149,
+              "median": 65.97316917967211,
+              "min": 63.08286455812117,
+              "max": 70.25171688004355,
               "n": 5
             },
             "ttftMs": {
-              "median": 361.79500000178814,
-              "min": 253.60999999940395,
-              "max": 388.4899999983609,
+              "median": 331.4900000002235,
+              "min": 307.51999999955297,
+              "max": 376.0099999997765,
               "n": 5
             },
             "prefillTps": {
-              "median": 1415.1660470638608,
-              "min": 1317.923241273032,
-              "max": 2018.8478372351378,
+              "median": 1544.5413134624114,
+              "min": 1361.6659131414174,
+              "max": 1664.932362125209,
               "n": 5
             },
             "selfDecodeTps": {
-              "median": 68.30417408304717,
-              "min": 66.18806269681694,
-              "max": 72.36322922380346,
+              "median": 66.54231462442544,
+              "min": 63.55099967749217,
+              "max": 70.66980507383724,
               "n": 5
             },
             "selfTtftMs": {
-              "median": 361.570000000298,
-              "min": 253.4249999970198,
-              "max": 388.26500000059605,
+              "median": 331.1349999997765,
+              "min": 307.339999999851,
+              "max": 375.679999999702,
               "n": 5
             },
             "selfPrefillTps": {
-              "median": 1416.0466852879883,
-              "min": 1318.6869792518357,
-              "max": 2020.3215941837664,
+              "median": 1546.1971703394254,
+              "min": 1362.8620102225461,
+              "max": 1665.9074640471406,
               "n": 5
             },
             "textSample": "In week 1, the river survey recorded a total of 11 herons near the old stone bridge. In subsequent weeks, the number of herons recorded increased by 7 each time"
@@ -2412,192 +2817,85 @@
         }
       }
     },
-    "secondRun": {
+    "firstRunStdoutSummary": {
+      "note": "Run 1 report.json was overwritten by Run 2; prefillTps derived from logged integer per-round TTFT ms.",
       "plasma": {
         "loadMs": {
-          "median": 1798.074999999255,
-          "min": 1732.7750000022352,
-          "max": 2284.415000002831,
+          "median": 1383,
+          "min": 1371,
+          "max": 1445,
           "n": 5
         },
         "readyMs": {
-          "median": 1897.574999999255,
-          "min": 1822.785000000149,
-          "max": 2402.890000000596,
+          "median": 1452,
+          "min": 1436,
+          "max": 1518,
           "n": 5
         },
-        "peakMB": 855.5,
-        "prompts": {
-          "p128": {
-            "promptTokens": 128,
-            "newTokens": 128,
-            "decodeTps": {
-              "median": 96.61762244565344,
-              "min": 93.29591701794446,
-              "max": 100.3694702939568,
-              "n": 5
-            },
-            "ttftMs": {
-              "median": 112.50499999895692,
-              "min": 92.52499999850988,
-              "max": 133.91499999910593,
-              "n": 5
-            },
-            "prefillTps": {
-              "median": 1137.727212134454,
-              "min": 955.8301907990485,
-              "max": 1383.4098892414097,
-              "n": 5
-            },
-            "selfDecodeTps": {
-              "median": 96.61725492882229,
-              "min": 93.2955743370647,
-              "max": 100.3694702939568,
-              "n": 5
-            },
-            "selfTtftMs": {
-              "median": 112.5,
-              "min": 92.50999999791384,
-              "max": 133.9050000011921,
-              "n": 5
-            },
-            "selfPrefillTps": null,
-            "textSample": "In the first five weeks of the survey, the river survey recorded a total of 11 herons near the old stone bridge in week 1, 18 herons in week 2, 25 herons in wee"
+        "p128": {
+          "ttftMs": {
+            "median": 82,
+            "min": 70,
+            "max": 97
           },
-          "p512": {
-            "promptTokens": 512,
-            "newTokens": 128,
-            "decodeTps": {
-              "median": 71.7897408503531,
-              "min": 71.31626235396837,
-              "max": 72.71061746778597,
-              "n": 5
-            },
-            "ttftMs": {
-              "median": 552.679999999702,
-              "min": 537.0800000019372,
-              "max": 590.714999999851,
-              "n": 5
-            },
-            "prefillTps": {
-              "median": 926.3950206272636,
-              "min": 866.7462312623333,
-              "max": 953.3030460977011,
-              "n": 5
-            },
-            "selfDecodeTps": {
-              "median": 71.78953794660941,
-              "min": 71.31626235396837,
-              "max": 72.71061746778597,
-              "n": 5
-            },
-            "selfTtftMs": {
-              "median": 552.679999999702,
-              "min": 537.070000000298,
-              "max": 590.695000000298,
-              "n": 5
-            },
-            "selfPrefillTps": null,
-            "textSample": "The survey notes for the river survey show a consistent pattern of heron sightings over the years. In the first few years, the survey recorded 11 herons in week"
+          "prefillTpsApprox": 1561,
+          "decodeTps": {
+            "median": 140.4,
+            "min": 129,
+            "max": 147.2
+          }
+        },
+        "p512": {
+          "ttftMs": {
+            "median": 342,
+            "min": 316,
+            "max": 391
+          },
+          "prefillTpsApprox": 1497,
+          "decodeTps": {
+            "median": 129.6,
+            "min": 120.5,
+            "max": 130.9
           }
         }
       },
       "webllm": {
         "loadMs": {
-          "median": 1194.015000000596,
-          "min": 1166.035000000149,
-          "max": 1516.980000000447,
+          "median": 1194,
+          "min": 1141,
+          "max": 1255,
           "n": 5
         },
         "readyMs": {
-          "median": 1876.3500000014901,
-          "min": 1794.2700000032783,
-          "max": 2169.855000000447,
+          "median": 1830,
+          "min": 1775,
+          "max": 1930,
           "n": 5
         },
-        "peakMB": 1264.4,
-        "prompts": {
-          "p128": {
-            "promptTokens": 128,
-            "newTokens": 128,
-            "decodeTps": {
-              "median": 75.83674200569104,
-              "min": 71.47339304465348,
-              "max": 83.18759129357434,
-              "n": 5
-            },
-            "ttftMs": {
-              "median": 91.75499999895692,
-              "min": 78.03500000014901,
-              "max": 116.24000000208616,
-              "n": 5
-            },
-            "prefillTps": {
-              "median": 1395.019345010682,
-              "min": 1101.1699930979248,
-              "max": 1640.2896136317752,
-              "n": 5
-            },
-            "selfDecodeTps": {
-              "median": 76.48667204795036,
-              "min": 72.12814957178551,
-              "max": 83.69524386865808,
-              "n": 5
-            },
-            "selfTtftMs": {
-              "median": 91.23000000044703,
-              "min": 77.75,
-              "max": 115.88500000163913,
-              "n": 5
-            },
-            "selfPrefillTps": {
-              "median": 1403.047243224518,
-              "min": 1104.543297218704,
-              "max": 1646.3022508038584,
-              "n": 5
-            },
-            "textSample": "In the first four weeks, the river survey recorded a total of 11 + 18 + 25 + 9 = 63 herons near the old stone bridge. In week five, the river survey recorded on"
+        "p128": {
+          "ttftMs": {
+            "median": 82,
+            "min": 74,
+            "max": 95
           },
-          "p512": {
-            "promptTokens": 512,
-            "newTokens": 128,
-            "decodeTps": {
-              "median": 68.70918701352234,
-              "min": 67.68027200012827,
-              "max": 70.33595108615803,
-              "n": 5
-            },
-            "ttftMs": {
-              "median": 279.75,
-              "min": 259.0600000023842,
-              "max": 364.45499999821186,
-              "n": 5
-            },
-            "prefillTps": {
-              "median": 1830.2055406613047,
-              "min": 1404.8373599004324,
-              "max": 1976.376129063877,
-              "n": 5
-            },
-            "selfDecodeTps": {
-              "median": 69.13163588888126,
-              "min": 68.16083811029151,
-              "max": 70.76904216666581,
-              "n": 5
-            },
-            "selfTtftMs": {
-              "median": 279.535000000149,
-              "min": 258.89499999955297,
-              "max": 364.1550000011921,
-              "n": 5
-            },
-            "selfPrefillTps": {
-              "median": 1831.6132148021788,
-              "min": 1405.994700054438,
-              "max": 1977.6357210486262,
-              "n": 5
-            },
-            "textSample": "In week 1, the river survey recorded a total of 11 herons near the old stone bridge. In subsequent weeks, the number of herons recorded increased by 7 each time"
+          "prefillTpsApprox": 1561,
+          "decodeTps": {
+            "median": 78.5,
+            "min": 66.6,
+            "max": 82.9
+          }
+        },
+        "p512": {
+          "ttftMs": {
+            "median": 347,
+            "min": 291,
+            "max": 366
+          },
+          "prefillTpsApprox": 1476,
+          "decodeTps": {
+            "median": 70.1,
+            "min": 63.4,
+            "max": 70.8
           }
         }
       }
