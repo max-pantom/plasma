@@ -1,0 +1,289 @@
+namespace plasma_tok
+
+// Zero-copy tokenizer: every table is a view into three flat arrays (bytes, u32, u64) plus a small u64 header.
+// `Tokenizer.pack` flattens a loaded tokenizer; `Tok.from_parts` rebuilds a `Tok` from the arrays without copying them.
+// WebAssembly exports are stateless, so the JS side keeps the arrays in linear memory and passes them to every call.
+
+pub struct VocabV {
+    pub arena: [u8]
+    pub tstart: [u32]
+    pub tlen: [u32]
+    pub slots: [u32]
+    pub smask: u64
+    pub byte_id: [u32]
+    pub pkeys: [u64]
+    pub pvals: [u64]
+    pub pmask: u64
+}
+
+@inline(always)
+pub fn VocabV.find(v: VocabV, d: [u8]) -> u32 {
+    loop (i: u64 = hash_bytes(d) & v.smask) {
+        let s: u32 = v.slots[i]
+        if s == 0 { break 4294967295 }
+        let id: u64 = (s - 1).to_u64()
+        let st: u64 = v.tstart[id].to_u64()
+        let ln: u64 = v.tlen[id].to_u64()
+        if ln == d.len() && v.arena[st..st + ln].eq(d) { break (s - 1) }
+        continue((i + 1) & v.smask)
+    }
+}
+
+pub fn VocabV.token(v: VocabV, id: u32) -> [u8] {
+    let st: u64 = v.tstart[id].to_u64()
+    v.arena[st..st + v.tlen[id].to_u64()]
+}
+
+pub fn VocabV.has(v: VocabV, id: u64) -> bool {
+    id < v.tlen.len() && v.tlen[id] != 4294967295
+}
+
+@overflow(wrap)
+fn pair_slot_v(key: u64) -> u64 { (key * 11400714819323198485) >> 20 }
+
+@inline(always)
+pub fn VocabV.pair(v: VocabV, a: u32, b: u32) -> u64 {
+    let key: u64 = (a.to_u64() << 32) | b.to_u64()
+    loop (i: u64 = pair_slot_v(key) & v.pmask) {
+        let k: u64 = v.pkeys[i]
+        if k == key { break v.pvals[i] }
+        if k == 18446744073709551615 { break 18446744073709551615 }
+        continue((i + 1) & v.pmask)
+    }
+}
+
+@derive(Copy)
+pub struct SpecialV {
+    pub ids: [u32]
+    pub bstart: [u32]
+    pub first: [u8]
+    pub any: bool
+}
+
+/// Longest special token starting at `at`: (length << 32) | id, or 0xFFFFFFFF in the low half when there is none.
+pub fn SpecialV.match_at(s: SpecialV, v: VocabV, d: [u8], at: u64) -> u64 {
+    let b: u64 = d[at].to_u64()
+    let best: u32 = 4294967295
+    let blen: u64 = 0
+    for k in s.bstart[b].to_u64()..s.bstart[b + 1].to_u64() {
+        let id: u32 = s.ids[k]
+        let t: [u8] = v.token(id)
+        if t.len() > blen && at + t.len() <= d.len() && d[at..at + t.len()].eq(t) {
+            best = id
+            blen = t.len()
+        }
+    }
+    (blen << 32) | best.to_u64()
+}
+
+pub struct NfcV {
+    pub ccc_cp: [u32]
+    pub ccc_val: [u32]
+    pub dec_cp: [u32]
+    pub dec_off: [u32]
+    pub dec_data: [u32]
+    pub comp_key: [u64]
+    pub comp_val: [u32]
+    pub bitmap: [u8]
+}
+
+/// The tokenizer used for encoding and decoding. Borrows its tables; the only owned piece is the compiled pre-tokenizer.
+pub struct Tok {
+    pub vocab: VocabV
+    pub scanner: regex.Scanner
+    pub pat: str
+    pub lazy: bool
+    pub shortcut: bool
+    pub sp_all: SpecialV
+    pub sp_text: SpecialV
+    pub prefix: [u32]
+    pub nfc: bool
+    pub nfc_tab: NfcV
+    pub default_special: u8
+    pub fast: u8
+    pub block: bool
+    pub wt: WtV
+}
+
+/// A flattened tokenizer: header `hdr`, byte tables `b8`, u32 tables `b32`, u64 tables `b64`.
+pub struct Packed {
+    pub hdr: Vec<u64>
+    pub b8: Vec<u8>
+    pub b32: Vec<u32>
+    pub b64: Vec<u64>
+}
+
+/// Bump whenever the packed layout (or the .pcv header around it) changes: compiled images (.pcv) of another version are ignored (the vocabulary is then parsed as usual).
+pub const PACK_VERSION: u64 = 4
+
+/// Bump whenever the CONTENT of a compiled image can change for the same vocabulary file and the same whole-word table file: the vocabulary / merge-table
+/// construction (loaders, `Vocab`, presets), the NFC tables, the merge path the table's ids come from (`bpe_piece`, `encode_piece_merge`), the whole-word table's
+/// layout or hashing, or the meaning of any packed field or flag. An image records the value it was built with and is not used when it differs from this one.
+/// `tests/unit/test_image.py` builds a small image and compares its hash with `tests/unit/image_golden.json`: any change that alters image bytes fails that test
+/// until this constant is bumped and the golden is updated together with it.
+pub const ENGINE_FORMAT_VERSION: u64 = 1
+const HDR_FIXED: u64 = 5
+// section numbers (each occupies two header words: start, length, in its own array)
+const S_ARENA: u64 = 0
+const S_PATTERN: u64 = 1
+const S_SPALL_FIRST: u64 = 2
+const S_SPTEXT_FIRST: u64 = 3
+const S_BITMAP: u64 = 4
+const S_TSTART: u64 = 5
+const S_TLEN: u64 = 6
+const S_SLOTS: u64 = 7
+const S_BYTE_ID: u64 = 8
+const S_SPALL_IDS: u64 = 9
+const S_SPALL_BSTART: u64 = 10
+const S_SPTEXT_IDS: u64 = 11
+const S_SPTEXT_BSTART: u64 = 12
+const S_PREFIX: u64 = 13
+const S_CCC_CP: u64 = 14
+const S_CCC_VAL: u64 = 15
+const S_DEC_CP: u64 = 16
+const S_DEC_OFF: u64 = 17
+const S_DEC_DATA: u64 = 18
+const S_COMP_VAL: u64 = 19
+const S_PKEYS: u64 = 20
+const S_PVALS: u64 = 21
+const S_COMP_KEY: u64 = 22
+const S_WT_DISP: u64 = 23
+const S_WT_ENTS: u64 = 24
+const NSECTIONS: u64 = 25
+
+fn put8(mut p: Packed, src: [u8]) {
+    p.hdr.push(p.b8.len())
+    p.hdr.push(src.len())
+    for i in 0..src.len() { p.b8.push(src[i]) }
+}
+
+fn put32(mut p: Packed, src: [u32]) {
+    p.hdr.push(p.b32.len())
+    p.hdr.push(src.len())
+    for i in 0..src.len() { p.b32.push(src[i]) }
+}
+
+fn put64(mut p: Packed, src: [u64]) {
+    p.hdr.push(p.b64.len())
+    p.hdr.push(src.len())
+    for i in 0..src.len() { p.b64.push(src[i]) }
+}
+
+fn bools_to_bytes(v: Vec<bool>) -> Vec<u8> {
+    let o: Vec<u8> = Vec.with_capacity<u8>(v.len())
+    for i in 0..v.len() { o.push(if v[i] { 1 } else { 0 }) }
+    o
+}
+
+fn bitmap_or_empty(n: Nfc) -> Vec<u8> { n.bitmap.clone() }
+
+pub fn Tokenizer.pack(t: Tokenizer) -> Packed {
+    let p: Packed = Packed { hdr: [], b8: [], b32: [], b64: [] }
+    let v: Vocab = t.vocab
+    p.hdr.push(v.smask)
+    p.hdr.push(v.pmask)
+    let flags: u64 = (if t.shortcut { 1 } else { 0 }) | (if t.nfc { 2 } else { 0 }) | (t.default_special.to_u64() << 8) | (t.fast.to_u64() << 16)
+    p.hdr.push(flags)
+    p.hdr.push(t.wt_nb)
+    p.hdr.push(t.wt_m)
+    put8(mut p, v.arena.view_of())
+    put8(mut p, std.bytes.of_str(t.pattern).view_of())
+    put8(mut p, bools_to_bytes(t.sp_all.first).view_of())
+    put8(mut p, bools_to_bytes(t.sp_text.first).view_of())
+    put8(mut p, t.nfc_tab.bitmap.view_of())
+    put32(mut p, v.tstart.view_of())
+    put32(mut p, v.tlen.view_of())
+    put32(mut p, v.slots.view_of())
+    put32(mut p, v.byte_id.view_of())
+    put32(mut p, t.sp_all.ids.view_of())
+    put32(mut p, t.sp_all.bstart.view_of())
+    put32(mut p, t.sp_text.ids.view_of())
+    put32(mut p, t.sp_text.bstart.view_of())
+    put32(mut p, t.prefix.view_of())
+    put32(mut p, t.nfc_tab.ccc_cp.view_of())
+    put32(mut p, t.nfc_tab.ccc_val.view_of())
+    put32(mut p, t.nfc_tab.dec_cp.view_of())
+    put32(mut p, t.nfc_tab.dec_off.view_of())
+    put32(mut p, t.nfc_tab.dec_data.view_of())
+    put32(mut p, t.nfc_tab.comp_val.view_of())
+    put64(mut p, v.pkeys.view_of())
+    put64(mut p, v.pvals.view_of())
+    put64(mut p, t.nfc_tab.comp_key.view_of())
+    put32(mut p, t.wt_disp.view_of())
+    put64(mut p, t.wt_ents.view_of())
+    p
+}
+
+/// The pre-tokenizer pattern stored in a packed tokenizer; fails when the section is malformed.
+pub fn Packed.pattern(p: Packed) -> str fails { LoadError } {
+    let st: u64 = p.hdr[HDR_FIXED + 2 * S_PATTERN]
+    let ln: u64 = p.hdr[HDR_FIXED + 1 + 2 * S_PATTERN]
+    if st + ln > p.b8.len() { fail load_error("plasma-tok: corrupt packed tokenizer pattern") }
+    try { std.text.from_utf8_slice(p.b8.view_of()[st..st + ln])? } catch { _ => { fail load_error("plasma-tok: corrupt packed tokenizer pattern") } }
+}
+
+/// Rebuilds a `Tok` that borrows the given arrays. Compiles the pre-tokenizer pattern (about a millisecond).
+/// Number of ids a tokenizer prepends to every encoding (the output of an encode never exceeds text bytes + this).
+pub fn Packed.prefix_len(p: Packed) -> u64 { p.hdr[HDR_FIXED + 1 + 2 * S_PREFIX] }
+
+pub fn Tok.from_parts(hdr: [u64], b8: [u8], b32: [u32], b64: [u64]) -> Tok from { hdr, b8, b32, b64 } fails { LoadError } {
+    Tok.from_parts_with(hdr, b8, b32, b64, false)?
+}
+
+/// Same as `from_parts`; with `lazy` the pre-tokenizer pattern is not compiled here but by the first encode that needs it (see `Scratch.scanner`).
+/// A call that never reaches the regular-expression fallback (plain ASCII text) then costs no compile at all (about 0.6 ms in WebAssembly).
+pub fn Tok.from_parts_with(hdr: [u64], b8: [u8], b32: [u32], b64: [u64], lazy: bool) -> Tok from { hdr, b8, b32, b64 } fails { LoadError } {
+    if hdr.len() != HDR_FIXED + 2 * NSECTIONS { fail load_error("plasma-tok: corrupt packed tokenizer") }
+    let flags: u64 = hdr[2]
+    let sa: [u8] = b8[hdr[HDR_FIXED + 2 * S_ARENA]..hdr[HDR_FIXED + 2 * S_ARENA] + hdr[HDR_FIXED + 1 + 2 * S_ARENA]]
+    let sp: [u8] = b8[hdr[HDR_FIXED + 2 * S_PATTERN]..hdr[HDR_FIXED + 2 * S_PATTERN] + hdr[HDR_FIXED + 1 + 2 * S_PATTERN]]
+    let pat: str = try { std.text.from_utf8_slice(sp)? } catch { _ => { fail load_error("plasma-tok: corrupt packed tokenizer pattern") } }
+    let ts: [u32] = b32[hdr[HDR_FIXED + 2 * S_TSTART]..hdr[HDR_FIXED + 2 * S_TSTART] + hdr[HDR_FIXED + 1 + 2 * S_TSTART]]
+    let tl: [u32] = b32[hdr[HDR_FIXED + 2 * S_TLEN]..hdr[HDR_FIXED + 2 * S_TLEN] + hdr[HDR_FIXED + 1 + 2 * S_TLEN]]
+    let sl: [u32] = b32[hdr[HDR_FIXED + 2 * S_SLOTS]..hdr[HDR_FIXED + 2 * S_SLOTS] + hdr[HDR_FIXED + 1 + 2 * S_SLOTS]]
+    let bi: [u32] = b32[hdr[HDR_FIXED + 2 * S_BYTE_ID]..hdr[HDR_FIXED + 2 * S_BYTE_ID] + hdr[HDR_FIXED + 1 + 2 * S_BYTE_ID]]
+    let pk: [u64] = b64[hdr[HDR_FIXED + 2 * S_PKEYS]..hdr[HDR_FIXED + 2 * S_PKEYS] + hdr[HDR_FIXED + 1 + 2 * S_PKEYS]]
+    let pv: [u64] = b64[hdr[HDR_FIXED + 2 * S_PVALS]..hdr[HDR_FIXED + 2 * S_PVALS] + hdr[HDR_FIXED + 1 + 2 * S_PVALS]]
+    let vocab: VocabV = VocabV { arena: sa, tstart: ts, tlen: tl, slots: sl, smask: hdr[0], byte_id: bi, pkeys: pk, pvals: pv, pmask: hdr[1] }
+    let all_ids: [u32] = b32[hdr[HDR_FIXED + 2 * S_SPALL_IDS]..hdr[HDR_FIXED + 2 * S_SPALL_IDS] + hdr[HDR_FIXED + 1 + 2 * S_SPALL_IDS]]
+    let all_bs: [u32] = b32[hdr[HDR_FIXED + 2 * S_SPALL_BSTART]..hdr[HDR_FIXED + 2 * S_SPALL_BSTART] + hdr[HDR_FIXED + 1 + 2 * S_SPALL_BSTART]]
+    let all_fi: [u8] = b8[hdr[HDR_FIXED + 2 * S_SPALL_FIRST]..hdr[HDR_FIXED + 2 * S_SPALL_FIRST] + hdr[HDR_FIXED + 1 + 2 * S_SPALL_FIRST]]
+    let txt_ids: [u32] = b32[hdr[HDR_FIXED + 2 * S_SPTEXT_IDS]..hdr[HDR_FIXED + 2 * S_SPTEXT_IDS] + hdr[HDR_FIXED + 1 + 2 * S_SPTEXT_IDS]]
+    let txt_bs: [u32] = b32[hdr[HDR_FIXED + 2 * S_SPTEXT_BSTART]..hdr[HDR_FIXED + 2 * S_SPTEXT_BSTART] + hdr[HDR_FIXED + 1 + 2 * S_SPTEXT_BSTART]]
+    let txt_fi: [u8] = b8[hdr[HDR_FIXED + 2 * S_SPTEXT_FIRST]..hdr[HDR_FIXED + 2 * S_SPTEXT_FIRST] + hdr[HDR_FIXED + 1 + 2 * S_SPTEXT_FIRST]]
+    let nfc: NfcV = NfcV {
+        ccc_cp: b32[hdr[HDR_FIXED + 2 * S_CCC_CP]..hdr[HDR_FIXED + 2 * S_CCC_CP] + hdr[HDR_FIXED + 1 + 2 * S_CCC_CP]]
+        ccc_val: b32[hdr[HDR_FIXED + 2 * S_CCC_VAL]..hdr[HDR_FIXED + 2 * S_CCC_VAL] + hdr[HDR_FIXED + 1 + 2 * S_CCC_VAL]]
+        dec_cp: b32[hdr[HDR_FIXED + 2 * S_DEC_CP]..hdr[HDR_FIXED + 2 * S_DEC_CP] + hdr[HDR_FIXED + 1 + 2 * S_DEC_CP]]
+        dec_off: b32[hdr[HDR_FIXED + 2 * S_DEC_OFF]..hdr[HDR_FIXED + 2 * S_DEC_OFF] + hdr[HDR_FIXED + 1 + 2 * S_DEC_OFF]]
+        dec_data: b32[hdr[HDR_FIXED + 2 * S_DEC_DATA]..hdr[HDR_FIXED + 2 * S_DEC_DATA] + hdr[HDR_FIXED + 1 + 2 * S_DEC_DATA]]
+        comp_key: b64[hdr[HDR_FIXED + 2 * S_COMP_KEY]..hdr[HDR_FIXED + 2 * S_COMP_KEY] + hdr[HDR_FIXED + 1 + 2 * S_COMP_KEY]]
+        comp_val: b32[hdr[HDR_FIXED + 2 * S_COMP_VAL]..hdr[HDR_FIXED + 2 * S_COMP_VAL] + hdr[HDR_FIXED + 1 + 2 * S_COMP_VAL]]
+        bitmap: b8[hdr[HDR_FIXED + 2 * S_BITMAP]..hdr[HDR_FIXED + 2 * S_BITMAP] + hdr[HDR_FIXED + 1 + 2 * S_BITMAP]]
+    }
+    Tok {
+        vocab
+        scanner: if lazy { regex.Scanner.empty() } else { compile_pattern(pat)? }
+        pat
+        lazy
+        shortcut: (flags & 1) != 0
+        sp_all: SpecialV { ids: all_ids, bstart: all_bs, first: all_fi, any: all_ids.len() > 0 }
+        sp_text: SpecialV { ids: txt_ids, bstart: txt_bs, first: txt_fi, any: txt_ids.len() > 0 }
+        prefix: b32[hdr[HDR_FIXED + 2 * S_PREFIX]..hdr[HDR_FIXED + 2 * S_PREFIX] + hdr[HDR_FIXED + 1 + 2 * S_PREFIX]]
+        nfc: (flags & 2) != 0
+        nfc_tab: nfc
+        default_special: ((flags >> 8) & 255).to_u8()
+        fast: ((flags >> 16) & 255).to_u8()
+        block: (flags & 4) == 0
+        wt: WtV {
+            ents: b64[hdr[HDR_FIXED + 2 * S_WT_ENTS]..hdr[HDR_FIXED + 2 * S_WT_ENTS] + hdr[HDR_FIXED + 1 + 2 * S_WT_ENTS]]
+            disp: b32[hdr[HDR_FIXED + 2 * S_WT_DISP]..hdr[HDR_FIXED + 2 * S_WT_DISP] + hdr[HDR_FIXED + 1 + 2 * S_WT_DISP]]
+            nb: hdr[3]
+            m: hdr[4]
+        }
+    }
+}
+
+pub fn Tok.from_packed(p: Packed) -> Tok from { p } fails { LoadError } {
+    Tok.from_parts(p.hdr.view_of(), p.b8.view_of(), p.b32.view_of(), p.b64.view_of())?
+}

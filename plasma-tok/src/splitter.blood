@@ -1,0 +1,73 @@
+namespace plasma_tok
+
+// Block pre-tokenizer: finds the pieces of ASCII text 64 bytes at a time. Four 16-byte SIMD vectors are classified (letters, upper case,
+// digits, space, other whitespace, non-ASCII, apostrophe) and the start of every piece is derived with a few 64-bit bit operations, one set bit per
+// piece, with no per-byte branches. The rules are the ones the scalar fast path and the regular expression implement, written as bit formulas:
+//
+//   cl100k, llama3, qwen2.5, o200k     a letter run starts a piece unless the byte before it is a space or a lone punctuation byte that starts a piece, in which
+//                                      case that byte is the optional prefix of the run; a punctuation run (optionally led by one space) is one piece; a space is a
+//                                      piece start; digit runs start a piece (and cut at 3 digits, qwen: every digit starts one; o200k: lower->UPPER also starts one)
+//   gpt2                               the same with the optional prefix being a space only, and digit runs of any length
+//
+// Everything the formulas do not model is a "risk" byte: non-ASCII, whitespace other than a plain space, an apostrophe (contractions), two spaces in
+// a row, a run of 4 or more digits (cl100k, llama3, o200k). Pieces are only emitted when they end before the first risk byte of the block; the piece
+// that touches a risk byte is found by the scalar scanner (`fast_end`, then the regular expression), which is exact. Because the formulas look only
+// at the byte itself and the two bytes before it, a block that starts at a true piece start yields only true piece starts.
+
+@derive(Copy)
+pub struct Block {
+    pub starts: u64
+    pub risk: u64
+}
+
+@inline(always)
+fn vmask(v: simd<u8, 16>, k: u64, which: u64) -> u64 {
+    let m: simd<bool, 16> = if which == 0 { let u: simd<u8, 16> = v | std.simd.u8x16.splat(32); (u >= std.simd.u8x16.splat(97)) & (u <= std.simd.u8x16.splat(122)) }
+        else if which == 1 { (v >= std.simd.u8x16.splat(65)) & (v <= std.simd.u8x16.splat(90)) }
+        else if which == 2 { (v >= std.simd.u8x16.splat(48)) & (v <= std.simd.u8x16.splat(57)) }
+        else if which == 3 { v == std.simd.u8x16.splat(32) }
+        else if which == 4 { (v >= std.simd.u8x16.splat(9)) & (v <= std.simd.u8x16.splat(13)) }
+        else if which == 5 { v >= std.simd.u8x16.splat(128) }
+        else { v == std.simd.u8x16.splat(39) }
+    m.bitmask().to_u64() << (16 * k)
+}
+
+@inline(always)
+fn mask64(v0: simd<u8, 16>, v1: simd<u8, 16>, v2: simd<u8, 16>, v3: simd<u8, 16>, which: u64) -> u64 {
+    vmask(v0, 0, which) | vmask(v1, 1, which) | vmask(v2, 2, which) | vmask(v3, 3, which)
+}
+
+/// Piece starts and risk bytes of d[p..p+64] for the pattern family `kind` (FAST_*). Needs p + 64 <= d.len().
+@inline(always)
+pub fn block_starts(kind: u8, d: [u8], p: u64) -> Block {
+    let v0: simd<u8, 16> = std.simd.u8x16.load(d, p)
+    let v1: simd<u8, 16> = std.simd.u8x16.load(d, p + 16)
+    let v2: simd<u8, 16> = std.simd.u8x16.load(d, p + 32)
+    let v3: simd<u8, 16> = std.simd.u8x16.load(d, p + 48)
+    let l: u64 = mask64(v0, v1, v2, v3, 0)
+    let dg: u64 = mask64(v0, v1, v2, v3, 2)
+    let sp: u64 = mask64(v0, v1, v2, v3, 3)
+    let w: u64 = mask64(v0, v1, v2, v3, 4)
+    let x: u64 = mask64(v0, v1, v2, v3, 5)
+    let q: u64 = mask64(v0, v1, v2, v3, 6)
+    let pu: u64 = ~(l | dg | sp | w | x)
+    let risk: u64 = x | w | q | (sp & (sp << 1)) | (sp & (sp >> 1))
+    let pst: u64 = pu & ~((pu | sp) << 1)
+    if kind == FAST_GPT2 {
+        let lrs: u64 = l & ~(l << 1)
+        let drs: u64 = dg & ~(dg << 1)
+        return Block { starts: sp | pst | ((lrs | drs) & ~(sp << 1)), risk }
+    }
+    let cst: u64 = sp | pst
+    let lrs: u64 = l & ~(l << 1)
+    let lst: u64 = lrs & ~(cst << 1)
+    if kind == FAST_QWEN { return Block { starts: cst | lst | dg, risk } }
+    let r4: u64 = risk | (dg & (dg << 1) & (dg << 2) & (dg << 3))
+    let drs: u64 = dg & ~(dg << 1)
+    if kind == FAST_O200K {
+        let up: u64 = mask64(v0, v1, v2, v3, 1)
+        let low: u64 = l & ~up
+        return Block { starts: cst | lst | drs | (up & (low << 1)), risk: r4 }
+    }
+    Block { starts: cst | lst | drs, risk: r4 }
+}

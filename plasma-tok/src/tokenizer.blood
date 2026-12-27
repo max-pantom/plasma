@@ -1,0 +1,336 @@
+namespace plasma_tok
+
+// The tokenizer: vocabulary + pre-tokenizer + special tokens + BPE; encode, decode, count.
+
+/// Special-token handling modes.
+pub const SPECIAL_ALLOW: u8 = 0
+pub const SPECIAL_TEXT: u8 = 1
+pub const SPECIAL_DENY: u8 = 2
+
+/// A set of literal tokens matched in text (leftmost, then longest), bucketed by first byte.
+pub struct SpecialSet {
+    pub ids: Vec<u32>
+    pub bstart: Vec<u32>
+    pub first: Vec<bool>
+    pub any: bool
+}
+
+pub fn SpecialSet.build(v: Vocab, tokens: Vec<u32>) -> SpecialSet {
+    let counts: Vec<u32> = Vec.filled<u32>(257, 0)
+    let first: Vec<bool> = Vec.filled<bool>(256, false)
+    for i in 0..tokens.len() {
+        let b: u64 = v.token(tokens[i])[0].to_u64()
+        counts[b + 1] += 1
+        first[b] = true
+    }
+    for b in 0..256 { counts[b + 1] += counts[b] }
+    let bstart: Vec<u32> = counts.clone()
+    let fill: Vec<u32> = counts.clone()
+    let ids: Vec<u32> = Vec.filled<u32>(tokens.len(), 0)
+    for i in 0..tokens.len() {
+        let b: u64 = v.token(tokens[i])[0].to_u64()
+        ids[fill[b].to_u64()] = tokens[i]
+        fill[b] += 1
+    }
+    SpecialSet { ids, bstart, first, any: tokens.len() > 0 }
+}
+
+/// Longest special token that starts exactly at `at` in `d`; returns its id or NONE, and its length via `len_out`.
+pub fn SpecialSet.match_at(s: SpecialSet, v: Vocab, d: [u8], at: u64, mut len_out: Vec<u64>) -> u32 {
+    let b: u64 = d[at].to_u64()
+    let best: u32 = 4294967295
+    let blen: u64 = 0
+    for k in s.bstart[b].to_u64()..s.bstart[b + 1].to_u64() {
+        let id: u32 = s.ids[k]
+        let t: [u8] = v.token(id)
+        if t.len() > blen && at + t.len() <= d.len() && d[at..at + t.len()].eq(t) {
+            best = id
+            blen = t.len()
+        }
+    }
+    len_out[0] = blen
+    best
+}
+
+pub struct Tokenizer {
+    pub vocab: Vocab
+    pub scanner: regex.Scanner
+    pub shortcut: bool
+    pub sp_all: SpecialSet
+    pub sp_text: SpecialSet
+    pub prefix: Vec<u32>
+    pub nfc: bool
+    pub nfc_tab: Nfc
+    pub default_special: u8
+    pub name: str
+    pub pattern: str
+    pub fast: u8
+    pub wt_ents: Vec<u64>
+    pub wt_disp: Vec<u32>
+    pub wt_nb: u64
+    pub wt_m: u64
+}
+
+@derive(Copy)
+pub struct Options {
+    pub special: u8
+    pub add_special: bool
+}
+
+pub fn Options.default(t: Tok) -> Options { Options { special: t.default_special, add_special: true } }
+
+pub fn compile_pattern(pat: str) -> regex.Scanner fails { LoadError } {
+    try { regex.scanner(regex.pattern_unicode(pat)?) } catch {
+        regex.Refused { from, to, why } => { fail load_error("plasma-tok: unsupported pre-tokenizer regex: $why") }
+    }
+}
+
+/// The pre-tokenizer pattern of a .tiktoken file, chosen from its (base) name; names that match none of gpt2 / cl100k / o200k are rejected.
+/// Shared by the parser and by the compiled-image loader, so both accept and reject the same names.
+pub fn tiktoken_pattern(name: str) -> str fails { LoadError } {
+    if name.contains("o200k") { PAT_O200K_BASE.clone() }
+    else if name.contains("cl100k") { PAT_CL100K_BASE.clone() }
+    else if name.contains("gpt2") { PAT_GPT2.clone() }
+    else { fail load_error("plasma-tok: cannot infer the pre-tokenizer for tiktoken file '$name': name it gpt2*, cl100k_base* or o200k_base*") }
+}
+
+/// Builds a tokenizer from a .tiktoken file's bytes. The pre-tokenizer pattern and special tokens are chosen from `name`
+/// (gpt2 / cl100k_base / o200k_base); other names are rejected.
+pub fn Tokenizer.from_tiktoken(data: [u8], name: str) -> Tokenizer fails { LoadError } {
+    let pat: str = tiktoken_pattern(name)?
+    let spn: Vec<str> = []
+    let spi: Vec<u32> = []
+    if pat == PAT_O200K_BASE { spn = special_names_o200k_base(); spi = special_ids_o200k_base() }
+    else if pat == PAT_CL100K_BASE { spn = special_names_cl100k_base(); spi = special_ids_cl100k_base() }
+    else { spn = special_names_gpt2(); spi = special_ids_gpt2() }
+    let v: Vocab = load_tiktoken(data)?
+    let all: Vec<u32> = []
+    for i in 0..spn.len() {
+        if v.has(spi[i].to_u64()) { fail load_error("plasma-tok: tiktoken file '$name' already uses rank ${spi[i]}, which is reserved for special token ${spn[i]}") }
+        v.add(spi[i].to_u64(), std.bytes.of_str(spn[i]).view_of(), false)?
+        all.push(spi[i])
+    }
+    Tokenizer {
+        sp_all: SpecialSet.build(v, all)
+        sp_text: SpecialSet.build(v, [])
+        scanner: compile_pattern(pat)?
+        shortcut: true
+        prefix: []
+        nfc: false
+        nfc_tab: Nfc.empty()
+        default_special: SPECIAL_DENY
+        name: name.clone()
+        pattern: pat.clone()
+        fast: fast_kind(pat)
+        wt_ents: []
+        wt_disp: []
+        wt_nb: 1
+        wt_m: 0
+        vocab: v
+    }
+}
+
+/// Offset of the first byte that is not part of a valid UTF-8 prefix (d.len() if `d` is valid). `std.bytes.validate_utf8`
+/// reports the byte that broke a sequence, so the start of an incomplete sequence is recovered by looking back.
+pub fn valid_prefix(d: [u8]) -> u64 {
+    let at: u64 = try { std.bytes.validate_utf8(d)?; return d.len() } catch { std.Malformed { at } => at }
+    let k: u64 = at
+    let back: u64 = 0
+    while k > 0 && back < 3 && d[k - 1] >= 128 && d[k - 1] < 192 {
+        k -= 1
+        back += 1
+    }
+    if k > 0 && back < 3 + 1 {
+        let lead: u8 = d[k - 1]
+        let want: u64 = if lead >= 240 && lead <= 244 { 4 } else if lead >= 224 { 3 } else if lead >= 194 { 2 } else { 0 }
+        if lead >= 194 && lead <= 244 && want > 0 && (k - 1) + want > at { return k - 1 }
+    }
+    at
+}
+
+fn encode_plain(t: Tok, d0: [u8], mut out: Vec<u32>, mut s: Scratch) {
+    let changed: bool = false
+    if t.nfc {
+        s.norm.clear()
+        changed = t.nfc_tab.normalize_sparse(d0, mut s.norm, mut s.cp1, mut s.cp2)
+    }
+    if changed {
+        let tmp: Vec<u8> = std.mem.take(mut s.norm)
+        encode_pieces(t, tmp.view_of(), mut out, mut s)
+        s.norm = tmp
+    } else {
+        encode_pieces(t, d0, mut out, mut s)
+    }
+}
+
+/// Appends the ids of `piece` computed by the merge path alone: the whole-token lookup (when the vocabulary has direct token lookup), else BPE.
+/// This is the reference the whole-word table is built from and tested against.
+pub fn encode_piece_merge(v: VocabV, shortcut: bool, piece: [u8], mut out: Vec<u32>, mut s: Scratch) {
+    if shortcut {
+        let id: u32 = v.find(piece)
+        if id != 4294967295 { out.push(id); return }
+    }
+    bpe_piece(v, piece, mut out, mut s)
+}
+
+/// Encodes piece d[p..e] (at most 15 bytes use the whole-word table and the piece cache; anything else is merged).
+@inline(always)
+@overflow(wrap)
+fn emit_piece(t: Tok, d: [u8], p: u64, e: u64, mut out: Vec<u32>, mut s: Scratch) {
+    let n: u64 = e - p
+    let slot: u64 = 0
+    let k: PKey = PKey { k0: 0, k1: 0 }
+    let cacheable: bool = false
+    if n <= 15 {
+        k = piece_key(d, p, n)
+        if t.wt.m != 0 {
+            let ws: u64 = t.wt.find(k)
+            if ws != WT_MISS { t.wt.push_ids(ws, mut out); return }
+        }
+        if s.cmask != 0 {
+            cacheable = true
+            slot = (((k.k0 * 11400714819323198485) ^ (k.k1 * 14029467366897019727)) >> 40) & s.cmask
+            let m: u64 = s.cmeta[slot]
+            if (m & 255) == n && s.ck0[slot] == k.k0 && s.ck1[slot] == k.k1 && (m >> 8) > 0 {
+                let cnt: u64 = m >> 8
+                for q in 0..cnt { out.push(s.cids[slot * 4 + q]) }
+                return
+            }
+        }
+    }
+    let before: u64 = out.len()
+    encode_piece_merge(t.vocab, t.shortcut, d[p..e], mut out, mut s)
+    if cacheable {
+        let cnt: u64 = out.len() - before
+        if cnt <= 4 {
+            s.ck0[slot] = k.k0
+            s.ck1[slot] = k.k1
+            s.cmeta[slot] = n | (cnt << 8)
+            for q in 0..cnt { s.cids[slot * 4 + q] = out[before + q] }
+        }
+    }
+}
+
+/// End of the piece that starts at `p` by the scalar fast path, else the regular expression (the reference).
+@inline(always)
+fn scalar_end(t: Tok, d: [u8], p: u64, mut s: Scratch) -> u64 {
+    let fe: u64 = if t.fast != 0 { fast_end(t.fast, d, p) } else { 0 }
+    if fe != 0 { return fe }
+    if !t.lazy { return regex.end(t.scanner, d, p) }
+    regex_end_lazy(t, d, p, mut s)
+}
+
+/// The regular-expression fallback of a tokenizer built with `Tok.from_parts_with(.., lazy: true)`: the pattern is compiled once per `Scratch`, on first use.
+/// A pattern that does not compile (only possible for a corrupt packed tokenizer: every loader compiles its pattern once) is recorded in `s.err` and the rest of
+/// the text is taken as one piece so the scan ends; `Tok.encode_into` then fails with the compiler's message instead of returning ids from an empty scanner.
+fn regex_end_lazy(t: Tok, d: [u8], p: u64, mut s: Scratch) -> u64 {
+    if s.err.len() > 0 { return d.len() }
+    if s.sc.len() == 0 {
+        let sc: Option<regex.Scanner> = try { .Some(compile_pattern(t.pat)?) } catch { LoadError { msg } => { s.err.push(msg); .None } }
+        if sc is .Some(x) { s.sc.push(x) } else { return d.len() }
+    }
+    regex.end(s.sc[0], d, p)
+}
+
+fn encode_pieces(t: Tok, d: [u8], mut out: Vec<u32>, mut s: Scratch) {
+    let p: u64 = 0
+    let n: u64 = d.len()
+    if t.fast != 0 && t.block {
+        while p + 64 <= n {
+            let blk: Block = block_starts(t.fast, d, p)
+            let lim: u64 = blk.risk.trailing_zeros()
+            let bits: u64 = (blk.starts & ~1) & (if lim >= 64 { ~0 } else { (1 << lim) - 1 })
+            if bits == 0 {
+                let e: u64 = scalar_end(t, d, p, mut s)
+                emit_piece(t, d, p, e, mut out, mut s)
+                p = e
+                continue
+            }
+            let prev: u64 = 0
+            while bits != 0 {
+                let b: u64 = bits.trailing_zeros()
+                bits = bits & (bits - 1)
+                emit_piece(t, d, p + prev, p + b, mut out, mut s)
+                prev = b
+            }
+            p += prev
+        }
+    }
+    while p < n {
+        let e: u64 = scalar_end(t, d, p, mut s)
+        emit_piece(t, d, p, e, mut out, mut s)
+        p = e
+    }
+}
+
+/// Encodes valid UTF-8 `d` with special-token matching according to `special` (SPECIAL_DENY fails on a match).
+fn encode_text(t: Tok, d: [u8], special: u8, mut out: Vec<u32>, mut s: Scratch) fails { LoadError } {
+    let set: SpecialV = if special == SPECIAL_TEXT { t.sp_text } else { t.sp_all }
+    if !set.any { encode_plain(t, d, mut out, mut s); return }
+    let start: u64 = 0
+    let i: u64 = 0
+    // Every special token of the supported vocabularies starts with '<': when only one byte can start one, jump between its occurrences with the SIMD byte search.
+    let fb: u64 = 256
+    if d.len() >= 256 {
+        let cnt: u64 = 0
+        for b in 0..256 { if set.first[b] != 0 { cnt += 1; fb = b } }
+        if cnt != 1 { fb = 256 }
+    }
+    while i < d.len() {
+        if fb != 256 {
+            i = d.find_byte(i, d.len(), fb.to_u8())
+            if i >= d.len() { break }
+        }
+        if set.first[d[i].to_u64()] != 0 {
+            let m: u64 = set.match_at(t.vocab, d, i)
+            let id: u32 = (m & 4294967295).to_u32()
+            if id != 4294967295 {
+                if special == SPECIAL_DENY { fail load_error("plasma-tok: input contains the text of special token id $id; pass --special allow or --special text to encode it") }
+                if i > start { encode_plain(t, d[start..i], mut out, mut s) }
+                out.push(id)
+                i += m >> 32
+                start = i
+                continue
+            }
+        }
+        i += 1
+    }
+    if d.len() > start { encode_plain(t, d[start..d.len()], mut out, mut s) }
+}
+
+/// Encodes arbitrary bytes. Each byte that is not part of a valid UTF-8 prefix becomes its own single-byte token;
+/// valid runs are encoded independently.
+pub fn Tok.encode_into(t: Tok, d: [u8], o: Options, mut out: Vec<u32>, mut s: Scratch) fails { LoadError } {
+    if o.add_special { for i in 0..t.prefix.len() { out.push(t.prefix[i]) } }
+    let at: u64 = 0
+    loop {
+        let rest: [u8] = d[at..d.len()]
+        let ok: u64 = valid_prefix(rest)
+        if ok > 0 { encode_text(t, rest[0..ok], o.special, mut out, mut s)? }
+        if ok >= rest.len() { break () }
+        out.push(t.vocab.byte_id[rest[ok].to_u64()])
+        at += ok + 1
+    }
+    if s.err.len() > 0 {
+        let msg: str = s.err[0].clone()
+        s.err.clear()
+        fail load_error(msg)
+    }
+}
+
+pub fn Tok.encode(t: Tok, d: [u8], o: Options) -> Vec<u32> fails { LoadError } {
+    let out: Vec<u32> = []
+    let s: Scratch = Scratch.new()
+    t.encode_into(d, o, mut out, mut s)?
+    out
+}
+
+/// Appends the bytes of `ids` to `out`. Unknown ids fail.
+pub fn Tok.decode_into(t: Tok, ids: [u32], mut out: Vec<u8>) fails { LoadError } {
+    for i in 0..ids.len() {
+        let id: u32 = ids[i]
+        if !t.vocab.has(id.to_u64()) { fail load_error("plasma-tok: unknown token id $id") }
+        let tk: [u8] = t.vocab.token(id)
+        for j in 0..tk.len() { out.push(tk[j]) }
+    }
+}

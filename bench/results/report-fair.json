@@ -1,0 +1,6434 @@
+{
+ "runs": {
+  "date": "2026-12-27T07:11:50+01:00",
+  "timezone": "WAT=UTC+1 (report converts)",
+  "machine": {
+   "model": "Mac16,10",
+   "cpu": "Apple M4",
+   "ncpu": 10,
+   "mem_bytes": 17179869184,
+   "os": "macOS-27.0.1-arm64-arm-64bit",
+   "macos": "27.0.1"
+  },
+  "load_avg_start": [
+   3.369140625,
+   3.63623046875,
+   4.140625
+  ],
+  "versions": {
+   "tokenizers": "1.0.1",
+   "tiktoken": "0.14.0"
+  },
+  "plasma_version": "plasma-tok 0.1.0 (Blood 0.0.23)",
+  "blood": "blood 0.0.23 (#d1b78d0b, store vintage #ce5d0f30)",
+  "quick": false,
+  "limit_bytes": 0,
+  "sections": {
+   "throughput": {
+    "gpt2-json": {
+     "load_avg": [
+      4.2666015625,
+      3.81396484375,
+      4.197265625
+     ],
+     "plasma_1t": {
+      "tokens": 26472116,
+      "bytes": 119999895,
+      "docs": 1819,
+      "seconds": 0.758506375,
+      "runs": [
+       0.722504417,
+       0.736733875,
+       0.76615625,
+       0.758506375,
+       0.8004195
+      ],
+      "mb_per_s": 158.2055193669269,
+      "tokens_per_s": 34900321.042127036,
+      "threads_used": 1
+     },
+     "plasma_all": {
+      "tokens": 26472116,
+      "bytes": 119999895,
+      "docs": 1819,
+      "seconds": 0.072916501,
+      "runs": [
+       0.085397416,
+       0.076353458,
+       0.072909417,
+       0.072145668,
+       0.072916501
+      ],
+      "mb_per_s": 1645.7165847823665,
+      "tokens_per_s": 363046987.12846905,
+      "threads_used": 10
+     },
+     "all_core_threads": 10,
+     "rivals": {
+      "gpt2-json:1t": {
+       "tool": "hf-tokenizers",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "gpt2-json",
+       "mode": "throughput",
+       "threads": "1",
+       "threads_requested": 1,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "1",
+       "tokens": 26472116,
+       "bytes": 119999895,
+       "docs": 1819,
+       "seconds": 0.9808486249999078,
+       "runs": [
+        0.9670246249997945,
+        1.0085623750001105,
+        0.9814450829999259,
+        0.9765960419999828,
+        0.9808486249999078
+       ],
+       "mb_per_s": 122.34293033750369,
+       "tokens_per_s": 26988992.31265425,
+       "threads_used": 1,
+       "threads_reported": 1,
+       "cpu_over_wall": 0.9972772345108658,
+       "effective_cores": 1,
+       "cpu_seconds": 0.9781780042136933
+      },
+      "gpt2-json:all": {
+       "tool": "hf-tokenizers",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "gpt2-json",
+       "mode": "throughput",
+       "threads": "10",
+       "threads_requested": 10,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "10",
+       "tokens": 26472116,
+       "bytes": 119999895,
+       "docs": 1819,
+       "seconds": 0.4927002919998813,
+       "runs": [
+        0.48501200000009703,
+        0.4927002919998813,
+        0.4822289999997338,
+        0.5221879999999146,
+        0.512949375000062
+       ],
+       "mb_per_s": 243.55555892390035,
+       "tokens_per_s": 53728638.748211615,
+       "threads_used": 10,
+       "threads_reported": 10,
+       "cpu_over_wall": 2.0665768146129797,
+       "effective_cores": 2,
+       "cpu_seconds": 1.0182029999999997
+      },
+      "gpt2-json:1t:count": {
+       "tool": "hf-tokenizers",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "gpt2-json",
+       "mode": "throughput",
+       "threads": "1",
+       "threads_requested": 1,
+       "variant": "count_only",
+       "env_RAYON_NUM_THREADS": "1",
+       "tokens": 26472116,
+       "bytes": 119999895,
+       "docs": 1819,
+       "seconds": 0.558207499999753,
+       "runs": [
+        0.5779250830000819,
+        0.558207499999753,
+        0.6128042079999432,
+        0.5259412919999704,
+        0.5535140409997439
+       ],
+       "mb_per_s": 214.9736343564948,
+       "tokens_per_s": 47423433.042393215,
+       "threads_used": 1,
+       "threads_reported": 1,
+       "cpu_over_wall": 0.9948209844353106,
+       "effective_cores": 1,
+       "cpu_seconds": 0.555316534668928
+      },
+      "gpt2-json:all:count": {
+       "tool": "hf-tokenizers",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "gpt2-json",
+       "mode": "throughput",
+       "threads": "10",
+       "threads_requested": 10,
+       "variant": "count_only",
+       "env_RAYON_NUM_THREADS": "10",
+       "tokens": 26472116,
+       "bytes": 119999895,
+       "docs": 1819,
+       "seconds": 0.07514945899993108,
+       "runs": [
+        0.08472891700012042,
+        0.07514945899993108,
+        0.07066149999991467,
+        0.07437625000011394,
+        0.07542300000022806
+       ],
+       "mb_per_s": 1596.816485400248,
+       "tokens_per_s": 352259568.4956864,
+       "threads_used": 10,
+       "threads_reported": 10,
+       "cpu_over_wall": 8.110546041230583,
+       "effective_cores": 8,
+       "cpu_seconds": 0.6095031471925111
+      },
+      "gpt2-tt:1t": {
+       "tool": "tiktoken",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "gpt2-tt",
+       "mode": "throughput",
+       "threads": "1",
+       "threads_requested": 1,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "1",
+       "tokens": 26472116,
+       "bytes": 119999895,
+       "docs": 1819,
+       "seconds": 8.381971916000111,
+       "runs": [
+        8.374824166000053,
+        8.392856791999748,
+        8.681539832999988,
+        8.250136333000228,
+        8.381971916000111
+       ],
+       "mb_per_s": 14.316427709681962,
+       "tokens_per_s": 3158220.5554122794,
+       "threads_used": 1,
+       "threads_reported": 1,
+       "cpu_over_wall": 0.9993081680470629,
+       "effective_cores": 1,
+       "cpu_seconds": 8.376173000000001
+      },
+      "gpt2-tt:all": {
+       "tool": "tiktoken",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "gpt2-tt",
+       "mode": "throughput",
+       "threads": "10",
+       "threads_requested": 10,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "10",
+       "tokens": 26472116,
+       "bytes": 119999895,
+       "docs": 1819,
+       "seconds": 2.436911916999634,
+       "runs": [
+        2.477919500000098,
+        2.2702987500001655,
+        2.436911916999634,
+        2.350655958000061,
+        2.456716791999952
+       ],
+       "mb_per_s": 49.24260666251156,
+       "tokens_per_s": 10862976.136040611,
+       "threads_used": 10,
+       "threads_reported": 10,
+       "cpu_over_wall": 8.221670608251339,
+       "effective_cores": 8,
+       "cpu_seconds": 20.035487082893315
+      }
+     },
+     "plasma_cli_count_seconds": 0.957907041999988,
+     "_ratios": {
+      "single": 0.7359298727050951,
+      "multi": 1.0306234935756324,
+      "single_rival": "gpt2-json:1t:count",
+      "multi_rival": "gpt2-json:all:count"
+     }
+    },
+    "gpt2-tt": {
+     "load_avg": [
+      5.61279296875,
+      4.17529296875,
+      4.28662109375
+     ],
+     "plasma_1t": {
+      "tokens": 26472116,
+      "bytes": 119999895,
+      "docs": 1819,
+      "seconds": 0.792740875,
+      "runs": [
+       0.792740875,
+       0.800122709,
+       0.794948458,
+       0.771897292,
+       0.753878333
+      ],
+      "mb_per_s": 151.37341694409284,
+      "tokens_per_s": 33393151.32451067,
+      "threads_used": 1
+     },
+     "plasma_all": {
+      "tokens": 26472116,
+      "bytes": 119999895,
+      "docs": 1819,
+      "seconds": 0.109328375,
+      "runs": [
+       0.126778374,
+       0.112110458,
+       0.109328375,
+       0.090362167,
+       0.096055459
+      ],
+      "mb_per_s": 1097.6097925172674,
+      "tokens_per_s": 242133993.11935258,
+      "threads_used": 10
+     },
+     "all_core_threads": 10,
+     "rivals": {
+      "gpt2-json:1t": {
+       "tool": "hf-tokenizers",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "gpt2-json",
+       "mode": "throughput",
+       "threads": "1",
+       "threads_requested": 1,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "1",
+       "tokens": 26472116,
+       "bytes": 119999895,
+       "docs": 1819,
+       "seconds": 0.9886731670003428,
+       "runs": [
+        0.9886731670003428,
+        0.9687631669999064,
+        1.0152856250001605,
+        0.9949083339997742,
+        0.9769249579999268
+       ],
+       "mb_per_s": 121.3746857964017,
+       "tokens_per_s": 26775396.444021042,
+       "threads_used": 1,
+       "threads_reported": 1,
+       "cpu_over_wall": 0.9954414554137454,
+       "effective_cores": 1,
+       "cpu_seconds": 0.9841662562873382
+      },
+      "gpt2-json:all": {
+       "tool": "hf-tokenizers",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "gpt2-json",
+       "mode": "throughput",
+       "threads": "10",
+       "threads_requested": 10,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "10",
+       "tokens": 26472116,
+       "bytes": 119999895,
+       "docs": 1819,
+       "seconds": 0.4872430410000561,
+       "runs": [
+        0.4886451659999693,
+        0.48660824999979013,
+        0.4856110410000838,
+        0.4889495000002171,
+        0.4872430410000561
+       ],
+       "mb_per_s": 246.2834456367047,
+       "tokens_per_s": 54330413.72056651,
+       "threads_used": 10,
+       "threads_reported": 10,
+       "cpu_over_wall": 2.0747695913508153,
+       "effective_cores": 2,
+       "cpu_seconds": 1.0109170450642149
+      },
+      "gpt2-json:1t:count": {
+       "tool": "hf-tokenizers",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "gpt2-json",
+       "mode": "throughput",
+       "threads": "1",
+       "threads_requested": 1,
+       "variant": "count_only",
+       "env_RAYON_NUM_THREADS": "1",
+       "tokens": 26472116,
+       "bytes": 119999895,
+       "docs": 1819,
+       "seconds": 0.5198323749996234,
+       "runs": [
+        0.5284735420000288,
+        0.5226662499999293,
+        0.5198323749996234,
+        0.5175974580001821,
+        0.5196122500001366
+       ],
+       "mb_per_s": 230.8434425618199,
+       "tokens_per_s": 50924331.13658836,
+       "threads_used": 1,
+       "threads_reported": 1,
+       "cpu_over_wall": 0.9999802737519435,
+       "effective_cores": 1,
+       "cpu_seconds": 0.5198221206572464
+      },
+      "gpt2-json:all:count": {
+       "tool": "hf-tokenizers",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "gpt2-json",
+       "mode": "throughput",
+       "threads": "10",
+       "threads_requested": 10,
+       "variant": "count_only",
+       "env_RAYON_NUM_THREADS": "10",
+       "tokens": 26472116,
+       "bytes": 119999895,
+       "docs": 1819,
+       "seconds": 0.06508683399988513,
+       "runs": [
+        0.06715541600033248,
+        0.06508683399988513,
+        0.06388745899994319,
+        0.06477558300002784,
+        0.06895791700026166
+       ],
+       "mb_per_s": 1843.6892321450416,
+       "tokens_per_s": 406719982.7241055,
+       "threads_used": 10,
+       "threads_reported": 10,
+       "cpu_over_wall": 8.707992151179994,
+       "effective_cores": 9,
+       "cpu_seconds": 0.5667756396161548
+      },
+      "gpt2-tt:1t": {
+       "tool": "tiktoken",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "gpt2-tt",
+       "mode": "throughput",
+       "threads": "1",
+       "threads_requested": 1,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "1",
+       "tokens": 26472116,
+       "bytes": 119999895,
+       "docs": 1819,
+       "seconds": 8.47500995900009,
+       "runs": [
+        8.34169304199986,
+        8.523829666999973,
+        8.675558665999688,
+        8.469674625000152,
+        8.47500995900009
+       ],
+       "mb_per_s": 14.159263007421643,
+       "tokens_per_s": 3123549.839830898,
+       "threads_used": 1,
+       "threads_reported": 1,
+       "cpu_over_wall": 0.9978158095917788,
+       "effective_cores": 1,
+       "cpu_seconds": 8.456498923538064
+      },
+      "gpt2-tt:all": {
+       "tool": "tiktoken",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "gpt2-tt",
+       "mode": "throughput",
+       "threads": "10",
+       "threads_requested": 10,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "10",
+       "tokens": 26472116,
+       "bytes": 119999895,
+       "docs": 1819,
+       "seconds": 2.227528708999671,
+       "runs": [
+        2.7172524170000543,
+        2.135231209000267,
+        2.220289665999644,
+        2.227528708999671,
+        2.3782947909999166
+       ],
+       "mb_per_s": 53.8713124168393,
+       "tokens_per_s": 11884073.993321497,
+       "threads_used": 10,
+       "threads_reported": 10,
+       "cpu_over_wall": 8.14600499948155,
+       "effective_cores": 8,
+       "cpu_seconds": 18.14546
+      }
+     },
+     "plasma_cli_count_seconds": 1.0504599160003636,
+     "_ratios": {
+      "single": 0.6557405974551563,
+      "multi": 0.5953334072685625,
+      "single_rival": "gpt2-json:1t:count",
+      "multi_rival": "gpt2-json:all:count"
+     }
+    },
+    "cl100k": {
+     "load_avg": [
+      7.349609375,
+      4.748046875,
+      4.47216796875
+     ],
+     "plasma_1t": {
+      "tokens": 26711649,
+      "bytes": 119999895,
+      "docs": 1819,
+      "seconds": 0.814396625,
+      "runs": [
+       0.843585667,
+       0.816149959,
+       0.813439041,
+       0.814396625,
+       0.805622626
+      ],
+      "mb_per_s": 147.34822237260622,
+      "tokens_per_s": 32799312.00598971,
+      "threads_used": 1
+     },
+     "plasma_all": {
+      "tokens": 26711649,
+      "bytes": 119999895,
+      "docs": 1819,
+      "seconds": 0.088502416,
+      "runs": [
+       0.095182625,
+       0.085580375,
+       0.088502416,
+       0.088568042,
+       0.086019125
+      ],
+      "mb_per_s": 1355.894001808945,
+      "tokens_per_s": 301818302.90373087,
+      "threads_used": 10
+     },
+     "all_core_threads": 10,
+     "rivals": {
+      "cl100k:1t": {
+       "tool": "tiktoken",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "cl100k",
+       "mode": "throughput",
+       "threads": "1",
+       "threads_requested": 1,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "1",
+       "tokens": 26711649,
+       "bytes": 119999895,
+       "docs": 1819,
+       "seconds": 9.843884458000048,
+       "runs": [
+        9.785633334000067,
+        9.843884458000048,
+        9.713656041999911,
+        9.888766499999747,
+        10.650416082999982
+       ],
+       "mb_per_s": 12.19029901376758,
+       "tokens_per_s": 2713527.2781764166,
+       "threads_used": 1,
+       "threads_reported": 1,
+       "cpu_over_wall": 1.0013518588171904,
+       "effective_cores": 1,
+       "cpu_seconds": 9.857191999999998
+      },
+      "cl100k:all": {
+       "tool": "tiktoken",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "cl100k",
+       "mode": "throughput",
+       "threads": "10",
+       "threads_requested": 10,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "10",
+       "tokens": 26711649,
+       "bytes": 119999895,
+       "docs": 1819,
+       "seconds": 2.6162375839999186,
+       "runs": [
+        2.705283541999961,
+        2.5910997499995574,
+        2.6874725830002717,
+        2.6162375839999186,
+        2.6146213330002865
+       ],
+       "mb_per_s": 45.86735384197574,
+       "tokens_per_s": 10209947.736918082,
+       "threads_used": 10,
+       "threads_reported": 10,
+       "cpu_over_wall": 8.184308612589545,
+       "effective_cores": 8,
+       "cpu_seconds": 21.412095791310996
+      },
+      "cl100k-hf:1t": {
+       "tool": "hf-tokenizers",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "cl100k-hf",
+       "mode": "throughput",
+       "threads": "1",
+       "threads_requested": 1,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "1",
+       "tokens": 26711649,
+       "bytes": 119999895,
+       "docs": 1819,
+       "seconds": 1.054516958000022,
+       "runs": [
+        1.0357324169999629,
+        1.0805197089998728,
+        1.054516958000022,
+        1.1182355000000825,
+        1.0343338330003462
+       ],
+       "mb_per_s": 113.79607894366123,
+       "tokens_per_s": 25330696.483687505,
+       "threads_used": 1,
+       "threads_reported": 1,
+       "cpu_over_wall": 0.9907332376915441,
+       "effective_cores": 1,
+       "cpu_seconds": 1.0447449999999998
+      },
+      "cl100k-hf:all": {
+       "tool": "hf-tokenizers",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "cl100k-hf",
+       "mode": "throughput",
+       "threads": "10",
+       "threads_requested": 10,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "10",
+       "tokens": 26711649,
+       "bytes": 119999895,
+       "docs": 1819,
+       "seconds": 0.5261905829997886,
+       "runs": [
+        0.5190088750000541,
+        0.5261905829997886,
+        0.5309075830000438,
+        0.5238500420000491,
+        0.527916500000174
+       ],
+       "mb_per_s": 228.05405280323728,
+       "tokens_per_s": 50764209.5145795,
+       "threads_used": 10,
+       "threads_reported": 10,
+       "cpu_over_wall": 2.094559558350301,
+       "effective_cores": 2,
+       "cpu_seconds": 1.1021375151361246
+      },
+      "cl100k-hf:1t:count": {
+       "tool": "hf-tokenizers",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "cl100k-hf",
+       "mode": "throughput",
+       "threads": "1",
+       "threads_requested": 1,
+       "variant": "count_only",
+       "env_RAYON_NUM_THREADS": "1",
+       "tokens": 26711649,
+       "bytes": 119999895,
+       "docs": 1819,
+       "seconds": 0.6670769999996082,
+       "runs": [
+        0.6546045420000155,
+        0.6783601249999265,
+        0.6670769999996082,
+        0.637555834000068,
+        0.7787945000000036
+       ],
+       "mb_per_s": 179.88912074628635,
+       "tokens_per_s": 40042827.13991891,
+       "threads_used": 1,
+       "threads_reported": 1,
+       "cpu_over_wall": 0.9740140177640028,
+       "effective_cores": 1,
+       "cpu_seconds": 0.6497423489275761
+      },
+      "cl100k-hf:all:count": {
+       "tool": "hf-tokenizers",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "cl100k-hf",
+       "mode": "throughput",
+       "threads": "10",
+       "threads_requested": 10,
+       "variant": "count_only",
+       "env_RAYON_NUM_THREADS": "10",
+       "tokens": 26711649,
+       "bytes": 119999895,
+       "docs": 1819,
+       "seconds": 0.10823395799980062,
+       "runs": [
+        0.11592479099999764,
+        0.10020816699989155,
+        0.10823395799980062,
+        0.11938537500009261,
+        0.09979337499999019
+       ],
+       "mb_per_s": 1108.7083685900227,
+       "tokens_per_s": 246795455.8221848,
+       "threads_used": 10,
+       "threads_reported": 10,
+       "cpu_over_wall": 6.464736326110231,
+       "effective_cores": 6,
+       "cpu_seconds": 0.6997040000000001
+      }
+     },
+     "plasma_cli_count_seconds": 1.1855221660002826,
+     "_ratios": {
+      "single": 0.8191058011808537,
+      "multi": 1.2229491904469663,
+      "single_rival": "cl100k-hf:1t:count",
+      "multi_rival": "cl100k-hf:all:count"
+     }
+    },
+    "o200k": {
+     "load_avg": [
+      8.4228515625,
+      5.421875,
+      4.734375
+     ],
+     "plasma_1t": {
+      "tokens": 26478023,
+      "bytes": 119999895,
+      "docs": 1819,
+      "seconds": 0.988731957,
+      "runs": [
+       0.988731957,
+       1.005947666,
+       1.005211626,
+       0.960652917,
+       0.949347499
+      ],
+      "mb_per_s": 121.36746885789188,
+      "tokens_per_s": 26779778.697898403,
+      "threads_used": 1
+     },
+     "plasma_all": {
+      "tokens": 26478023,
+      "bytes": 119999895,
+      "docs": 1819,
+      "seconds": 0.104880875,
+      "runs": [
+       0.113969917,
+       0.104880875,
+       0.102448499,
+       0.102791292,
+       0.105470916
+      ],
+      "mb_per_s": 1144.154213053619,
+      "tokens_per_s": 252458067.30731413,
+      "threads_used": 10
+     },
+     "all_core_threads": 10,
+     "rivals": {
+      "o200k:1t": {
+       "tool": "tiktoken",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "o200k",
+       "mode": "throughput",
+       "threads": "1",
+       "threads_requested": 1,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "1",
+       "tokens": 26478023,
+       "bytes": 119999895,
+       "docs": 1819,
+       "seconds": 7.324573999999757,
+       "runs": [
+        7.436347249999926,
+        7.335250832999918,
+        7.324573999999757,
+        7.3034651250000024,
+        7.300025749999804
+       ],
+       "mb_per_s": 16.383191022440894,
+       "tokens_per_s": 3614957.4023009227,
+       "threads_used": 1,
+       "threads_reported": 1,
+       "cpu_over_wall": 0.9954124495854278,
+       "effective_cores": 1,
+       "cpu_seconds": 7.2909721475094935
+      },
+      "o200k:all": {
+       "tool": "tiktoken",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "o200k",
+       "mode": "throughput",
+       "threads": "10",
+       "threads_requested": 10,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "10",
+       "tokens": 26478023,
+       "bytes": 119999895,
+       "docs": 1819,
+       "seconds": 1.7765627500002665,
+       "runs": [
+        1.8177050829999644,
+        1.711521791999985,
+        1.7765627500002665,
+        1.707404249999854,
+        1.9158048330000383
+       ],
+       "mb_per_s": 67.54610553439893,
+       "tokens_per_s": 14904074.173566923,
+       "threads_used": 10,
+       "threads_reported": 10,
+       "cpu_over_wall": 7.69959996860518,
+       "effective_cores": 8,
+       "cpu_seconds": 13.678822494127184
+      },
+      "o200k-hf:1t": {
+       "tool": "hf-tokenizers",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "o200k-hf",
+       "mode": "throughput",
+       "threads": "1",
+       "threads_requested": 1,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "1",
+       "tokens": 26478023,
+       "bytes": 119999895,
+       "docs": 1819,
+       "seconds": 1.2179762499999924,
+       "runs": [
+        1.2070740839999416,
+        1.2173386250001386,
+        1.2179762499999924,
+        1.2220518750000338,
+        1.2598992080002063
+       ],
+       "mb_per_s": 98.52400241794595,
+       "tokens_per_s": 21739359.039226063,
+       "threads_used": 1,
+       "threads_reported": 1,
+       "cpu_over_wall": 0.9950932951278879,
+       "effective_cores": 1,
+       "cpu_seconds": 1.2120000000000006
+      },
+      "o200k-hf:all": {
+       "tool": "hf-tokenizers",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "o200k-hf",
+       "mode": "throughput",
+       "threads": "10",
+       "threads_requested": 10,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "10",
+       "tokens": 26478023,
+       "bytes": 119999895,
+       "docs": 1819,
+       "seconds": 0.5212735410000278,
+       "runs": [
+        0.5180472089996329,
+        0.5214315419998456,
+        0.5162396659998194,
+        0.5212735410000278,
+        0.5244697079997422
+       ],
+       "mb_per_s": 230.20522923490108,
+       "tokens_per_s": 50794872.39886321,
+       "threads_used": 10,
+       "threads_reported": 10,
+       "cpu_over_wall": 2.3324825256655517,
+       "effective_cores": 2,
+       "cpu_seconds": 1.2158614254743703
+      },
+      "o200k-hf:1t:count": {
+       "tool": "hf-tokenizers",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "o200k-hf",
+       "mode": "throughput",
+       "threads": "1",
+       "threads_requested": 1,
+       "variant": "count_only",
+       "env_RAYON_NUM_THREADS": "1",
+       "tokens": 26478023,
+       "bytes": 119999895,
+       "docs": 1819,
+       "seconds": 0.8255930410000474,
+       "runs": [
+        0.8255930410000474,
+        0.8211183330004133,
+        0.8472950830000627,
+        0.8718542500000694,
+        0.8088918749999721
+       ],
+       "mb_per_s": 145.34993518676364,
+       "tokens_per_s": 32071519.12027621,
+       "threads_used": 1,
+       "threads_reported": 1,
+       "cpu_over_wall": 0.994475436718165,
+       "effective_cores": 1,
+       "cpu_seconds": 0.821032
+      },
+      "o200k-hf:all:count": {
+       "tool": "hf-tokenizers",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "o200k-hf",
+       "mode": "throughput",
+       "threads": "10",
+       "threads_requested": 10,
+       "variant": "count_only",
+       "env_RAYON_NUM_THREADS": "10",
+       "tokens": 26478023,
+       "bytes": 119999895,
+       "docs": 1819,
+       "seconds": 0.09645391700041728,
+       "runs": [
+        0.10513991700008773,
+        0.09389279100014392,
+        0.09603550000019823,
+        0.09645391700041728,
+        0.10021812500008309
+       ],
+       "mb_per_s": 1244.116348322908,
+       "tokens_per_s": 274514750.9134901,
+       "threads_used": 10,
+       "threads_reported": 10,
+       "cpu_over_wall": 7.917304177462241,
+       "effective_cores": 8,
+       "cpu_seconds": 0.763655
+      }
+     },
+     "plasma_cli_count_seconds": 1.1970064999995884,
+     "_ratios": {
+      "single": 0.8350018780671893,
+      "multi": 0.9196521005418506,
+      "single_rival": "o200k-hf:1t:count",
+      "multi_rival": "o200k-hf:all:count"
+     }
+    },
+    "llama3": {
+     "load_avg": [
+      5.48046875,
+      5.1171875,
+      4.6728515625
+     ],
+     "plasma_1t": {
+      "tokens": 26687849,
+      "bytes": 119999895,
+      "docs": 1819,
+      "seconds": 0.920599709,
+      "runs": [
+       0.926019208,
+       0.920599709,
+       0.913791917,
+       0.925143,
+       0.9100735
+      ],
+      "mb_per_s": 130.3496990351536,
+      "tokens_per_s": 28989634.407976985,
+      "threads_used": 1
+     },
+     "plasma_all": {
+      "tokens": 26687849,
+      "bytes": 119999895,
+      "docs": 1819,
+      "seconds": 0.100319375,
+      "runs": [
+       0.110695457,
+       0.100319375,
+       0.094934543,
+       0.100834584,
+       0.094940167
+      ],
+      "mb_per_s": 1196.1786544224383,
+      "tokens_per_s": 266028860.32732958,
+      "threads_used": 10
+     },
+     "all_core_threads": 10,
+     "rivals": {
+      "llama3:1t": {
+       "tool": "hf-tokenizers",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "llama3",
+       "mode": "throughput",
+       "threads": "1",
+       "threads_requested": 1,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "1",
+       "tokens": 26687849,
+       "bytes": 119999895,
+       "docs": 1819,
+       "seconds": 1.0865159999998468,
+       "runs": [
+        1.0794909579999512,
+        1.0379518330000792,
+        1.1000447920000624,
+        1.092374374999963,
+        1.0865159999998468
+       ],
+       "mb_per_s": 110.4446644136091,
+       "tokens_per_s": 24562775.88181284,
+       "threads_used": 1,
+       "threads_reported": 1,
+       "cpu_over_wall": 0.9974181241664851,
+       "effective_cores": 1,
+       "cpu_seconds": 1.08371075059672
+      },
+      "llama3:all": {
+       "tool": "hf-tokenizers",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "llama3",
+       "mode": "throughput",
+       "threads": "10",
+       "threads_requested": 10,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "10",
+       "tokens": 26687849,
+       "bytes": 119999895,
+       "docs": 1819,
+       "seconds": 0.5127692080000088,
+       "runs": [
+        0.5127692080000088,
+        0.5065833339999699,
+        0.5043685420000656,
+        0.6067968749998727,
+        0.5163138749999234
+       ],
+       "mb_per_s": 234.02320796142254,
+       "tokens_per_s": 52046512.51211547,
+       "threads_used": 10,
+       "threads_reported": 10,
+       "cpu_over_wall": 2.1937311863511417,
+       "effective_cores": 2,
+       "cpu_seconds": 1.1248778029901947
+      },
+      "llama3:1t:count": {
+       "tool": "hf-tokenizers",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "llama3",
+       "mode": "throughput",
+       "threads": "1",
+       "threads_requested": 1,
+       "variant": "count_only",
+       "env_RAYON_NUM_THREADS": "1",
+       "tokens": 26687849,
+       "bytes": 119999895,
+       "docs": 1819,
+       "seconds": 0.7054173330002413,
+       "runs": [
+        0.691090124999846,
+        0.7054490410000653,
+        0.6886644589999378,
+        0.7054173330002413,
+        0.7126374580002448
+       ],
+       "mb_per_s": 170.11191728111243,
+       "tokens_per_s": 37832709.449444264,
+       "threads_used": 1,
+       "threads_reported": 1,
+       "cpu_over_wall": 0.9950470681835328,
+       "effective_cores": 1,
+       "cpu_seconds": 0.7019234490477371
+      },
+      "llama3:all:count": {
+       "tool": "hf-tokenizers",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "llama3",
+       "mode": "throughput",
+       "threads": "10",
+       "threads_requested": 10,
+       "variant": "count_only",
+       "env_RAYON_NUM_THREADS": "10",
+       "tokens": 26687849,
+       "bytes": 119999895,
+       "docs": 1819,
+       "seconds": 0.09999800000014147,
+       "runs": [
+        0.09999800000014147,
+        0.09194979199992304,
+        0.08998454199991102,
+        0.11607491699987804,
+        0.10950508299993089
+       ],
+       "mb_per_s": 1200.0229504573115,
+       "tokens_per_s": 266883827.67617595,
+       "threads_used": 10,
+       "threads_reported": 10,
+       "cpu_over_wall": 7.098701974029436,
+       "effective_cores": 7,
+       "cpu_seconds": 0.7098559999999998
+      }
+     },
+     "plasma_cli_count_seconds": 1.2429422079999313,
+     "_ratios": {
+      "single": 0.7662584792325209,
+      "multi": 0.9967964812394562,
+      "single_rival": "llama3:1t:count",
+      "multi_rival": "llama3:all:count"
+     }
+    },
+    "qwen2.5": {
+     "load_avg": [
+      5.3603515625,
+      5.13525390625,
+      4.69189453125
+     ],
+     "plasma_1t": {
+      "tokens": 27617402,
+      "bytes": 119999895,
+      "docs": 1819,
+      "seconds": 0.972022791,
+      "runs": [
+       0.973514334,
+       0.962090625,
+       0.92696025,
+       0.972022791,
+       1.016974583
+      ],
+      "mb_per_s": 123.45378741227478,
+      "tokens_per_s": 28412298.822322574,
+      "threads_used": 1
+     },
+     "plasma_all": {
+      "tokens": 27617402,
+      "bytes": 119999895,
+      "docs": 1819,
+      "seconds": 0.100941833,
+      "runs": [
+       0.12082325,
+       0.106262291,
+       0.097122792,
+       0.096804833,
+       0.100941833
+      ],
+      "mb_per_s": 1188.802416536264,
+      "tokens_per_s": 273597191.36465454,
+      "threads_used": 10
+     },
+     "all_core_threads": 10,
+     "rivals": {
+      "qwen2.5:1t": {
+       "tool": "hf-tokenizers",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "qwen2.5",
+       "mode": "throughput",
+       "threads": "1",
+       "threads_requested": 1,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "1",
+       "tokens": 27617402,
+       "bytes": 119999895,
+       "docs": 1819,
+       "seconds": 1.2056234159999804,
+       "runs": [
+        1.1858757079999123,
+        1.1984612920000473,
+        1.237917207999999,
+        1.2056234159999804,
+        1.2130447089998597
+       ],
+       "mb_per_s": 99.53348069344561,
+       "tokens_per_s": 22907154.616844676,
+       "threads_used": 1,
+       "threads_reported": 1,
+       "cpu_over_wall": 0.9908151949829248,
+       "effective_cores": 1,
+       "cpu_seconds": 1.1945500000000004
+      },
+      "qwen2.5:all": {
+       "tool": "hf-tokenizers",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "qwen2.5",
+       "mode": "throughput",
+       "threads": "10",
+       "threads_requested": 10,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "10",
+       "tokens": 27617402,
+       "bytes": 119999895,
+       "docs": 1819,
+       "seconds": 0.544330125000215,
+       "runs": [
+        0.5253415839997615,
+        0.5303845419998652,
+        0.544330125000215,
+        0.5502172090000386,
+        0.5469190409999101
+       ],
+       "mb_per_s": 220.4542601788806,
+       "tokens_per_s": 50736493.777538195,
+       "threads_used": 10,
+       "threads_reported": 10,
+       "cpu_over_wall": 2.2156756435251923,
+       "effective_cores": 2,
+       "cpu_seconds": 1.2060589999999998
+      },
+      "qwen2.5:1t:count": {
+       "tool": "hf-tokenizers",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "qwen2.5",
+       "mode": "throughput",
+       "threads": "1",
+       "threads_requested": 1,
+       "variant": "count_only",
+       "env_RAYON_NUM_THREADS": "1",
+       "tokens": 27617402,
+       "bytes": 119999895,
+       "docs": 1819,
+       "seconds": 0.7842892500002563,
+       "runs": [
+        0.7842892500002563,
+        0.7710072089998903,
+        0.8142127080000137,
+        0.7630232500000602,
+        0.8070490000000063
+       ],
+       "mb_per_s": 153.00464082602278,
+       "tokens_per_s": 35213286.424607985,
+       "threads_used": 1,
+       "threads_reported": 1,
+       "cpu_over_wall": 0.9909284778167476,
+       "effective_cores": 1,
+       "cpu_seconds": 0.7771745526707926
+      },
+      "qwen2.5:all:count": {
+       "tool": "hf-tokenizers",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "qwen2.5",
+       "mode": "throughput",
+       "threads": "10",
+       "threads_requested": 10,
+       "variant": "count_only",
+       "env_RAYON_NUM_THREADS": "10",
+       "tokens": 27617402,
+       "bytes": 119999895,
+       "docs": 1819,
+       "seconds": 0.11874483300016436,
+       "runs": [
+        0.13477270800012775,
+        0.11874483300016436,
+        0.09851054199998543,
+        0.12986870800023098,
+        0.10118050000028234
+       ],
+       "mb_per_s": 1010.5694030479111,
+       "tokens_per_s": 232577715.61278605,
+       "threads_used": 10,
+       "threads_reported": 10,
+       "cpu_over_wall": 6.6377119752141915,
+       "effective_cores": 7,
+       "cpu_seconds": 0.7881940000000003
+      }
+     },
+     "plasma_cli_count_seconds": 1.150109749999956,
+     "_ratios": {
+      "single": 0.8068630254990146,
+      "multi": 1.1763688995043746,
+      "single_rival": "qwen2.5:1t:count",
+      "multi_rival": "qwen2.5:all:count"
+     }
+    }
+   },
+   "latency": {
+    "gpt2-json": {
+     "load_avg": [
+      5.15283203125,
+      5.11767578125,
+      4.70068359375
+     ],
+     "plasma": {
+      "calls": 20000,
+      "p50_us": 7.291,
+      "p99_us": 37.167,
+      "mean_us": 9.3350323
+     },
+     "rivals": {
+      "gpt2-json": {
+       "tool": "hf-tokenizers",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "gpt2-json",
+       "mode": "latency",
+       "threads": "1",
+       "threads_requested": 1,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "1",
+       "calls": 20000,
+       "p50_us": 8.0,
+       "p99_us": 24.625,
+       "mean_us": 8.8991599,
+       "prompt_bytes": 1002.88825
+      },
+      "gpt2-tt": {
+       "tool": "tiktoken",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "gpt2-tt",
+       "mode": "latency",
+       "threads": "1",
+       "threads_requested": 1,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "1",
+       "calls": 20000,
+       "p50_us": 56.083,
+       "p99_us": 131.584,
+       "mean_us": 60.70715785,
+       "prompt_bytes": 1002.88825
+      }
+     }
+    },
+    "gpt2-tt": {
+     "load_avg": [
+      5.15283203125,
+      5.11767578125,
+      4.70068359375
+     ],
+     "plasma": {
+      "calls": 20000,
+      "p50_us": 5.583,
+      "p99_us": 20.625,
+      "mean_us": 6.520773
+     },
+     "rivals": {
+      "gpt2-json": {
+       "tool": "hf-tokenizers",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "gpt2-json",
+       "mode": "latency",
+       "threads": "1",
+       "threads_requested": 1,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "1",
+       "calls": 20000,
+       "p50_us": 7.75,
+       "p99_us": 17.875,
+       "mean_us": 8.27470095,
+       "prompt_bytes": 1002.88825
+      },
+      "gpt2-tt": {
+       "tool": "tiktoken",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "gpt2-tt",
+       "mode": "latency",
+       "threads": "1",
+       "threads_requested": 1,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "1",
+       "calls": 20000,
+       "p50_us": 55.584,
+       "p99_us": 100.625,
+       "mean_us": 57.385360500000004,
+       "prompt_bytes": 1002.88825
+      }
+     }
+    },
+    "cl100k": {
+     "load_avg": [
+      5.15283203125,
+      5.11767578125,
+      4.70068359375
+     ],
+     "plasma": {
+      "calls": 20000,
+      "p50_us": 5.5,
+      "p99_us": 17.292,
+      "mean_us": 6.245625850000001
+     },
+     "rivals": {
+      "cl100k": {
+       "tool": "tiktoken",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "cl100k",
+       "mode": "latency",
+       "threads": "1",
+       "threads_requested": 1,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "1",
+       "calls": 20000,
+       "p50_us": 64.542,
+       "p99_us": 99.666,
+       "mean_us": 66.00109725,
+       "prompt_bytes": 1002.88825
+      },
+      "cl100k-hf": {
+       "tool": "hf-tokenizers",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "cl100k-hf",
+       "mode": "latency",
+       "threads": "1",
+       "threads_requested": 1,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "1",
+       "calls": 20000,
+       "p50_us": 7.958,
+       "p99_us": 13.625,
+       "mean_us": 8.205247400000001,
+       "prompt_bytes": 1002.88825
+      }
+     }
+    },
+    "o200k": {
+     "load_avg": [
+      4.89990234375,
+      5.0654296875,
+      4.6845703125
+     ],
+     "plasma": {
+      "calls": 20000,
+      "p50_us": 6.625,
+      "p99_us": 20.25,
+      "mean_us": 7.485155
+     },
+     "rivals": {
+      "o200k": {
+       "tool": "tiktoken",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "o200k",
+       "mode": "latency",
+       "threads": "1",
+       "threads_requested": 1,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "1",
+       "calls": 20000,
+       "p50_us": 48.958,
+       "p99_us": 77.0,
+       "mean_us": 50.178912450000006,
+       "prompt_bytes": 1002.88825
+      },
+      "o200k-hf": {
+       "tool": "hf-tokenizers",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "o200k-hf",
+       "mode": "latency",
+       "threads": "1",
+       "threads_requested": 1,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "1",
+       "calls": 20000,
+       "p50_us": 9.209,
+       "p99_us": 15.166,
+       "mean_us": 9.48785975,
+       "prompt_bytes": 1002.88825
+      }
+     }
+    },
+    "llama3": {
+     "load_avg": [
+      4.82763671875,
+      5.04736328125,
+      4.68017578125
+     ],
+     "plasma": {
+      "calls": 20000,
+      "p50_us": 6.959,
+      "p99_us": 23.208,
+      "mean_us": 7.9830388999999995
+     },
+     "rivals": {
+      "llama3": {
+       "tool": "hf-tokenizers",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "llama3",
+       "mode": "latency",
+       "threads": "1",
+       "threads_requested": 1,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "1",
+       "calls": 20000,
+       "p50_us": 7.958,
+       "p99_us": 12.667,
+       "mean_us": 8.2132048,
+       "prompt_bytes": 1002.88825
+      }
+     }
+    },
+    "qwen2.5": {
+     "load_avg": [
+      4.82763671875,
+      5.04736328125,
+      4.68017578125
+     ],
+     "plasma": {
+      "calls": 20000,
+      "p50_us": 6.916,
+      "p99_us": 19.666,
+      "mean_us": 7.697589700000001
+     },
+     "rivals": {
+      "qwen2.5": {
+       "tool": "hf-tokenizers",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "qwen2.5",
+       "mode": "latency",
+       "threads": "1",
+       "threads_requested": 1,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "1",
+       "calls": 20000,
+       "p50_us": 8.5,
+       "p99_us": 14.959,
+       "mean_us": 8.76796075,
+       "prompt_bytes": 1002.88825
+      }
+     }
+    }
+   },
+   "load": {
+    "gpt2-json": {
+     "plasma": {
+      "seconds": 0.010212166,
+      "runs": [
+       0.009941208,
+       0.01087425,
+       0.010212166,
+       0.0098765,
+       0.010737042,
+       0.010005959,
+       0.01045125
+      ]
+     },
+     "rivals": {
+      "gpt2-json": {
+       "tool": "hf-tokenizers",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "gpt2-json",
+       "mode": "load",
+       "threads": "1",
+       "threads_requested": 1,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "1",
+       "seconds": 0.11407091599994601,
+       "runs": [
+        0.11469137499989301,
+        0.11099979099981283,
+        0.12683579199983797,
+        0.11279395800011116,
+        0.11217229199974099,
+        0.11407091599994601,
+        0.11761179199993421
+       ],
+       "cpu_over_wall": 0.9976332242892757
+      },
+      "gpt2-tt": {
+       "tool": "tiktoken",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "gpt2-tt",
+       "mode": "load",
+       "threads": "1",
+       "threads_requested": 1,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "1",
+       "seconds": 0.0436890000000858,
+       "runs": [
+        0.043202500000006694,
+        0.042875957999967795,
+        0.0436890000000858,
+        0.04327987499982555,
+        0.04487250000011045,
+        0.04504029100007756,
+        0.044176708000122744
+       ],
+       "cpu_over_wall": 0.9974381857658788
+      }
+     }
+    },
+    "gpt2-tt": {
+     "plasma": {
+      "seconds": 0.006778792,
+      "runs": [
+       0.007437167,
+       0.006778792,
+       0.006494542,
+       0.007321708,
+       0.006442,
+       0.0077805,
+       0.006096417
+      ]
+     },
+     "rivals": {
+      "gpt2-json": {
+       "tool": "hf-tokenizers",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "gpt2-json",
+       "mode": "load",
+       "threads": "1",
+       "threads_requested": 1,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "1",
+       "seconds": 0.11351904200000718,
+       "runs": [
+        0.11726779099990381,
+        0.11351904200000718,
+        0.11141670899996825,
+        0.11441537499968035,
+        0.11254037500020786,
+        0.11244974999999613,
+        0.11452116600003137
+       ],
+       "cpu_over_wall": 0.9954928331760845
+      },
+      "gpt2-tt": {
+       "tool": "tiktoken",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "gpt2-tt",
+       "mode": "load",
+       "threads": "1",
+       "threads_requested": 1,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "1",
+       "seconds": 0.04366745799961791,
+       "runs": [
+        0.0425062499998603,
+        0.04383570800018788,
+        0.0431727499999397,
+        0.04371925000032206,
+        0.04366745799961791,
+        0.04337725000004866,
+        0.04380391700033215
+       ],
+       "cpu_over_wall": 0.9977349878093116
+      }
+     }
+    },
+    "cl100k": {
+     "plasma": {
+      "seconds": 0.00940275,
+      "runs": [
+       0.009839584,
+       0.00993125,
+       0.008913542,
+       0.00940275,
+       0.008988083,
+       0.008967916,
+       0.010129417
+      ]
+     },
+     "rivals": {
+      "cl100k": {
+       "tool": "tiktoken",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "cl100k",
+       "mode": "load",
+       "threads": "1",
+       "threads_requested": 1,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "1",
+       "seconds": 0.09000500000001921,
+       "runs": [
+        0.0898537920002127,
+        0.09063812499971391,
+        0.09000500000001921,
+        0.09042262499997378,
+        0.09399149999990186,
+        0.08776304200000595,
+        0.08721541599970806
+       ],
+       "cpu_over_wall": 0.997122382089671
+      },
+      "cl100k-hf": {
+       "tool": "hf-tokenizers",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "cl100k-hf",
+       "mode": "load",
+       "threads": "1",
+       "threads_requested": 1,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "1",
+       "seconds": 0.25076404199990066,
+       "runs": [
+        0.2563886249999996,
+        0.2545312499996726,
+        0.24672166599975753,
+        0.24902045799990447,
+        0.25076404199990066,
+        0.24853587500001595,
+        0.25126012500004435
+       ],
+       "cpu_over_wall": 0.9979943093675273
+      }
+     }
+    },
+    "o200k": {
+     "plasma": {
+      "seconds": 0.014832,
+      "runs": [
+       0.015097041,
+       0.014514958,
+       0.014832,
+       0.015411292,
+       0.015106083,
+       0.014768125,
+       0.014392625
+      ]
+     },
+     "rivals": {
+      "o200k": {
+       "tool": "tiktoken",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "o200k",
+       "mode": "load",
+       "threads": "1",
+       "threads_requested": 1,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "1",
+       "seconds": 0.1913021249997655,
+       "runs": [
+        0.1976937090003048,
+        0.1896702499998355,
+        0.18835900000021866,
+        0.18437641599985,
+        0.1913021249997655,
+        0.19318491700005325,
+        0.19211779199986267
+       ],
+       "cpu_over_wall": 0.9983562584361636
+      },
+      "o200k-hf": {
+       "tool": "hf-tokenizers",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "o200k-hf",
+       "mode": "load",
+       "threads": "1",
+       "threads_requested": 1,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "1",
+       "seconds": 0.5957296249998763,
+       "runs": [
+        0.5977299169999242,
+        0.5976375830000507,
+        0.5923571670000456,
+        0.5922966659995836,
+        0.5957969999999477,
+        0.5957296249998763,
+        0.5724091250003767
+       ],
+       "cpu_over_wall": 0.9962638281160394
+      }
+     }
+    },
+    "llama3": {
+     "plasma": {
+      "seconds": 0.01809925,
+      "runs": [
+       0.018128667,
+       0.018215625,
+       0.018094541,
+       0.0180135,
+       0.01809925,
+       0.0182785,
+       0.017980959
+      ]
+     },
+     "rivals": {
+      "llama3": {
+       "tool": "hf-tokenizers",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "llama3",
+       "mode": "load",
+       "threads": "1",
+       "threads_requested": 1,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "1",
+       "seconds": 0.41974583399996845,
+       "runs": [
+        0.4399096249999275,
+        0.4348237079998398,
+        0.421217125000112,
+        0.41931591599995954,
+        0.41974583399996845,
+        0.41905724999969607,
+        0.4182805829996141
+       ],
+       "cpu_over_wall": 0.9964839817803447
+      }
+     }
+    },
+    "qwen2.5": {
+     "plasma": {
+      "seconds": 0.016906167,
+      "runs": [
+       0.018257959,
+       0.017905167,
+       0.017342375,
+       0.016825125,
+       0.016656333,
+       0.016906167,
+       0.01675125
+      ]
+     },
+     "rivals": {
+      "qwen2.5": {
+       "tool": "hf-tokenizers",
+       "versions": {
+        "tokenizers": "1.0.1",
+        "tiktoken": "0.14.0"
+       },
+       "vocab": "qwen2.5",
+       "mode": "load",
+       "threads": "1",
+       "threads_requested": 1,
+       "variant": "ids",
+       "env_RAYON_NUM_THREADS": "1",
+       "seconds": 0.3921386659999371,
+       "runs": [
+        0.3956438340001114,
+        0.3835132499998508,
+        0.3692473340001925,
+        0.3921386659999371,
+        0.40900933300008546,
+        0.38678545800030406,
+        0.399266291999993
+       ],
+       "cpu_over_wall": 0.997041103855815
+      }
+     }
+    }
+   },
+   "memory": {
+    "gpt2-json": {
+     "rivals": {
+      "gpt2-json:1t": [
+       678903808,
+       1.3513977920001707
+      ],
+      "gpt2-json:all": [
+       775241728,
+       0.855544208000083
+      ],
+      "gpt2-tt:1t": [
+       1095942144,
+       8.044183791999785
+      ],
+      "gpt2-tt:all": [
+       1160986624,
+       2.9991467079998984
+      ]
+     },
+     "plasma_1t": [
+      316653568,
+      0.8593252499999835
+     ],
+     "plasma_all": [
+      352911360,
+      0.15374091600006068
+     ]
+    },
+    "gpt2-tt": {
+     "rivals": {
+      "gpt2-json:1t": [
+       683196416,
+       1.4133882080000149
+      ],
+      "gpt2-json:all": [
+       770539520,
+       0.8874405829997158
+      ],
+      "gpt2-tt:1t": [
+       1096302592,
+       8.625799124999958
+      ],
+      "gpt2-tt:all": [
+       1163051008,
+       2.9023679169999923
+      ]
+     },
+     "plasma_1t": [
+      291471360,
+      0.908029040999736
+     ],
+     "plasma_all": [
+      323108864,
+      0.1844350830001531
+     ]
+    },
+    "cl100k": {
+     "rivals": {
+      "cl100k:1t": [
+       1116913664,
+       9.702902125000037
+      ],
+      "cl100k:all": [
+       1154334720,
+       3.485117167000226
+      ],
+      "cl100k-hf:1t": [
+       719110144,
+       1.6135564579999482
+      ],
+      "cl100k-hf:all": [
+       814268416,
+       1.0720514579998053
+      ]
+     },
+     "plasma_1t": [
+      303513600,
+      1.0006519580001623
+     ],
+     "plasma_all": [
+      336150528,
+      0.16435645900037343
+     ]
+    },
+    "o200k": {
+     "rivals": {
+      "o200k:1t": [
+       1152499712,
+       7.29228808300013
+      ],
+      "o200k:all": [
+       1233879040,
+       2.1378765839999687
+      ],
+      "o200k-hf:1t": [
+       768098304,
+       2.111338708999938
+      ],
+      "o200k-hf:all": [
+       850673664,
+       1.4326344590003828
+      ]
+     },
+     "plasma_1t": [
+      328253440,
+      1.1681512499999371
+     ],
+     "plasma_all": [
+      360988672,
+      0.20764870799985147
+     ]
+    },
+    "llama3": {
+     "rivals": {
+      "llama3:1t": [
+       781467648,
+       1.9115671669997027
+      ],
+      "llama3:all": [
+       884916224,
+       1.2642832909996287
+      ]
+     },
+     "plasma_1t": [
+      331431936,
+      1.152160042000105
+     ],
+     "plasma_all": [
+      361857024,
+      0.26112558300019373
+     ]
+    },
+    "qwen2.5": {
+     "rivals": {
+      "qwen2.5:1t": [
+       749289472,
+       1.8520027920003486
+      ],
+      "qwen2.5:all": [
+       841891840,
+       1.2192397500002699
+      ]
+     },
+     "plasma_1t": [
+      331612160,
+      0.9885091250002915
+     ],
+     "plasma_all": [
+      367542272,
+      0.19016245800003162
+     ]
+    }
+   },
+   "crosscheck": {
+    "cl100k": {
+     "tool": "tiktoken",
+     "versions": {
+      "tokenizers": "1.0.1",
+      "tiktoken": "0.14.0"
+     },
+     "vocab": "cl100k",
+     "mode": "crosscheck",
+     "threads": "1",
+     "threads_requested": 1,
+     "variant": "ids",
+     "env_RAYON_NUM_THREADS": "1",
+     "bytes": 119999895,
+     "docs": 1819,
+     "variants": {
+      "batch": {
+       "seconds": 10.747493875000146,
+       "runs": [
+        10.998881500000152,
+        11.034665915999994,
+        10.747493875000146,
+        10.712787582999681,
+        10.589344875000279
+       ],
+       "mb_per_s": 11.16538389280993,
+       "tokens": 26711649,
+       "tokens_per_s": 2485383.970502578,
+       "cpu_over_wall": 0.989553619611217
+      },
+      "loop": {
+       "seconds": 10.545090542000253,
+       "runs": [
+        10.561281458999929,
+        10.986612667000372,
+        10.316646874999606,
+        10.233387125000263,
+        10.545090542000253
+       ],
+       "mb_per_s": 11.37969318727516,
+       "tokens": 26711649,
+       "tokens_per_s": 2533088.6343374327,
+       "cpu_over_wall": 0.9879376529301838
+      },
+      "numpy": {
+       "seconds": 9.926771417000054,
+       "runs": [
+        10.13450045899981,
+        9.926771417000054,
+        9.841716375000033,
+        9.87887554200006,
+        10.516147000000274
+       ],
+       "mb_per_s": 12.088511960141908,
+       "tokens": 26711649,
+       "tokens_per_s": 2690869.7579411436,
+       "cpu_over_wall": 0.9919560536204856
+      }
+     }
+    },
+    "cl100k-hf": {
+     "tool": "hf-tokenizers",
+     "versions": {
+      "tokenizers": "1.0.1",
+      "tiktoken": "0.14.0"
+     },
+     "vocab": "cl100k-hf",
+     "mode": "crosscheck",
+     "threads": "1",
+     "threads_requested": 1,
+     "variant": "ids",
+     "env_RAYON_NUM_THREADS": "1",
+     "bytes": 119999895,
+     "docs": 1819,
+     "variants": {
+      "batch": {
+       "seconds": 1.1112102920001234,
+       "runs": [
+        1.1289467080000577,
+        1.1059471669996128,
+        1.1112102920001234,
+        1.0258690420000676,
+        1.2413300829998661
+       ],
+       "mb_per_s": 107.9902659864733,
+       "tokens": 26711649,
+       "tokens_per_s": 24038338.370607022,
+       "cpu_over_wall": 0.97996388329071
+      },
+      "batch_count_only": {
+       "seconds": 0.6532475409999279,
+       "runs": [
+        0.6532475409999279,
+        0.6162372079998022,
+        0.7187276249997012,
+        0.6862074579998989,
+        0.6208027919997221
+       ],
+       "mb_per_s": 183.6974308641343,
+       "tokens": 26711649,
+       "tokens_per_s": 40890546.57459927,
+       "cpu_over_wall": 0.9888150501282512
+      },
+      "loop": {
+       "seconds": 1.064657249999982,
+       "runs": [
+        1.0799432079998041,
+        1.0180342910002764,
+        1.0198209999998653,
+        1.064657249999982,
+        1.1080352089998087
+       ],
+       "mb_per_s": 112.71223203524141,
+       "tokens": 26711649,
+       "tokens_per_s": 25089435.121021766,
+       "cpu_over_wall": 0.9953625920454837
+      }
+     }
+    },
+    "gpt2-json": {
+     "tool": "hf-tokenizers",
+     "versions": {
+      "tokenizers": "1.0.1",
+      "tiktoken": "0.14.0"
+     },
+     "vocab": "gpt2-json",
+     "mode": "crosscheck",
+     "threads": "1",
+     "threads_requested": 1,
+     "variant": "ids",
+     "env_RAYON_NUM_THREADS": "1",
+     "bytes": 119999895,
+     "docs": 1819,
+     "variants": {
+      "batch": {
+       "seconds": 0.9692631249999977,
+       "runs": [
+        0.9415192079995904,
+        0.9692631249999977,
+        1.0041689999998198,
+        0.9800900830000501,
+        0.9518244159999085
+       ],
+       "mb_per_s": 123.80528249230598,
+       "tokens": 26472116,
+       "tokens_per_s": 27311588.893882725,
+       "cpu_over_wall": 0.997621562506872
+      },
+      "batch_count_only": {
+       "seconds": 0.5732288750000407,
+       "runs": [
+        0.5758771669998168,
+        0.5732288750000407,
+        0.59386616699976,
+        0.5639638750003542,
+        0.5611895000001823
+       ],
+       "mb_per_s": 209.3402831460496,
+       "tokens": 26472116,
+       "tokens_per_s": 46180709.23241283,
+       "cpu_over_wall": 0.9948818436614159
+      },
+      "loop": {
+       "seconds": 1.007185292000031,
+       "runs": [
+        0.983026959000199,
+        1.007185292000031,
+        1.0156592499997714,
+        1.0094684159998906,
+        1.0026721250001174
+       ],
+       "mb_per_s": 119.14381192134833,
+       "tokens": 26472116,
+       "tokens_per_s": 26283263.08005616,
+       "cpu_over_wall": 0.9906068398434085
+      }
+     }
+    },
+    "gpt2-tt": {
+     "tool": "tiktoken",
+     "versions": {
+      "tokenizers": "1.0.1",
+      "tiktoken": "0.14.0"
+     },
+     "vocab": "gpt2-tt",
+     "mode": "crosscheck",
+     "threads": "1",
+     "threads_requested": 1,
+     "variant": "ids",
+     "env_RAYON_NUM_THREADS": "1",
+     "bytes": 119999895,
+     "docs": 1819,
+     "variants": {
+      "batch": {
+       "seconds": 8.12465604199997,
+       "runs": [
+        8.466901833000065,
+        8.12465604199997,
+        8.077291624999816,
+        8.033401874999981,
+        8.140506291999827
+       ],
+       "mb_per_s": 14.769843102239287,
+       "tokens": 26472116,
+       "tokens_per_s": 3258244.516832938,
+       "cpu_over_wall": 1.0024635701123252
+      },
+      "loop": {
+       "seconds": 8.403027916000156,
+       "runs": [
+        8.437240416999884,
+        8.426846082999873,
+        8.347171667000111,
+        8.370726957999977,
+        8.403027916000156
+       ],
+       "mb_per_s": 14.280554128769333,
+       "tokens": 26472116,
+       "tokens_per_s": 3150306.801860625,
+       "cpu_over_wall": 0.9937547611974215
+      },
+      "numpy": {
+       "seconds": 7.790943749999769,
+       "runs": [
+        7.971578415999829,
+        7.928939584000091,
+        7.790943749999769,
+        7.439190000000053,
+        7.477839874999972
+       ],
+       "mb_per_s": 15.402485096879765,
+       "tokens": 26472116,
+       "tokens_per_s": 3397806.0745209185,
+       "cpu_over_wall": 0.9969049000001078
+      }
+     }
+    },
+    "llama3": {
+     "tool": "hf-tokenizers",
+     "versions": {
+      "tokenizers": "1.0.1",
+      "tiktoken": "0.14.0"
+     },
+     "vocab": "llama3",
+     "mode": "crosscheck",
+     "threads": "1",
+     "threads_requested": 1,
+     "variant": "ids",
+     "env_RAYON_NUM_THREADS": "1",
+     "bytes": 119999895,
+     "docs": 1819,
+     "variants": {
+      "batch": {
+       "seconds": 1.009985707999931,
+       "runs": [
+        0.9975140409997039,
+        1.007286208000096,
+        1.0285651670001243,
+        1.0119907909997892,
+        1.009985707999931
+       ],
+       "mb_per_s": 118.81345849698715,
+       "tokens": 26687849,
+       "tokens_per_s": 26423986.783783104,
+       "cpu_over_wall": 0.9999843961032748
+      },
+      "batch_count_only": {
+       "seconds": 0.5826918339998883,
+       "runs": [
+        0.6135684999999285,
+        0.5937618329999168,
+        0.5779598750000332,
+        0.5826918339998883,
+        0.5702885420000712
+       ],
+       "mb_per_s": 205.9405812782044,
+       "tokens": 26687849,
+       "tokens_per_s": 45800966.21021999,
+       "cpu_over_wall": 0.9999604211277939
+      },
+      "loop": {
+       "seconds": 1.0146297920000507,
+       "runs": [
+        0.993272541999886,
+        1.0044738749998032,
+        1.0146297920000507,
+        1.057953500000167,
+        1.0667237920001753
+       ],
+       "mb_per_s": 118.2696348423347,
+       "tokens": 26687849,
+       "tokens_per_s": 26303040.981472254,
+       "cpu_over_wall": 0.9997594412229217
+      }
+     }
+    },
+    "o200k": {
+     "tool": "tiktoken",
+     "versions": {
+      "tokenizers": "1.0.1",
+      "tiktoken": "0.14.0"
+     },
+     "vocab": "o200k",
+     "mode": "crosscheck",
+     "threads": "1",
+     "threads_requested": 1,
+     "variant": "ids",
+     "env_RAYON_NUM_THREADS": "1",
+     "bytes": 119999895,
+     "docs": 1819,
+     "variants": {
+      "batch": {
+       "seconds": 6.714558166000188,
+       "runs": [
+        6.714558166000188,
+        6.618909999999687,
+        6.622863292000147,
+        7.680378000000019,
+        7.259541375000026
+       ],
+       "mb_per_s": 17.87159959498616,
+       "tokens": 26478023,
+       "tokens_per_s": 3943375.3264770303,
+       "cpu_over_wall": 1.0017871368008358
+      },
+      "loop": {
+       "seconds": 6.537198666999757,
+       "runs": [
+        6.411021750000145,
+        6.800311500000134,
+        6.5129085829998985,
+        6.537198666999757,
+        6.776707583000189
+       ],
+       "mb_per_s": 18.35647057902156,
+       "tokens": 26478023,
+       "tokens_per_s": 4050362.2956516435,
+       "cpu_over_wall": 0.9958732068009588
+      },
+      "numpy": {
+       "seconds": 6.305275500000334,
+       "runs": [
+        6.305275500000334,
+        6.516802750000352,
+        6.295245333999901,
+        6.260785875000238,
+        6.486911791999773
+       ],
+       "mb_per_s": 19.031665626663518,
+       "tokens": 26478023,
+       "tokens_per_s": 4199344.342685517,
+       "cpu_over_wall": 0.9906693212690972
+      }
+     }
+    },
+    "o200k-hf": {
+     "tool": "hf-tokenizers",
+     "versions": {
+      "tokenizers": "1.0.1",
+      "tiktoken": "0.14.0"
+     },
+     "vocab": "o200k-hf",
+     "mode": "crosscheck",
+     "threads": "1",
+     "threads_requested": 1,
+     "variant": "ids",
+     "env_RAYON_NUM_THREADS": "1",
+     "bytes": 119999895,
+     "docs": 1819,
+     "variants": {
+      "batch": {
+       "seconds": 1.1296845000001667,
+       "runs": [
+        1.1260540419998506,
+        1.1296845000001667,
+        1.1619249169998511,
+        1.143625332999818,
+        1.1179870830001164
+       ],
+       "mb_per_s": 106.22425553327702,
+       "tokens": 26478023,
+       "tokens_per_s": 23438422.85168655,
+       "cpu_over_wall": 0.9994365683514587
+      },
+      "batch_count_only": {
+       "seconds": 0.7182340829999703,
+       "runs": [
+        0.7071646660001534,
+        0.7182340829999703,
+        0.7267865829999209,
+        0.7036179169999741,
+        0.7279709580002418
+       ],
+       "mb_per_s": 167.07630261540368,
+       "tokens": 26478023,
+       "tokens_per_s": 36865450.45231597,
+       "cpu_over_wall": 0.9992754640602394
+      },
+      "loop": {
+       "seconds": 1.156946207999681,
+       "runs": [
+        1.1426254170000902,
+        1.1591114579996429,
+        1.1448814169998514,
+        1.159944916999848,
+        1.156946207999681
+       ],
+       "mb_per_s": 103.72123973462479,
+       "tokens": 26478023,
+       "tokens_per_s": 22886131.452714264,
+       "cpu_over_wall": 0.9985848883998599
+      }
+     }
+    },
+    "qwen2.5": {
+     "tool": "hf-tokenizers",
+     "versions": {
+      "tokenizers": "1.0.1",
+      "tiktoken": "0.14.0"
+     },
+     "vocab": "qwen2.5",
+     "mode": "crosscheck",
+     "threads": "1",
+     "threads_requested": 1,
+     "variant": "ids",
+     "env_RAYON_NUM_THREADS": "1",
+     "bytes": 119999895,
+     "docs": 1819,
+     "variants": {
+      "batch": {
+       "seconds": 1.0765355000003183,
+       "runs": [
+        1.0765355000003183,
+        1.0720454580000478,
+        1.0714414170001874,
+        1.089031999999861,
+        1.097212791000402
+       ],
+       "mb_per_s": 111.46859067811931,
+       "tokens": 27617402,
+       "tokens_per_s": 25653963.106643334,
+       "cpu_over_wall": 0.9994394053885655
+      },
+      "batch_count_only": {
+       "seconds": 0.663889417000064,
+       "runs": [
+        0.6523078750001332,
+        0.663889417000064,
+        0.6724182500001916,
+        0.6693319999999403,
+        0.6481560830002309
+       ],
+       "mb_per_s": 180.75283613082271,
+       "tokens": 27617402,
+       "tokens_per_s": 41599400.88335124,
+       "cpu_over_wall": 0.9995157578005108
+      },
+      "loop": {
+       "seconds": 1.1072829159998037,
+       "runs": [
+        1.118234332999691,
+        1.099021458000152,
+        1.1072829159998037,
+        1.1172367499998472,
+        1.1048740830001407
+       ],
+       "mb_per_s": 108.37329219664514,
+       "tokens": 27617402,
+       "tokens_per_s": 24941594.962714024,
+       "cpu_over_wall": 0.9990215328454393
+      }
+     }
+    }
+   },
+   "allocs": {
+    "gpt2-json": {
+     "allocs_per_call": 0.0,
+     "buffer_copies_per_call": 0
+    },
+    "gpt2-tt": {
+     "allocs_per_call": 0.0,
+     "buffer_copies_per_call": 0
+    },
+    "cl100k": {
+     "allocs_per_call": 0.0,
+     "buffer_copies_per_call": 0
+    },
+    "o200k": {
+     "allocs_per_call": 0.0,
+     "buffer_copies_per_call": 0
+    },
+    "llama3": {
+     "allocs_per_call": 0.0,
+     "buffer_copies_per_call": 0
+    },
+    "qwen2.5": {
+     "allocs_per_call": 0.0,
+     "buffer_copies_per_call": 0
+    }
+   },
+   "wasm": {
+    "limit_bytes": 8000000,
+    "size": {
+     "raw_bytes": 659825,
+     "gzip9_bytes": 229651,
+     "vocab_bytes": {
+      "gpt2-json": 1355256,
+      "gpt2-tt": 835554,
+      "cl100k": 1681126,
+      "o200k": 3613922,
+      "llama3": 9085698,
+      "qwen2.5": 7031645
+     }
+    },
+    "throughput": {
+     "gpt2-json": {
+      "plasma_native_1t_same_input": {
+       "tokens": 1768657,
+       "bytes": 7999765,
+       "docs": 122,
+       "seconds": 0.04673425,
+       "runs": [
+        0.048308292,
+        0.045411667,
+        0.04336525,
+        0.04673425,
+        0.049767916
+       ],
+       "mb_per_s": 171.17563671183342,
+       "tokens_per_s": 37844985.20892066,
+       "threads_used": 1
+      },
+      "plasma-wasm": {
+       "tool": "plasma-wasm",
+       "vocab": "gpt2-json",
+       "node": "v22.23.3",
+       "bytes": 7999765,
+       "docs": 122,
+       "wasm_bytes": 659825,
+       "load_ms": 163.70295900000002,
+       "tokens": 1768657,
+       "seconds": 0.2761837089999999,
+       "runs": [
+        0.27394654100000004,
+        0.274529625,
+        0.2761837089999999,
+        0.28167125,
+        0.28309670899999995
+       ],
+       "mb_per_s": 28.965376085958795,
+       "tokens_per_s": 6403915.011511416
+      },
+      "hf-js": {
+       "tool": "hf-js",
+       "vocab": "gpt2-json",
+       "node": "v22.23.3",
+       "bytes": 7999765,
+       "docs": 122,
+       "load_ms": 88.63299999999998,
+       "tokens": 1768657,
+       "seconds": 5.927591125000003,
+       "runs": [
+        5.811942792,
+        5.876629624999998,
+        5.927591125000003,
+        5.950873292,
+        5.957121665999999
+       ],
+       "mb_per_s": 1.3495811082954876,
+       "tokens_per_s": 298377.0241069047,
+       "tokens_match_js_tiktoken": true
+      },
+      "js-tiktoken": {
+       "tool": "js-tiktoken",
+       "vocab": "gpt2-json",
+       "node": "v22.23.3",
+       "bytes": 7999765,
+       "docs": 122,
+       "load_ms": 115.270958,
+       "tokens": 1768657,
+       "seconds": 2.327324958000001,
+       "runs": [
+        2.3004258330000003,
+        2.3106759999999995,
+        2.327324958000001,
+        2.341368333,
+        2.4026272499999997
+       ],
+       "mb_per_s": 3.437321879998503,
+       "tokens_per_s": 759952.7491510703
+      },
+      "tiktoken-wasm": {
+       "tool": "tiktoken-wasm",
+       "vocab": "gpt2-json",
+       "node": "v22.23.3",
+       "bytes": 7999765,
+       "docs": 122,
+       "load_ms": 71.336792,
+       "tokens": 1768657,
+       "seconds": 1.2149597079999999,
+       "runs": [
+        1.208745667,
+        1.2141157080000002,
+        1.2149597079999999,
+        1.218517999999999,
+        1.219756542
+       ],
+       "mb_per_s": 6.584387076645344,
+       "tokens_per_s": 1455733.0488856016
+      }
+     },
+     "o200k": {
+      "plasma_native_1t_same_input": {
+       "tokens": 1769008,
+       "bytes": 7999765,
+       "docs": 122,
+       "seconds": 0.067382292,
+       "runs": [
+        0.067342208,
+        0.066614375,
+        0.067703292,
+        0.067382292,
+        0.067616875
+       ],
+       "mb_per_s": 118.72206721611667,
+       "tokens_per_s": 26253307.026124906,
+       "threads_used": 1
+      },
+      "plasma-wasm": {
+       "tool": "plasma-wasm",
+       "vocab": "o200k",
+       "node": "v22.23.3",
+       "bytes": 7999765,
+       "docs": 122,
+       "wasm_bytes": 659825,
+       "load_ms": 387.76300000000003,
+       "tokens": 1769008,
+       "seconds": 0.3338186660000001,
+       "runs": [
+        0.31837454200000004,
+        0.3197292500000001,
+        0.3338186660000001,
+        0.33916875,
+        0.3452095840000002
+       ],
+       "mb_per_s": 23.964402877339392,
+       "tokens_per_s": 5299308.217833449
+      },
+      "hf-js": {
+       "tool": "hf-js",
+       "vocab": "o200k-hf",
+       "node": "v22.23.3",
+       "bytes": 7999765,
+       "docs": 122,
+       "load_ms": 398.43866599999996,
+       "tokens": 1769008,
+       "seconds": 6.727315875,
+       "runs": [
+        6.6743057079999994,
+        6.687773834,
+        6.727315875,
+        6.774958541999999,
+        7.071920624999999
+       ],
+       "mb_per_s": 1.1891466297470386,
+       "tokens_per_s": 262958.9620689544,
+       "tokens_match_js_tiktoken": true
+      },
+      "js-tiktoken": {
+       "tool": "js-tiktoken",
+       "vocab": "o200k",
+       "node": "v22.23.3",
+       "bytes": 7999765,
+       "docs": 122,
+       "load_ms": 521.146167,
+       "tokens": 1769008,
+       "seconds": 3.0222121659999996,
+       "runs": [
+        2.854419458,
+        2.8868947499999993,
+        3.0222121659999996,
+        3.0597135409999994,
+        3.086184416
+       ],
+       "mb_per_s": 2.6469898738406443,
+       "tokens_per_s": 585335.4770725253
+      },
+      "tiktoken-wasm": {
+       "tool": "tiktoken-wasm",
+       "vocab": "o200k",
+       "node": "v22.23.3",
+       "bytes": 7999765,
+       "docs": 122,
+       "load_ms": 186.27450000000005,
+       "tokens": 1769008,
+       "seconds": 2.0010925419999994,
+       "runs": [
+        1.9748976669999994,
+        1.9766536670000006,
+        2.0010925419999994,
+        2.057506958,
+        2.2116821250000003
+       ],
+       "mb_per_s": 3.997698673148122,
+       "tokens_per_s": 884021.0849179211
+      }
+     },
+     "cl100k": {
+      "plasma_native_1t_same_input": {
+       "tokens": 1786057,
+       "bytes": 7999765,
+       "docs": 122,
+       "seconds": 0.076962916,
+       "runs": [
+        0.088834083,
+        0.076962916,
+        0.064304667,
+        0.074845958,
+        0.086786041
+       ],
+       "mb_per_s": 103.94311203073438,
+       "tokens_per_s": 23206722.052994974,
+       "threads_used": 1
+      },
+      "plasma-wasm": {
+       "tool": "plasma-wasm",
+       "vocab": "cl100k",
+       "node": "v22.23.3",
+       "bytes": 7999765,
+       "docs": 122,
+       "wasm_bytes": 659825,
+       "load_ms": 207.45712500000002,
+       "tokens": 1786057,
+       "seconds": 0.23049429200000002,
+       "runs": [
+        0.21598345799999993,
+        0.22345562499999994,
+        0.23049429200000002,
+        0.2346634170000001,
+        0.27720249999999985
+       ],
+       "mb_per_s": 34.70699829738083,
+       "tokens_per_s": 7748812.278613823
+      },
+      "hf-js": {
+       "tool": "hf-js",
+       "vocab": "cl100k-hf",
+       "node": "v22.23.3",
+       "bytes": 7999765,
+       "docs": 122,
+       "load_ms": 197.168542,
+       "tokens": 1786057,
+       "seconds": 6.695794291999999,
+       "runs": [
+        6.246881374999997,
+        6.488166416999997,
+        6.695794291999999,
+        6.776733040999999,
+        7.038948083000001
+       ],
+       "mb_per_s": 1.1947447384334908,
+       "tokens_per_s": 266743.11099042353,
+       "tokens_match_js_tiktoken": true
+      },
+      "js-tiktoken": {
+       "tool": "js-tiktoken",
+       "vocab": "cl100k",
+       "node": "v22.23.3",
+       "bytes": 7999765,
+       "docs": 122,
+       "load_ms": 209.81762500000002,
+       "tokens": 1786057,
+       "seconds": 2.4995383330000003,
+       "runs": [
+        2.454328708,
+        2.4568748329999996,
+        2.4995383330000003,
+        2.530957625000001,
+        2.5954655829999993
+       ],
+       "mb_per_s": 3.2004970255441165,
+       "tokens_per_s": 714554.7545399456
+      },
+      "tiktoken-wasm": {
+       "tool": "tiktoken-wasm",
+       "vocab": "cl100k",
+       "node": "v22.23.3",
+       "bytes": 7999765,
+       "docs": 122,
+       "load_ms": 100.273708,
+       "tokens": 1786057,
+       "seconds": 1.7933147089999992,
+       "runs": [
+        1.7717990410000002,
+        1.7846455410000004,
+        1.7933147089999992,
+        1.7982779999999998,
+        1.8040533340000002
+       ],
+       "mb_per_s": 4.46088182952611,
+       "tokens_per_s": 995952.908341422
+      }
+     },
+     "qwen2.5": {
+      "plasma_native_1t_same_input": {
+       "tokens": 1846515,
+       "bytes": 7999765,
+       "docs": 122,
+       "seconds": 0.058910583,
+       "runs": [
+        0.056438,
+        0.062412833,
+        0.058910583,
+        0.060469416,
+        0.053578875
+       ],
+       "mb_per_s": 135.79504042592822,
+       "tokens_per_s": 31344368.12482402,
+       "threads_used": 1
+      },
+      "plasma-wasm": {
+       "tool": "plasma-wasm",
+       "vocab": "qwen2.5",
+       "node": "v22.23.3",
+       "bytes": 7999765,
+       "docs": 122,
+       "wasm_bytes": 659825,
+       "load_ms": 310.224084,
+       "tokens": 1846515,
+       "seconds": 0.29460645799999974,
+       "runs": [
+        0.29327549999999997,
+        0.29410845900000004,
+        0.29460645799999974,
+        0.29587254200000007,
+        0.29665774999999994
+       ],
+       "mb_per_s": 27.15407209437346,
+       "tokens_per_s": 6267734.293862633
+      },
+      "hf-js": {
+       "tool": "hf-js",
+       "vocab": "qwen2.5",
+       "node": "v22.23.3",
+       "bytes": 7999765,
+       "docs": 122,
+       "load_ms": 246.62995800000002,
+       "tokens": 1846515,
+       "seconds": 6.602999,
+       "runs": [
+        6.517381125,
+        6.539488832999999,
+        6.602999,
+        6.741644875,
+        6.895759375000002
+       ],
+       "mb_per_s": 1.211535091857503,
+       "tokens_per_s": 279647.92967559135
+      }
+     }
+    }
+   }
+  },
+  "thread_policy": {
+   "one_core_rows": "every rival 1 thread (tiktoken num_threads=1; HF RAYON_NUM_THREADS=1 + set_max_threads(1)); Plasma --threads 1",
+   "all_core_rows": "every rival gets the thread count Plasma reports using with --threads 0 (explicit: tiktoken num_threads=N, HF RAYON_NUM_THREADS=N + set_max_threads(N))",
+   "ncpu": 10
+  },
+  "rival_vocab_files": {
+   "gpt2-json": {
+    "kind": "hf",
+    "file": "gpt2.tokenizer.json"
+   },
+   "gpt2-tt": {
+    "kind": "tt",
+    "file": "gpt2.tiktoken"
+   },
+   "cl100k": {
+    "kind": "tt",
+    "file": "cl100k_base.tiktoken"
+   },
+   "o200k": {
+    "kind": "tt",
+    "file": "o200k_base.tiktoken"
+   },
+   "llama3": {
+    "kind": "hf",
+    "file": "llama3.tokenizer.json"
+   },
+   "qwen2.5": {
+    "kind": "hf",
+    "file": "qwen2.5.tokenizer.json"
+   },
+   "cl100k-hf": {
+    "kind": "hf",
+    "file": "cl100k.xenova-gpt-4.tokenizer.json"
+   },
+   "o200k-hf": {
+    "kind": "hf",
+    "file": "o200k.xenova-gpt-4o.tokenizer.json"
+   }
+  },
+  "rival_parity": {
+   "cl100k-hf": {
+    "vs": "cl100k",
+    "special_tokens": {
+     "tiktoken": [
+      "<|endofprompt|>",
+      "<|endoftext|>",
+      "<|fim_middle|>",
+      "<|fim_prefix|>",
+      "<|fim_suffix|>"
+     ],
+     "hf": [
+      "<|endofprompt|>",
+      "<|endoftext|>",
+      "<|fim_middle|>",
+      "<|fim_prefix|>",
+      "<|fim_suffix|>",
+      "<|im_end|>",
+      "<|im_start|>"
+     ],
+     "only_tiktoken": [],
+     "only_hf": [
+      "<|im_end|>",
+      "<|im_start|>"
+     ]
+    },
+    "hf_post_processor_adds_ids": [],
+    "vocab_sizes": {
+     "tiktoken_n_vocab": 100277,
+     "hf": 100263
+    },
+    "corpus": {
+     "valid_docs": 677,
+     "invalid_utf8_docs_skipped": 19,
+     "cases": 92,
+     "modes": {
+      "ordinary": {
+       "compared": 677,
+       "mismatches": [],
+       "mismatch_count": 0,
+       "all_mismatches_contain_special_token_text": true
+      },
+      "default": {
+       "compared": 677,
+       "mismatches": [
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 0,
+         "bytes": 13,
+         "tiktoken_tokens": 7,
+         "hf_tokens": 1,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          8862,
+          728,
+          428,
+          91
+         ],
+         "hf_ids": [
+          100257
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": ""
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 1,
+         "bytes": 14,
+         "tiktoken_tokens": 8,
+         "hf_tokens": 2,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          64,
+          27,
+          91,
+          8862,
+          728,
+          428,
+          91
+         ],
+         "hf_ids": [
+          64,
+          100257
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "a<|",
+         "hf_piece": "a"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 2,
+         "bytes": 14,
+         "tiktoken_tokens": 8,
+         "hf_tokens": 2,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          8862,
+          728,
+          428,
+          91
+         ],
+         "hf_ids": [
+          100257,
+          65
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": "b"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 3,
+         "bytes": 17,
+         "tiktoken_tokens": 8,
+         "hf_tokens": 4,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          64,
+          83739,
+          8862,
+          728,
+          428,
+          91,
+          29
+         ],
+         "hf_ids": [
+          64,
+          220,
+          100257,
+          293
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "a <|endo",
+         "hf_piece": "a "
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 4,
+         "bytes": 26,
+         "tiktoken_tokens": 13,
+         "hf_tokens": 2,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          8862,
+          728,
+          428,
+          91
+         ],
+         "hf_ids": [
+          100257,
+          100257
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": ""
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 5,
+         "bytes": 27,
+         "tiktoken_tokens": 13,
+         "hf_tokens": 3,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          8862,
+          728,
+          428,
+          91
+         ],
+         "hf_ids": [
+          100257,
+          220,
+          100257
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": " "
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 6,
+         "bytes": 29,
+         "tiktoken_tokens": 17,
+         "hf_tokens": 5,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          87,
+          27,
+          91,
+          8862,
+          728,
+          428,
+          91
+         ],
+         "hf_ids": [
+          87,
+          100257,
+          88,
+          100257,
+          89
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "x<|",
+         "hf_piece": "xy"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 7,
+         "bytes": 15,
+         "tiktoken_tokens": 8,
+         "hf_tokens": 3,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          198,
+          27,
+          91,
+          8862,
+          728,
+          428,
+          91
+         ],
+         "hf_ids": [
+          198,
+          100257,
+          198
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "\n<|",
+         "hf_piece": "\n\n"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 8,
+         "bytes": 12,
+         "tiktoken_tokens": 6,
+         "hf_tokens": 1,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          318,
+          5011,
+          91,
+          29
+         ],
+         "hf_ids": [
+          100264
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": ""
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 9,
+         "bytes": 13,
+         "tiktoken_tokens": 7,
+         "hf_tokens": 2,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          64,
+          27,
+          91,
+          318,
+          5011,
+          91,
+          29
+         ],
+         "hf_ids": [
+          64,
+          100264
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "a<|",
+         "hf_piece": "a"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 10,
+         "bytes": 13,
+         "tiktoken_tokens": 7,
+         "hf_tokens": 2,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          318,
+          5011,
+          91,
+          29
+         ],
+         "hf_ids": [
+          100264,
+          65
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": "b"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 11,
+         "bytes": 16,
+         "tiktoken_tokens": 7,
+         "hf_tokens": 4,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          64,
+          83739,
+          318,
+          5011,
+          91,
+          29,
+          293
+         ],
+         "hf_ids": [
+          64,
+          220,
+          100264,
+          293
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "a <|im",
+         "hf_piece": "a "
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 12,
+         "bytes": 24,
+         "tiktoken_tokens": 11,
+         "hf_tokens": 2,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          318,
+          5011,
+          91,
+          1822
+         ],
+         "hf_ids": [
+          100264,
+          100264
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": ""
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 13,
+         "bytes": 25,
+         "tiktoken_tokens": 11,
+         "hf_tokens": 3,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          318,
+          5011,
+          91,
+          29
+         ],
+         "hf_ids": [
+          100264,
+          220,
+          100264
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": " "
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 14,
+         "bytes": 27,
+         "tiktoken_tokens": 15,
+         "hf_tokens": 5,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          87,
+          27,
+          91,
+          318,
+          5011,
+          91,
+          29
+         ],
+         "hf_ids": [
+          87,
+          100264,
+          88,
+          100264,
+          89
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "x<|",
+         "hf_piece": "xy"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 15,
+         "bytes": 14,
+         "tiktoken_tokens": 7,
+         "hf_tokens": 3,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          198,
+          27,
+          91,
+          318,
+          5011,
+          91,
+          397
+         ],
+         "hf_ids": [
+          198,
+          100264,
+          198
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "\n<|",
+         "hf_piece": "\n\n"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 16,
+         "bytes": 10,
+         "tiktoken_tokens": 6,
+         "hf_tokens": 1,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          318,
+          6345,
+          91,
+          29
+         ],
+         "hf_ids": [
+          100265
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": ""
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 17,
+         "bytes": 11,
+         "tiktoken_tokens": 7,
+         "hf_tokens": 2,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          64,
+          27,
+          91,
+          318,
+          6345,
+          91,
+          29
+         ],
+         "hf_ids": [
+          64,
+          100265
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "a<|",
+         "hf_piece": "a"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 18,
+         "bytes": 11,
+         "tiktoken_tokens": 7,
+         "hf_tokens": 2,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          318,
+          6345,
+          91,
+          29
+         ],
+         "hf_ids": [
+          100265,
+          65
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": "b"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 19,
+         "bytes": 14,
+         "tiktoken_tokens": 7,
+         "hf_tokens": 4,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          64,
+          83739,
+          318,
+          6345,
+          91,
+          29,
+          293
+         ],
+         "hf_ids": [
+          64,
+          220,
+          100265,
+          293
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "a <|im",
+         "hf_piece": "a "
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 20,
+         "bytes": 20,
+         "tiktoken_tokens": 11,
+         "hf_tokens": 2,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          318,
+          6345,
+          91,
+          1822
+         ],
+         "hf_ids": [
+          100265,
+          100265
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": ""
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 21,
+         "bytes": 21,
+         "tiktoken_tokens": 11,
+         "hf_tokens": 3,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          318,
+          6345,
+          91,
+          29
+         ],
+         "hf_ids": [
+          100265,
+          220,
+          100265
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": " "
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 22,
+         "bytes": 23,
+         "tiktoken_tokens": 15,
+         "hf_tokens": 5,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          87,
+          27,
+          91,
+          318,
+          6345,
+          91,
+          29
+         ],
+         "hf_ids": [
+          87,
+          100265,
+          88,
+          100265,
+          89
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "x<|",
+         "hf_piece": "xy"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 23,
+         "bytes": 12,
+         "tiktoken_tokens": 7,
+         "hf_tokens": 3,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          198,
+          27,
+          91,
+          318,
+          6345,
+          91,
+          397
+         ],
+         "hf_ids": [
+          198,
+          100265,
+          198
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "\n<|",
+         "hf_piece": "\n\n"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 24,
+         "bytes": 14,
+         "tiktoken_tokens": 7,
+         "hf_tokens": 1,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          69,
+          318,
+          14301,
+          91
+         ],
+         "hf_ids": [
+          100258
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": ""
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 25,
+         "bytes": 15,
+         "tiktoken_tokens": 8,
+         "hf_tokens": 2,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          64,
+          27,
+          91,
+          69,
+          318,
+          14301,
+          91
+         ],
+         "hf_ids": [
+          64,
+          100258
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "a<|",
+         "hf_piece": "a"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 26,
+         "bytes": 15,
+         "tiktoken_tokens": 8,
+         "hf_tokens": 2,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          69,
+          318,
+          14301,
+          91
+         ],
+         "hf_ids": [
+          100258,
+          65
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": "b"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 27,
+         "bytes": 18,
+         "tiktoken_tokens": 8,
+         "hf_tokens": 4,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          64,
+          83739,
+          69,
+          318,
+          14301,
+          91,
+          29
+         ],
+         "hf_ids": [
+          64,
+          220,
+          100258,
+          293
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "a <|f",
+         "hf_piece": "a "
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 28,
+         "bytes": 28,
+         "tiktoken_tokens": 13,
+         "hf_tokens": 2,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          69,
+          318,
+          14301,
+          91
+         ],
+         "hf_ids": [
+          100258,
+          100258
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": ""
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 29,
+         "bytes": 29,
+         "tiktoken_tokens": 13,
+         "hf_tokens": 3,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          69,
+          318,
+          14301,
+          91
+         ],
+         "hf_ids": [
+          100258,
+          220,
+          100258
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": " "
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 30,
+         "bytes": 31,
+         "tiktoken_tokens": 17,
+         "hf_tokens": 5,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          87,
+          27,
+          91,
+          69,
+          318,
+          14301,
+          91
+         ],
+         "hf_ids": [
+          87,
+          100258,
+          88,
+          100258,
+          89
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "x<|",
+         "hf_piece": "xy"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 31,
+         "bytes": 16,
+         "tiktoken_tokens": 8,
+         "hf_tokens": 3,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          198,
+          27,
+          91,
+          69,
+          318,
+          14301,
+          91
+         ],
+         "hf_ids": [
+          198,
+          100258,
+          198
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "\n<|",
+         "hf_piece": "\n\n"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 32,
+         "bytes": 14,
+         "tiktoken_tokens": 7,
+         "hf_tokens": 1,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          69,
+          318,
+          63680,
+          91
+         ],
+         "hf_ids": [
+          100259
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": ""
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 33,
+         "bytes": 15,
+         "tiktoken_tokens": 8,
+         "hf_tokens": 2,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          64,
+          27,
+          91,
+          69,
+          318,
+          63680,
+          91
+         ],
+         "hf_ids": [
+          64,
+          100259
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "a<|",
+         "hf_piece": "a"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 34,
+         "bytes": 15,
+         "tiktoken_tokens": 8,
+         "hf_tokens": 2,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          69,
+          318,
+          63680,
+          91
+         ],
+         "hf_ids": [
+          100259,
+          65
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": "b"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 35,
+         "bytes": 18,
+         "tiktoken_tokens": 8,
+         "hf_tokens": 4,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          64,
+          83739,
+          69,
+          318,
+          63680,
+          91,
+          29
+         ],
+         "hf_ids": [
+          64,
+          220,
+          100259,
+          293
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "a <|f",
+         "hf_piece": "a "
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 36,
+         "bytes": 28,
+         "tiktoken_tokens": 13,
+         "hf_tokens": 2,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          69,
+          318,
+          63680,
+          91
+         ],
+         "hf_ids": [
+          100259,
+          100259
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": ""
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 37,
+         "bytes": 29,
+         "tiktoken_tokens": 13,
+         "hf_tokens": 3,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          69,
+          318,
+          63680,
+          91
+         ],
+         "hf_ids": [
+          100259,
+          220,
+          100259
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": " "
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 38,
+         "bytes": 31,
+         "tiktoken_tokens": 17,
+         "hf_tokens": 5,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          87,
+          27,
+          91,
+          69,
+          318,
+          63680,
+          91
+         ],
+         "hf_ids": [
+          87,
+          100259,
+          88,
+          100259,
+          89
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "x<|",
+         "hf_piece": "xy"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 39,
+         "bytes": 16,
+         "tiktoken_tokens": 8,
+         "hf_tokens": 3,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          198,
+          27,
+          91,
+          69,
+          318,
+          63680,
+          91
+         ],
+         "hf_ids": [
+          198,
+          100259,
+          198
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "\n<|",
+         "hf_piece": "\n\n"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 40,
+         "bytes": 14,
+         "tiktoken_tokens": 7,
+         "hf_tokens": 1,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          69,
+          318,
+          38251,
+          91
+         ],
+         "hf_ids": [
+          100260
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": ""
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 41,
+         "bytes": 15,
+         "tiktoken_tokens": 8,
+         "hf_tokens": 2,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          64,
+          27,
+          91,
+          69,
+          318,
+          38251,
+          91
+         ],
+         "hf_ids": [
+          64,
+          100260
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "a<|",
+         "hf_piece": "a"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 42,
+         "bytes": 15,
+         "tiktoken_tokens": 8,
+         "hf_tokens": 2,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          69,
+          318,
+          38251,
+          91
+         ],
+         "hf_ids": [
+          100260,
+          65
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": "b"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 43,
+         "bytes": 18,
+         "tiktoken_tokens": 8,
+         "hf_tokens": 4,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          64,
+          83739,
+          69,
+          318,
+          38251,
+          91,
+          29
+         ],
+         "hf_ids": [
+          64,
+          220,
+          100260,
+          293
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "a <|f",
+         "hf_piece": "a "
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 44,
+         "bytes": 28,
+         "tiktoken_tokens": 13,
+         "hf_tokens": 2,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          69,
+          318,
+          38251,
+          91
+         ],
+         "hf_ids": [
+          100260,
+          100260
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": ""
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 45,
+         "bytes": 29,
+         "tiktoken_tokens": 13,
+         "hf_tokens": 3,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          69,
+          318,
+          38251,
+          91
+         ],
+         "hf_ids": [
+          100260,
+          220,
+          100260
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": " "
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 46,
+         "bytes": 31,
+         "tiktoken_tokens": 17,
+         "hf_tokens": 5,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          87,
+          27,
+          91,
+          69,
+          318,
+          38251,
+          91
+         ],
+         "hf_ids": [
+          87,
+          100260,
+          88,
+          100260,
+          89
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "x<|",
+         "hf_piece": "xy"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 47,
+         "bytes": 16,
+         "tiktoken_tokens": 8,
+         "hf_tokens": 3,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          198,
+          27,
+          91,
+          69,
+          318,
+          38251,
+          91
+         ],
+         "hf_ids": [
+          198,
+          100260,
+          198
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "\n<|",
+         "hf_piece": "\n\n"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 48,
+         "bytes": 15,
+         "tiktoken_tokens": 7,
+         "hf_tokens": 1,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          408,
+          1073,
+          41681,
+          91
+         ],
+         "hf_ids": [
+          100276
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": ""
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 49,
+         "bytes": 16,
+         "tiktoken_tokens": 8,
+         "hf_tokens": 2,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          64,
+          27,
+          91,
+          408,
+          1073,
+          41681,
+          91
+         ],
+         "hf_ids": [
+          64,
+          100276
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "a<|",
+         "hf_piece": "a"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 50,
+         "bytes": 16,
+         "tiktoken_tokens": 8,
+         "hf_tokens": 2,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          408,
+          1073,
+          41681,
+          91
+         ],
+         "hf_ids": [
+          100276,
+          65
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": "b"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 51,
+         "bytes": 19,
+         "tiktoken_tokens": 8,
+         "hf_tokens": 4,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          64,
+          83739,
+          408,
+          1073,
+          41681,
+          91,
+          29
+         ],
+         "hf_ids": [
+          64,
+          220,
+          100276,
+          293
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "a <|end",
+         "hf_piece": "a "
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 52,
+         "bytes": 30,
+         "tiktoken_tokens": 13,
+         "hf_tokens": 2,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          408,
+          1073,
+          41681,
+          91
+         ],
+         "hf_ids": [
+          100276,
+          100276
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": ""
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 53,
+         "bytes": 31,
+         "tiktoken_tokens": 13,
+         "hf_tokens": 3,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          408,
+          1073,
+          41681,
+          91
+         ],
+         "hf_ids": [
+          100276,
+          220,
+          100276
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": " "
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 54,
+         "bytes": 33,
+         "tiktoken_tokens": 17,
+         "hf_tokens": 5,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          87,
+          27,
+          91,
+          408,
+          1073,
+          41681,
+          91
+         ],
+         "hf_ids": [
+          87,
+          100276,
+          88,
+          100276,
+          89
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "x<|",
+         "hf_piece": "xy"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 55,
+         "bytes": 17,
+         "tiktoken_tokens": 8,
+         "hf_tokens": 3,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          198,
+          27,
+          91,
+          408,
+          1073,
+          41681,
+          91
+         ],
+         "hf_ids": [
+          198,
+          100276,
+          198
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "\n<|",
+         "hf_piece": "\n\n"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 163,
+         "bytes": 14,
+         "tiktoken_tokens": 7,
+         "hf_tokens": 2,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          8862,
+          728,
+          428,
+          91
+         ],
+         "hf_ids": [
+          100257,
+          29
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": ">"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 164,
+         "bytes": 14,
+         "tiktoken_tokens": 7,
+         "hf_tokens": 2,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          2501,
+          91,
+          8862,
+          728,
+          428,
+          91
+         ],
+         "hf_ids": [
+          27,
+          100257
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<<|",
+         "hf_piece": "<"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 167,
+         "bytes": 28,
+         "tiktoken_tokens": 15,
+         "hf_tokens": 3,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          8862,
+          728,
+          428,
+          91
+         ],
+         "hf_ids": [
+          100257,
+          978,
+          100257
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": "\u00e9"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 168,
+         "bytes": 76,
+         "tiktoken_tokens": 31,
+         "hf_tokens": 15,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          318,
+          5011,
+          91,
+          29
+         ],
+         "hf_ids": [
+          100264,
+          882,
+          198,
+          9906,
+          0,
+          100265
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": "user"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 170,
+         "bytes": 64,
+         "tiktoken_tokens": 28,
+         "hf_tokens": 11,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          69,
+          318,
+          14301,
+          91
+         ],
+         "hf_ids": [
+          100258,
+          755,
+          282,
+          2120,
+          1680,
+          100260
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": "def"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 180,
+         "bytes": 39,
+         "tiktoken_tokens": 19,
+         "hf_tokens": 3,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          8862,
+          728,
+          428,
+          91
+         ],
+         "hf_ids": [
+          100257,
+          100257,
+          100257
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": ""
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 181,
+         "bytes": 24,
+         "tiktoken_tokens": 12,
+         "hf_tokens": 6,
+         "first_diff_at": 2,
+         "tiktoken_ids": [
+          936,
+          59958,
+          27,
+          91,
+          8862,
+          728,
+          428,
+          91
+         ],
+         "hf_ids": [
+          936,
+          59958,
+          100257,
+          936,
+          1897,
+          54939
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "f\u00e9<|",
+         "hf_piece": "f\u00e9ca"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 182,
+         "bytes": 17,
+         "tiktoken_tokens": 9,
+         "hf_tokens": 4,
+         "first_diff_at": 2,
+         "tiktoken_ids": [
+          68,
+          54939,
+          27,
+          91,
+          318,
+          5011,
+          91,
+          29
+         ],
+         "hf_ids": [
+          68,
+          54939,
+          100264,
+          54939
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "\u0301<|",
+         "hf_piece": "\u0301\u0301"
+        }
+       ],
+       "mismatch_count": 64,
+       "all_mismatches_contain_special_token_text": true
+      },
+      "allow": {
+       "compared": 677,
+       "mismatches": [
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 8,
+         "bytes": 12,
+         "tiktoken_tokens": 6,
+         "hf_tokens": 1,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          318,
+          5011,
+          91,
+          29
+         ],
+         "hf_ids": [
+          100264
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": ""
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 9,
+         "bytes": 13,
+         "tiktoken_tokens": 7,
+         "hf_tokens": 2,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          64,
+          27,
+          91,
+          318,
+          5011,
+          91,
+          29
+         ],
+         "hf_ids": [
+          64,
+          100264
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "a<|",
+         "hf_piece": "a"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 10,
+         "bytes": 13,
+         "tiktoken_tokens": 7,
+         "hf_tokens": 2,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          318,
+          5011,
+          91,
+          29
+         ],
+         "hf_ids": [
+          100264,
+          65
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": "b"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 11,
+         "bytes": 16,
+         "tiktoken_tokens": 7,
+         "hf_tokens": 4,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          64,
+          83739,
+          318,
+          5011,
+          91,
+          29,
+          293
+         ],
+         "hf_ids": [
+          64,
+          220,
+          100264,
+          293
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "a <|im",
+         "hf_piece": "a "
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 12,
+         "bytes": 24,
+         "tiktoken_tokens": 11,
+         "hf_tokens": 2,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          318,
+          5011,
+          91,
+          1822
+         ],
+         "hf_ids": [
+          100264,
+          100264
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": ""
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 13,
+         "bytes": 25,
+         "tiktoken_tokens": 11,
+         "hf_tokens": 3,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          318,
+          5011,
+          91,
+          29
+         ],
+         "hf_ids": [
+          100264,
+          220,
+          100264
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": " "
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 14,
+         "bytes": 27,
+         "tiktoken_tokens": 15,
+         "hf_tokens": 5,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          87,
+          27,
+          91,
+          318,
+          5011,
+          91,
+          29
+         ],
+         "hf_ids": [
+          87,
+          100264,
+          88,
+          100264,
+          89
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "x<|",
+         "hf_piece": "xy"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 15,
+         "bytes": 14,
+         "tiktoken_tokens": 7,
+         "hf_tokens": 3,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          198,
+          27,
+          91,
+          318,
+          5011,
+          91,
+          397
+         ],
+         "hf_ids": [
+          198,
+          100264,
+          198
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "\n<|",
+         "hf_piece": "\n\n"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 16,
+         "bytes": 10,
+         "tiktoken_tokens": 6,
+         "hf_tokens": 1,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          318,
+          6345,
+          91,
+          29
+         ],
+         "hf_ids": [
+          100265
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": ""
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 17,
+         "bytes": 11,
+         "tiktoken_tokens": 7,
+         "hf_tokens": 2,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          64,
+          27,
+          91,
+          318,
+          6345,
+          91,
+          29
+         ],
+         "hf_ids": [
+          64,
+          100265
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "a<|",
+         "hf_piece": "a"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 18,
+         "bytes": 11,
+         "tiktoken_tokens": 7,
+         "hf_tokens": 2,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          318,
+          6345,
+          91,
+          29
+         ],
+         "hf_ids": [
+          100265,
+          65
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": "b"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 19,
+         "bytes": 14,
+         "tiktoken_tokens": 7,
+         "hf_tokens": 4,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          64,
+          83739,
+          318,
+          6345,
+          91,
+          29,
+          293
+         ],
+         "hf_ids": [
+          64,
+          220,
+          100265,
+          293
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "a <|im",
+         "hf_piece": "a "
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 20,
+         "bytes": 20,
+         "tiktoken_tokens": 11,
+         "hf_tokens": 2,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          318,
+          6345,
+          91,
+          1822
+         ],
+         "hf_ids": [
+          100265,
+          100265
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": ""
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 21,
+         "bytes": 21,
+         "tiktoken_tokens": 11,
+         "hf_tokens": 3,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          318,
+          6345,
+          91,
+          29
+         ],
+         "hf_ids": [
+          100265,
+          220,
+          100265
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": " "
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 22,
+         "bytes": 23,
+         "tiktoken_tokens": 15,
+         "hf_tokens": 5,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          87,
+          27,
+          91,
+          318,
+          6345,
+          91,
+          29
+         ],
+         "hf_ids": [
+          87,
+          100265,
+          88,
+          100265,
+          89
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "x<|",
+         "hf_piece": "xy"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 23,
+         "bytes": 12,
+         "tiktoken_tokens": 7,
+         "hf_tokens": 3,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          198,
+          27,
+          91,
+          318,
+          6345,
+          91,
+          397
+         ],
+         "hf_ids": [
+          198,
+          100265,
+          198
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "\n<|",
+         "hf_piece": "\n\n"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 168,
+         "bytes": 76,
+         "tiktoken_tokens": 31,
+         "hf_tokens": 15,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          318,
+          5011,
+          91,
+          29
+         ],
+         "hf_ids": [
+          100264,
+          882,
+          198,
+          9906,
+          0,
+          100265
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": "user"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 182,
+         "bytes": 17,
+         "tiktoken_tokens": 9,
+         "hf_tokens": 4,
+         "first_diff_at": 2,
+         "tiktoken_ids": [
+          68,
+          54939,
+          27,
+          91,
+          318,
+          5011,
+          91,
+          29
+         ],
+         "hf_ids": [
+          68,
+          54939,
+          100264,
+          54939
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "\u0301<|",
+         "hf_piece": "\u0301\u0301"
+        }
+       ],
+       "mismatch_count": 18,
+       "all_mismatches_contain_special_token_text": true
+      }
+     }
+    },
+    "large": {
+     "bytes": 119999895,
+     "chunks": 1819,
+     "chunks_with_special_text": 0,
+     "tokens_tiktoken": 26711649,
+     "tokens_hf": 26711649,
+     "mismatching_chunks": [],
+     "mismatch_count": 0,
+     "seconds": 4.1
+    },
+    "verdict": "ids identical to tiktoken (like-for-like)"
+   },
+   "o200k-hf": {
+    "vs": "o200k",
+    "special_tokens": {
+     "tiktoken": [
+      "<|endofprompt|>",
+      "<|endoftext|>"
+     ],
+     "hf": [
+      "<|endofprompt|>",
+      "<|endoftext|>"
+     ],
+     "only_tiktoken": [],
+     "only_hf": []
+    },
+    "hf_post_processor_adds_ids": [],
+    "vocab_sizes": {
+     "tiktoken_n_vocab": 200019,
+     "hf": 200000
+    },
+    "corpus": {
+     "valid_docs": 677,
+     "invalid_utf8_docs_skipped": 19,
+     "cases": 92,
+     "modes": {
+      "ordinary": {
+       "compared": 677,
+       "mismatches": [],
+       "mismatch_count": 0,
+       "all_mismatches_contain_special_token_text": true
+      },
+      "default": {
+       "compared": 677,
+       "mismatches": [
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 0,
+         "bytes": 13,
+         "tiktoken_tokens": 7,
+         "hf_tokens": 1,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          419,
+          1440,
+          919,
+          91
+         ],
+         "hf_ids": [
+          199999
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": ""
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 1,
+         "bytes": 14,
+         "tiktoken_tokens": 8,
+         "hf_tokens": 2,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          64,
+          27,
+          91,
+          419,
+          1440,
+          919,
+          91
+         ],
+         "hf_ids": [
+          64,
+          199999
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "a<|",
+         "hf_piece": "a"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 2,
+         "bytes": 14,
+         "tiktoken_tokens": 8,
+         "hf_tokens": 2,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          419,
+          1440,
+          919,
+          91
+         ],
+         "hf_ids": [
+          199999,
+          65
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": "b"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 3,
+         "bytes": 17,
+         "tiktoken_tokens": 9,
+         "hf_tokens": 4,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          64,
+          464,
+          91,
+          419,
+          1440,
+          919,
+          91
+         ],
+         "hf_ids": [
+          64,
+          220,
+          199999,
+          287
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "a <|",
+         "hf_piece": "a "
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 4,
+         "bytes": 26,
+         "tiktoken_tokens": 13,
+         "hf_tokens": 2,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          419,
+          1440,
+          919,
+          91
+         ],
+         "hf_ids": [
+          199999,
+          199999
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": ""
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 5,
+         "bytes": 27,
+         "tiktoken_tokens": 14,
+         "hf_tokens": 3,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          419,
+          1440,
+          919,
+          91
+         ],
+         "hf_ids": [
+          199999,
+          220,
+          199999
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": " "
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 6,
+         "bytes": 29,
+         "tiktoken_tokens": 17,
+         "hf_tokens": 5,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          87,
+          27,
+          91,
+          419,
+          1440,
+          919,
+          91
+         ],
+         "hf_ids": [
+          87,
+          199999,
+          88,
+          199999,
+          89
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "x<|",
+         "hf_piece": "xy"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 7,
+         "bytes": 15,
+         "tiktoken_tokens": 8,
+         "hf_tokens": 3,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          198,
+          27,
+          91,
+          419,
+          1440,
+          919,
+          91
+         ],
+         "hf_ids": [
+          198,
+          199999,
+          198
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "\n<|",
+         "hf_piece": "\n\n"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 48,
+         "bytes": 15,
+         "tiktoken_tokens": 7,
+         "hf_tokens": 1,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          419,
+          1440,
+          82467,
+          91
+         ],
+         "hf_ids": [
+          200018
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": ""
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 49,
+         "bytes": 16,
+         "tiktoken_tokens": 8,
+         "hf_tokens": 2,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          64,
+          27,
+          91,
+          419,
+          1440,
+          82467,
+          91
+         ],
+         "hf_ids": [
+          64,
+          200018
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "a<|",
+         "hf_piece": "a"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 50,
+         "bytes": 16,
+         "tiktoken_tokens": 8,
+         "hf_tokens": 2,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          419,
+          1440,
+          82467,
+          91
+         ],
+         "hf_ids": [
+          200018,
+          65
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": "b"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 51,
+         "bytes": 19,
+         "tiktoken_tokens": 9,
+         "hf_tokens": 4,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          64,
+          464,
+          91,
+          419,
+          1440,
+          82467,
+          91
+         ],
+         "hf_ids": [
+          64,
+          220,
+          200018,
+          287
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "a <|",
+         "hf_piece": "a "
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 52,
+         "bytes": 30,
+         "tiktoken_tokens": 13,
+         "hf_tokens": 2,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          419,
+          1440,
+          82467,
+          91
+         ],
+         "hf_ids": [
+          200018,
+          200018
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": ""
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 53,
+         "bytes": 31,
+         "tiktoken_tokens": 14,
+         "hf_tokens": 3,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          419,
+          1440,
+          82467,
+          91
+         ],
+         "hf_ids": [
+          200018,
+          220,
+          200018
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": " "
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 54,
+         "bytes": 33,
+         "tiktoken_tokens": 17,
+         "hf_tokens": 5,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          87,
+          27,
+          91,
+          419,
+          1440,
+          82467,
+          91
+         ],
+         "hf_ids": [
+          87,
+          200018,
+          88,
+          200018,
+          89
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "x<|",
+         "hf_piece": "xy"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 55,
+         "bytes": 17,
+         "tiktoken_tokens": 8,
+         "hf_tokens": 3,
+         "first_diff_at": 1,
+         "tiktoken_ids": [
+          198,
+          27,
+          91,
+          419,
+          1440,
+          82467,
+          91
+         ],
+         "hf_ids": [
+          198,
+          200018,
+          198
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "\n<|",
+         "hf_piece": "\n\n"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 163,
+         "bytes": 14,
+         "tiktoken_tokens": 7,
+         "hf_tokens": 2,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          419,
+          1440,
+          919,
+          91
+         ],
+         "hf_ids": [
+          199999,
+          29
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": ">"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 164,
+         "bytes": 14,
+         "tiktoken_tokens": 7,
+         "hf_tokens": 2,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          5354,
+          91,
+          419,
+          1440,
+          919,
+          91
+         ],
+         "hf_ids": [
+          27,
+          199999
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<<|",
+         "hf_piece": "<"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 167,
+         "bytes": 28,
+         "tiktoken_tokens": 15,
+         "hf_tokens": 3,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          419,
+          1440,
+          919,
+          91
+         ],
+         "hf_ids": [
+          199999,
+          377,
+          199999
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": "\u00e9"
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 180,
+         "bytes": 39,
+         "tiktoken_tokens": 19,
+         "hf_tokens": 3,
+         "first_diff_at": 0,
+         "tiktoken_ids": [
+          27,
+          91,
+          419,
+          1440,
+          919,
+          91
+         ],
+         "hf_ids": [
+          199999,
+          199999,
+          199999
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "<|",
+         "hf_piece": ""
+        },
+        {
+         "case": "special/special_token_strings.jsonl",
+         "doc": 181,
+         "bytes": 24,
+         "tiktoken_tokens": 12,
+         "hf_tokens": 6,
+         "first_diff_at": 2,
+         "tiktoken_ids": [
+          66,
+          103112,
+          27,
+          91,
+          419,
+          1440,
+          919,
+          91
+         ],
+         "hf_ids": [
+          66,
+          103112,
+          199999,
+          66,
+          6903,
+          13430
+         ],
+         "has_special_text": true,
+         "tiktoken_piece": "af\u00e9<|",
+         "hf_piece": "af\u00e9c"
+        }
+       ],
+       "mismatch_count": 21,
+       "all_mismatches_contain_special_token_text": true
+      },
+      "allow": {
+       "compared": 677,
+       "mismatches": [],
+       "mismatch_count": 0,
+       "all_mismatches_contain_special_token_text": true
+      }
+     }
+    },
+    "large": {
+     "bytes": 119999895,
+     "chunks": 1819,
+     "chunks_with_special_text": 0,
+     "tokens_tiktoken": 26478023,
+     "tokens_hf": 26478023,
+     "mismatching_chunks": [],
+     "mismatch_count": 0,
+     "seconds": 2.9
+    },
+    "verdict": "ids identical to tiktoken (like-for-like)"
+   }
+  },
+  "load_avg_end": [
+   3.5166015625,
+   3.68701171875,
+   4.07958984375
+  ]
+ },
+ "verdicts": [
+  {
+   "target": "native single-thread throughput",
+   "vocab": "gpt2-json",
+   "measured": 0.7359298727050951,
+   "op": ">=",
+   "threshold": 1.5,
+   "unit": "x",
+   "met": false,
+   "note": "vs HF tokenizers (gpt2-json, engine-only (no Python id list))"
+  },
+  {
+   "target": "native multi-thread throughput",
+   "vocab": "gpt2-json",
+   "measured": 1.0306234935756324,
+   "op": ">=",
+   "threshold": 1.5,
+   "unit": "x",
+   "met": false,
+   "note": "vs HF tokenizers (gpt2-json, engine-only (no Python id list))"
+  },
+  {
+   "target": "native single-thread throughput",
+   "vocab": "gpt2-tt",
+   "measured": 0.6557405974551563,
+   "op": ">=",
+   "threshold": 1.5,
+   "unit": "x",
+   "met": false,
+   "note": "vs HF tokenizers (gpt2-json, engine-only (no Python id list))"
+  },
+  {
+   "target": "native multi-thread throughput",
+   "vocab": "gpt2-tt",
+   "measured": 0.5953334072685625,
+   "op": ">=",
+   "threshold": 1.5,
+   "unit": "x",
+   "met": false,
+   "note": "vs HF tokenizers (gpt2-json, engine-only (no Python id list))"
+  },
+  {
+   "target": "native single-thread throughput",
+   "vocab": "cl100k",
+   "measured": 0.8191058011808537,
+   "op": ">=",
+   "threshold": 1.5,
+   "unit": "x",
+   "met": false,
+   "note": "vs HF tokenizers (cl100k-hf, engine-only (no Python id list))"
+  },
+  {
+   "target": "native multi-thread throughput",
+   "vocab": "cl100k",
+   "measured": 1.2229491904469663,
+   "op": ">=",
+   "threshold": 1.5,
+   "unit": "x",
+   "met": false,
+   "note": "vs HF tokenizers (cl100k-hf, engine-only (no Python id list))"
+  },
+  {
+   "target": "native single-thread throughput",
+   "vocab": "o200k",
+   "measured": 0.8350018780671893,
+   "op": ">=",
+   "threshold": 1.5,
+   "unit": "x",
+   "met": false,
+   "note": "vs HF tokenizers (o200k-hf, engine-only (no Python id list))"
+  },
+  {
+   "target": "native multi-thread throughput",
+   "vocab": "o200k",
+   "measured": 0.9196521005418506,
+   "op": ">=",
+   "threshold": 1.5,
+   "unit": "x",
+   "met": false,
+   "note": "vs HF tokenizers (o200k-hf, engine-only (no Python id list))"
+  },
+  {
+   "target": "native single-thread throughput",
+   "vocab": "llama3",
+   "measured": 0.7662584792325209,
+   "op": ">=",
+   "threshold": 1.5,
+   "unit": "x",
+   "met": false,
+   "note": "vs HF tokenizers (llama3, engine-only (no Python id list))"
+  },
+  {
+   "target": "native multi-thread throughput",
+   "vocab": "llama3",
+   "measured": 0.9967964812394562,
+   "op": ">=",
+   "threshold": 1.5,
+   "unit": "x",
+   "met": false,
+   "note": "vs HF tokenizers (llama3, engine-only (no Python id list))"
+  },
+  {
+   "target": "native single-thread throughput",
+   "vocab": "qwen2.5",
+   "measured": 0.8068630254990146,
+   "op": ">=",
+   "threshold": 1.5,
+   "unit": "x",
+   "met": false,
+   "note": "vs HF tokenizers (qwen2.5, engine-only (no Python id list))"
+  },
+  {
+   "target": "native multi-thread throughput",
+   "vocab": "qwen2.5",
+   "measured": 1.1763688995043746,
+   "op": ">=",
+   "threshold": 1.5,
+   "unit": "x",
+   "met": false,
+   "note": "vs HF tokenizers (qwen2.5, engine-only (no Python id list))"
+  },
+  {
+   "target": "latency p50",
+   "vocab": "gpt2-json",
+   "measured": 0.911375,
+   "op": "<=",
+   "threshold": 0.67,
+   "unit": "x",
+   "met": false,
+   "note": ""
+  },
+  {
+   "target": "latency p99",
+   "vocab": "gpt2-json",
+   "measured": 1.5093197969543148,
+   "op": "<=",
+   "threshold": 0.67,
+   "unit": "x",
+   "met": false,
+   "note": ""
+  },
+  {
+   "target": "latency p50",
+   "vocab": "gpt2-tt",
+   "measured": 0.7203870967741935,
+   "op": "<=",
+   "threshold": 0.67,
+   "unit": "x",
+   "met": false,
+   "note": ""
+  },
+  {
+   "target": "latency p99",
+   "vocab": "gpt2-tt",
+   "measured": 1.1538461538461537,
+   "op": "<=",
+   "threshold": 0.67,
+   "unit": "x",
+   "met": false,
+   "note": ""
+  },
+  {
+   "target": "latency p50",
+   "vocab": "cl100k",
+   "measured": 0.6911284242271928,
+   "op": "<=",
+   "threshold": 0.67,
+   "unit": "x",
+   "met": false,
+   "note": ""
+  },
+  {
+   "target": "latency p99",
+   "vocab": "cl100k",
+   "measured": 1.2691376146788993,
+   "op": "<=",
+   "threshold": 0.67,
+   "unit": "x",
+   "met": false,
+   "note": ""
+  },
+  {
+   "target": "latency p50",
+   "vocab": "o200k",
+   "measured": 0.719404929959822,
+   "op": "<=",
+   "threshold": 0.67,
+   "unit": "x",
+   "met": false,
+   "note": ""
+  },
+  {
+   "target": "latency p99",
+   "vocab": "o200k",
+   "measured": 1.3352235263088488,
+   "op": "<=",
+   "threshold": 0.67,
+   "unit": "x",
+   "met": false,
+   "note": ""
+  },
+  {
+   "target": "latency p50",
+   "vocab": "llama3",
+   "measured": 0.8744659462176425,
+   "op": "<=",
+   "threshold": 0.67,
+   "unit": "x",
+   "met": false,
+   "note": ""
+  },
+  {
+   "target": "latency p99",
+   "vocab": "llama3",
+   "measured": 1.8321623115181178,
+   "op": "<=",
+   "threshold": 0.67,
+   "unit": "x",
+   "met": false,
+   "note": ""
+  },
+  {
+   "target": "latency p50",
+   "vocab": "qwen2.5",
+   "measured": 0.8136470588235295,
+   "op": "<=",
+   "threshold": 0.67,
+   "unit": "x",
+   "met": false,
+   "note": ""
+  },
+  {
+   "target": "latency p99",
+   "vocab": "qwen2.5",
+   "measured": 1.3146600708603517,
+   "op": "<=",
+   "threshold": 0.67,
+   "unit": "x",
+   "met": false,
+   "note": ""
+  },
+  {
+   "target": "vocabulary load time",
+   "vocab": "gpt2-json",
+   "measured": 0.23374684703197476,
+   "op": "<=",
+   "threshold": 0.67,
+   "unit": "x",
+   "met": true,
+   "note": "vs tiktoken (gpt2-tt)"
+  },
+  {
+   "target": "vocabulary load time",
+   "vocab": "gpt2-tt",
+   "measured": 0.15523669823096445,
+   "op": "<=",
+   "threshold": 0.67,
+   "unit": "x",
+   "met": true,
+   "note": "vs tiktoken (gpt2-tt)"
+  },
+  {
+   "target": "vocabulary load time",
+   "vocab": "cl100k",
+   "measured": 0.10446919615574682,
+   "op": "<=",
+   "threshold": 0.67,
+   "unit": "x",
+   "met": true,
+   "note": "vs tiktoken (cl100k)"
+  },
+  {
+   "target": "vocabulary load time",
+   "vocab": "o200k",
+   "measured": 0.07753180995777323,
+   "op": "<=",
+   "threshold": 0.67,
+   "unit": "x",
+   "met": true,
+   "note": "vs tiktoken (o200k)"
+  },
+  {
+   "target": "vocabulary load time",
+   "vocab": "llama3",
+   "measured": 0.04311954648250627,
+   "op": "<=",
+   "threshold": 0.67,
+   "unit": "x",
+   "met": true,
+   "note": "vs HF tokenizers (llama3)"
+  },
+  {
+   "target": "vocabulary load time",
+   "vocab": "qwen2.5",
+   "measured": 0.04311272635380137,
+   "op": "<=",
+   "threshold": 0.67,
+   "unit": "x",
+   "met": true,
+   "note": "vs HF tokenizers (qwen2.5)"
+  },
+  {
+   "target": "peak memory",
+   "vocab": "gpt2-json",
+   "measured": 0.46641890098221395,
+   "op": "<=",
+   "threshold": 0.8,
+   "unit": "x",
+   "met": true,
+   "note": "vs the lowest-memory one-core rival: gpt2-json"
+  },
+  {
+   "target": "peak memory",
+   "vocab": "gpt2-tt",
+   "measured": 0.4266289359457061,
+   "op": "<=",
+   "threshold": 0.8,
+   "unit": "x",
+   "met": true,
+   "note": "vs the lowest-memory one-core rival: gpt2-json"
+  },
+  {
+   "target": "peak memory",
+   "vocab": "cl100k",
+   "measured": 0.4220683055751749,
+   "op": "<=",
+   "threshold": 0.8,
+   "unit": "x",
+   "met": true,
+   "note": "vs the lowest-memory one-core rival: cl100k-hf"
+  },
+  {
+   "target": "peak memory",
+   "vocab": "o200k",
+   "measured": 0.4273586314285105,
+   "op": "<=",
+   "threshold": 0.8,
+   "unit": "x",
+   "met": true,
+   "note": "vs the lowest-memory one-core rival: o200k-hf"
+  },
+  {
+   "target": "peak memory",
+   "vocab": "llama3",
+   "measured": 0.4241147241964903,
+   "op": "<=",
+   "threshold": 0.8,
+   "unit": "x",
+   "met": true,
+   "note": "vs the lowest-memory one-core rival: llama3"
+  },
+  {
+   "target": "peak memory",
+   "vocab": "qwen2.5",
+   "measured": 0.4425688233879256,
+   "op": "<=",
+   "threshold": 0.8,
+   "unit": "x",
+   "met": true,
+   "note": "vs the lowest-memory one-core rival: qwen2.5"
+  },
+  {
+   "target": "hot-path allocations",
+   "vocab": "gpt2-json",
+   "measured": 0.0,
+   "op": "<=",
+   "threshold": 0,
+   "unit": "allocs/call",
+   "met": true,
+   "note": ""
+  },
+  {
+   "target": "hot-path allocations",
+   "vocab": "gpt2-tt",
+   "measured": 0.0,
+   "op": "<=",
+   "threshold": 0,
+   "unit": "allocs/call",
+   "met": true,
+   "note": ""
+  },
+  {
+   "target": "hot-path allocations",
+   "vocab": "cl100k",
+   "measured": 0.0,
+   "op": "<=",
+   "threshold": 0,
+   "unit": "allocs/call",
+   "met": true,
+   "note": ""
+  },
+  {
+   "target": "hot-path allocations",
+   "vocab": "o200k",
+   "measured": 0.0,
+   "op": "<=",
+   "threshold": 0,
+   "unit": "allocs/call",
+   "met": true,
+   "note": ""
+  },
+  {
+   "target": "hot-path allocations",
+   "vocab": "llama3",
+   "measured": 0.0,
+   "op": "<=",
+   "threshold": 0,
+   "unit": "allocs/call",
+   "met": true,
+   "note": ""
+  },
+  {
+   "target": "hot-path allocations",
+   "vocab": "qwen2.5",
+   "measured": 0.0,
+   "op": "<=",
+   "threshold": 0,
+   "unit": "allocs/call",
+   "met": true,
+   "note": ""
+  },
+  {
+   "target": "WASM size gzip",
+   "vocab": "-",
+   "measured": 224.2685546875,
+   "op": "<=",
+   "threshold": 300,
+   "unit": "KB",
+   "met": true,
+   "note": ""
+  },
+  {
+   "target": "WASM throughput vs native",
+   "vocab": "gpt2-json",
+   "measured": 0.16921436159002415,
+   "op": ">=",
+   "threshold": 0.8,
+   "unit": "x",
+   "met": false,
+   "note": ""
+  },
+  {
+   "target": "WASM throughput vs best in-browser rival",
+   "vocab": "gpt2-json",
+   "measured": 4.3990998324959145,
+   "op": ">=",
+   "threshold": 2.0,
+   "unit": "x",
+   "met": true,
+   "note": "Node, not a browser"
+  },
+  {
+   "target": "WASM throughput vs native",
+   "vocab": "o200k",
+   "measured": 0.20185297846705785,
+   "op": ">=",
+   "threshold": 0.8,
+   "unit": "x",
+   "met": false,
+   "note": ""
+  },
+  {
+   "target": "WASM throughput vs best in-browser rival",
+   "vocab": "o200k",
+   "measured": 5.994549573809628,
+   "op": ">=",
+   "threshold": 2.0,
+   "unit": "x",
+   "met": true,
+   "note": "Node, not a browser"
+  },
+  {
+   "target": "WASM throughput vs native",
+   "vocab": "cl100k",
+   "measured": 0.33390378274530114,
+   "op": ">=",
+   "threshold": 0.8,
+   "unit": "x",
+   "met": false,
+   "note": ""
+  },
+  {
+   "target": "WASM throughput vs best in-browser rival",
+   "vocab": "cl100k",
+   "measured": 7.780299865299915,
+   "op": ">=",
+   "threshold": 2.0,
+   "unit": "x",
+   "met": true,
+   "note": "Node, not a browser"
+  },
+  {
+   "target": "WASM throughput vs native",
+   "vocab": "qwen2.5",
+   "measured": 0.19996365117019957,
+   "op": ">=",
+   "threshold": 0.8,
+   "unit": "x",
+   "met": false,
+   "note": ""
+  },
+  {
+   "target": "WASM throughput vs best in-browser rival",
+   "vocab": "qwen2.5",
+   "measured": 22.412947240959685,
+   "op": ">=",
+   "threshold": 2.0,
+   "unit": "x",
+   "met": true,
+   "note": "Node, not a browser"
+  }
+ ],
+ "targets_met": 23,
+ "targets_total": 51,
+ "old_vs_new": [
+  {
+   "vocab": "gpt2-json",
+   "metric": "one core MB/s",
+   "old_plasma": 75.0079254849814,
+   "old_rival": "gpt2-json:1t",
+   "old_rival_value": 128.5114206159328,
+   "old_ratio": 0.5836673902247871,
+   "new_plasma": 158.2055193669269,
+   "new_rival": "gpt2-json:1t:count",
+   "new_rival_value": 214.9736343564948,
+   "new_ratio": 0.7359298727050951
+  },
+  {
+   "vocab": "gpt2-json",
+   "metric": "all cores MB/s",
+   "old_plasma": 553.389124905458,
+   "old_rival": "gpt2-json:default",
+   "old_rival_value": 252.6180180679052,
+   "old_ratio": 2.1906162083684135,
+   "new_plasma": 1645.7165847823665,
+   "new_rival": "gpt2-json:all:count",
+   "new_rival_value": 1596.816485400248,
+   "new_ratio": 1.0306234935756324
+  },
+  {
+   "vocab": "gpt2-json",
+   "metric": "latency p50_us",
+   "old_plasma": 14.333,
+   "old_rival": "gpt2-json",
+   "old_rival_value": 7.334,
+   "old_ratio": 1.9543223343332425,
+   "new_plasma": 7.291,
+   "new_rival": "gpt2-json",
+   "new_rival_value": 8.0,
+   "new_ratio": 0.911375
+  },
+  {
+   "vocab": "gpt2-json",
+   "metric": "latency p99_us",
+   "old_plasma": 23.75,
+   "old_rival": "gpt2-json",
+   "old_rival_value": 11.0,
+   "old_ratio": 2.159090909090909,
+   "new_plasma": 37.167,
+   "new_rival": "gpt2-json",
+   "new_rival_value": 24.625,
+   "new_ratio": 1.5093197969543148
+  },
+  {
+   "vocab": "gpt2-tt",
+   "metric": "one core MB/s",
+   "old_plasma": 94.99759636079722,
+   "old_rival": "gpt2-json:1t",
+   "old_rival_value": 125.58004978660534,
+   "old_ratio": 0.7564704467168469,
+   "new_plasma": 151.37341694409284,
+   "new_rival": "gpt2-json:1t:count",
+   "new_rival_value": 230.8434425618199,
+   "new_ratio": 0.6557405974551563
+  },
+  {
+   "vocab": "gpt2-tt",
+   "metric": "all cores MB/s",
+   "old_plasma": 677.8925833181979,
+   "old_rival": "gpt2-json:default",
+   "old_rival_value": 246.2492472051345,
+   "old_ratio": 2.752871698135544,
+   "new_plasma": 1097.6097925172674,
+   "new_rival": "gpt2-json:all:count",
+   "new_rival_value": 1843.6892321450416,
+   "new_ratio": 0.5953334072685625
+  },
+  {
+   "vocab": "gpt2-tt",
+   "metric": "latency p50_us",
+   "old_plasma": 10.625,
+   "old_rival": "gpt2-json",
+   "old_rival_value": 7.375,
+   "old_ratio": 1.4406779661016949,
+   "new_plasma": 5.583,
+   "new_rival": "gpt2-json",
+   "new_rival_value": 7.75,
+   "new_ratio": 0.7203870967741935
+  },
+  {
+   "vocab": "gpt2-tt",
+   "metric": "latency p99_us",
+   "old_plasma": 22.667,
+   "old_rival": "gpt2-json",
+   "old_rival_value": 11.083,
+   "old_ratio": 2.0452043670486333,
+   "new_plasma": 20.625,
+   "new_rival": "gpt2-json",
+   "new_rival_value": 17.875,
+   "new_ratio": 1.1538461538461537
+  },
+  {
+   "vocab": "cl100k",
+   "metric": "one core MB/s",
+   "old_plasma": 88.4698952784472,
+   "old_rival": "cl100k:1t",
+   "old_rival_value": 12.296369141174178,
+   "old_ratio": 7.194798258146569,
+   "new_plasma": 147.34822237260622,
+   "new_rival": "cl100k-hf:1t:count",
+   "new_rival_value": 179.88912074628635,
+   "new_ratio": 0.8191058011808537
+  },
+  {
+   "vocab": "cl100k",
+   "metric": "all cores MB/s",
+   "old_plasma": 626.164814331247,
+   "old_rival": "cl100k:default",
+   "old_rival_value": 43.257971572458224,
+   "old_ratio": 14.475131208646822,
+   "new_plasma": 1355.894001808945,
+   "new_rival": "cl100k-hf:all:count",
+   "new_rival_value": 1108.7083685900227,
+   "new_ratio": 1.2229491904469663
+  },
+  {
+   "vocab": "cl100k",
+   "metric": "latency p50_us",
+   "old_plasma": 10.833,
+   "old_rival": "cl100k",
+   "old_rival_value": 65.541,
+   "old_ratio": 0.16528585160433928,
+   "new_plasma": 5.5,
+   "new_rival": "cl100k-hf",
+   "new_rival_value": 7.958,
+   "new_ratio": 0.6911284242271928
+  },
+  {
+   "vocab": "cl100k",
+   "metric": "latency p99_us",
+   "old_plasma": 24.625,
+   "old_rival": "cl100k",
+   "old_rival_value": 100.834,
+   "old_ratio": 0.2442132613999246,
+   "new_plasma": 17.292,
+   "new_rival": "cl100k-hf",
+   "new_rival_value": 13.625,
+   "new_ratio": 1.2691376146788993
+  },
+  {
+   "vocab": "o200k",
+   "metric": "one core MB/s",
+   "old_plasma": 56.063242637225066,
+   "old_rival": "o200k:1t",
+   "old_rival_value": 18.308622192817474,
+   "old_ratio": 3.062122427717081,
+   "new_plasma": 121.36746885789188,
+   "new_rival": "o200k-hf:1t:count",
+   "new_rival_value": 145.34993518676364,
+   "new_ratio": 0.8350018780671893
+  },
+  {
+   "vocab": "o200k",
+   "metric": "all cores MB/s",
+   "old_plasma": 395.32542105282664,
+   "old_rival": "o200k:default",
+   "old_rival_value": 62.588921299243765,
+   "old_ratio": 6.316220392467495,
+   "new_plasma": 1144.154213053619,
+   "new_rival": "o200k-hf:all:count",
+   "new_rival_value": 1244.116348322908,
+   "new_ratio": 0.9196521005418506
+  },
+  {
+   "vocab": "o200k",
+   "metric": "latency p50_us",
+   "old_plasma": 14.041,
+   "old_rival": "o200k",
+   "old_rival_value": 46.75,
+   "old_ratio": 0.3003422459893048,
+   "new_plasma": 6.625,
+   "new_rival": "o200k-hf",
+   "new_rival_value": 9.209,
+   "new_ratio": 0.719404929959822
+  },
+  {
+   "vocab": "o200k",
+   "metric": "latency p99_us",
+   "old_plasma": 29.75,
+   "old_rival": "o200k",
+   "old_rival_value": 70.958,
+   "old_ratio": 0.41926209870627695,
+   "new_plasma": 20.25,
+   "new_rival": "o200k-hf",
+   "new_rival_value": 15.166,
+   "new_ratio": 1.3352235263088488
+  },
+  {
+   "vocab": "llama3",
+   "metric": "one core MB/s",
+   "old_plasma": 81.3641996614278,
+   "old_rival": "llama3:1t",
+   "old_rival_value": 119.08773759134105,
+   "old_ratio": 0.6832290318641828,
+   "new_plasma": 130.3496990351536,
+   "new_rival": "llama3:1t:count",
+   "new_rival_value": 170.11191728111243,
+   "new_ratio": 0.7662584792325209
+  },
+  {
+   "vocab": "llama3",
+   "metric": "all cores MB/s",
+   "old_plasma": 581.8926684650334,
+   "old_rival": "llama3:default",
+   "old_rival_value": 218.42598320012647,
+   "old_ratio": 2.664026778956472,
+   "new_plasma": 1196.1786544224383,
+   "new_rival": "llama3:all:count",
+   "new_rival_value": 1200.0229504573115,
+   "new_ratio": 0.9967964812394562
+  },
+  {
+   "vocab": "llama3",
+   "metric": "latency p50_us",
+   "old_plasma": 11.75,
+   "old_rival": "llama3",
+   "old_rival_value": 7.708,
+   "old_ratio": 1.524390243902439,
+   "new_plasma": 6.959,
+   "new_rival": "llama3",
+   "new_rival_value": 7.958,
+   "new_ratio": 0.8744659462176425
+  },
+  {
+   "vocab": "llama3",
+   "metric": "latency p99_us",
+   "old_plasma": 23.834,
+   "old_rival": "llama3",
+   "old_rival_value": 11.041,
+   "old_ratio": 2.1586812788696674,
+   "new_plasma": 23.208,
+   "new_rival": "llama3",
+   "new_rival_value": 12.667,
+   "new_ratio": 1.8321623115181178
+  },
+  {
+   "vocab": "qwen2.5",
+   "metric": "one core MB/s",
+   "old_plasma": 60.6895182532529,
+   "old_rival": "qwen2.5:1t",
+   "old_rival_value": 109.06062367281127,
+   "old_ratio": 0.5564750705564023,
+   "new_plasma": 123.45378741227478,
+   "new_rival": "qwen2.5:1t:count",
+   "new_rival_value": 153.00464082602278,
+   "new_ratio": 0.8068630254990146
+  },
+  {
+   "vocab": "qwen2.5",
+   "metric": "all cores MB/s",
+   "old_plasma": 449.73032909113084,
+   "old_rival": "qwen2.5:default",
+   "old_rival_value": 225.4726790832534,
+   "old_ratio": 1.994611191562915,
+   "new_plasma": 1188.802416536264,
+   "new_rival": "qwen2.5:all:count",
+   "new_rival_value": 1010.5694030479111,
+   "new_ratio": 1.1763688995043746
+  },
+  {
+   "vocab": "qwen2.5",
+   "metric": "latency p50_us",
+   "old_plasma": 15.25,
+   "old_rival": "qwen2.5",
+   "old_rival_value": 8.166,
+   "old_ratio": 1.8674993877051187,
+   "new_plasma": 6.916,
+   "new_rival": "qwen2.5",
+   "new_rival_value": 8.5,
+   "new_ratio": 0.8136470588235295
+  },
+  {
+   "vocab": "qwen2.5",
+   "metric": "latency p99_us",
+   "old_plasma": 26.541,
+   "old_rival": "qwen2.5",
+   "old_rival_value": 12.167,
+   "old_ratio": 2.181392290622175,
+   "new_plasma": 19.666,
+   "new_rival": "qwen2.5",
+   "new_rival_value": 14.959,
+   "new_ratio": 1.3146600708603517
+  }
+ ]
+}

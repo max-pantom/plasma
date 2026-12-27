@@ -1,0 +1,136 @@
+namespace plasma_tok
+
+// Hand-written pre-tokenizer fast path for ASCII text. For the patterns of GPT-2, cl100k, Llama 3 and Qwen it computes the
+// same match the regular expression would. Whenever a decision depends on a byte >= 0x80 (a possible Unicode letter, digit
+// or space) it returns 0 and the caller asks the regex scanner for the same position, so results never differ.
+
+pub const FAST_NONE: u8 = 0
+pub const FAST_GPT2: u8 = 1
+pub const FAST_CL100K: u8 = 2
+pub const FAST_LLAMA3: u8 = 3
+pub const FAST_QWEN: u8 = 4
+pub const FAST_O200K: u8 = 5
+
+pub const PAT_LLAMA3: str = "(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\\r\\n\\p{L}\\p{N}]?\\p{L}+|\\p{N}{1,3}| ?[^\\s\\p{L}\\p{N}]+[\\r\\n]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+"
+pub const PAT_QWEN: str = "(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\\r\\n\\p{L}\\p{N}]?\\p{L}+|\\p{N}| ?[^\\s\\p{L}\\p{N}]+[\\r\\n]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+"
+
+/// Fast-path kind for a pre-tokenizer pattern (FAST_NONE when it is not one of the known ones).
+pub fn fast_kind(pat: str) -> u8 {
+    if pat == PAT_GPT2 { FAST_GPT2 }
+    else if pat == PAT_CL100K_BASE { FAST_CL100K }
+    else if pat == PAT_LLAMA3 { FAST_LLAMA3 }
+    else if pat == PAT_QWEN { FAST_QWEN }
+    else if pat == PAT_O200K_BASE { FAST_O200K }
+    else { FAST_NONE }
+}
+
+@inline(always) fn is_letter(c: u8) -> bool { let l: u8 = c | 32; l >= 'a' && l <= 'z' }
+@inline(always) fn is_digit(c: u8) -> bool { c >= '0' && c <= '9' }
+@inline(always) fn is_ws(c: u8) -> bool { c == 32 || (c >= 9 && c <= 13) }
+
+@inline(always) fn is_punct(c: u8) -> bool { c < 128 && !is_letter(c) && !is_digit(c) && !is_ws(c) }
+
+/// End of the match starting at `p` (p < d.len()), or 0 when the regex scanner must decide.
+pub fn fast_end(kind: u8, d: [u8], p: u64) -> u64 {
+    let n: u64 = d.len()
+    let c: u8 = d[p]
+    if c >= 128 || kind == FAST_O200K { return 0 }
+    if kind == FAST_GPT2 {
+        if c == '\'' && p + 1 < n {
+            let a: u8 = d[p + 1]
+            if a == 's' || a == 'd' || a == 'm' || a == 't' { return p + 2 }
+            if p + 2 < n {
+                let b: u8 = d[p + 2]
+                if (a == 'l' && b == 'l') || (a == 'v' && b == 'e') || (a == 'r' && b == 'e') { return p + 3 }
+            }
+        }
+        let i: u64 = if c == ' ' { p + 1 } else { p }
+        if i < n {
+            let x: u8 = d[i]
+            if x >= 128 { return 0 }
+            if is_letter(x) {
+                let j: u64 = i + 1
+                while j < n && is_letter(d[j]) { j += 1 }
+                if j < n && d[j] >= 128 { return 0 }
+                return j
+            }
+            if is_digit(x) {
+                let j: u64 = i + 1
+                while j < n && is_digit(d[j]) { j += 1 }
+                if j < n && d[j] >= 128 { return 0 }
+                return j
+            }
+            if is_punct(x) {
+                let j: u64 = i + 1
+                while j < n && is_punct(d[j]) { j += 1 }
+                if j < n && d[j] >= 128 { return 0 }
+                return j
+            }
+        }
+        // whitespace: \s++$ | \s+(?!\S) | \s
+        let j: u64 = p + 1
+        while j < n && is_ws(d[j]) { j += 1 }
+        if j < n && d[j] >= 128 { return 0 }
+        if j == n { return j }
+        if j - p >= 2 { return j - 1 }
+        return p + 1
+    }
+    // cl100k / llama3 / qwen
+    if c == '\'' && p + 1 < n {
+        let a: u8 = d[p + 1] | 32
+        if a == 's' || a == 'd' || a == 'm' || a == 't' { return p + 2 }
+        if p + 2 < n {
+            let b: u8 = d[p + 2] | 32
+            if (a == 'l' && b == 'l') || (a == 'v' && b == 'e') || (a == 'r' && b == 'e') { return p + 3 }
+        }
+    }
+    if is_letter(c) {
+        let j: u64 = p + 1
+        while j < n && is_letter(d[j]) { j += 1 }
+        if j < n && d[j] >= 128 { return 0 }
+        return j
+    }
+    if !is_digit(c) && c != '\r' && c != '\n' && p + 1 < n {
+        let x: u8 = d[p + 1]
+        if x >= 128 { return 0 }
+        if is_letter(x) {
+            let j: u64 = p + 2
+            while j < n && is_letter(d[j]) { j += 1 }
+            if j < n && d[j] >= 128 { return 0 }
+            return j
+        }
+    }
+    if is_digit(c) {
+        let maxd: u64 = if kind == FAST_QWEN { 1 } else { 3 }
+        let j: u64 = p + 1
+        let k: u64 = 1
+        while j < n && k < maxd && is_digit(d[j]) { j += 1; k += 1 }
+        if k < maxd && j < n && d[j] >= 128 { return 0 }
+        return j
+    }
+    let i: u64 = if c == ' ' { p + 1 } else { p }
+    if i < n {
+        let x: u8 = d[i]
+        if x >= 128 { return 0 }
+        if is_punct(x) {
+            let j: u64 = i + 1
+            while j < n && is_punct(d[j]) { j += 1 }
+            if j < n && d[j] >= 128 { return 0 }
+            while j < n && (d[j] == '\r' || d[j] == '\n') { j += 1 }
+            return j
+        }
+    }
+    // whitespace run starting at p (c is whitespace here, or a control character handled above as punctuation)
+    let j: u64 = p + 1
+    let last_nl: u64 = if c == '\r' || c == '\n' { p + 1 } else { 0 }
+    while j < n && is_ws(d[j]) {
+        if d[j] == '\r' || d[j] == '\n' { last_nl = j + 1 }
+        j += 1
+    }
+    if j < n && d[j] >= 128 { return 0 }
+    if kind == FAST_CL100K && j == n { return j }
+    if last_nl != 0 { return last_nl }
+    if j == n { return j }
+    if j - p >= 2 { return j - 1 }
+    p + 1
+}

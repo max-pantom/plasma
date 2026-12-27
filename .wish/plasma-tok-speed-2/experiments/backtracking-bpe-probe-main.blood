@@ -1,0 +1,152 @@
+namespace probe
+
+fn arg(args: Vec<str>, name: str, fb: str) -> str {
+    for i in 0..args.len() { if args[i] == name && i + 1 < args.len() { return args[i + 1].clone() } }
+    fb.clone()
+}
+
+@overflow(wrap)
+fn lcg(x: u64) -> u64 { x * 6364136223846793005 + 1442695040888963407 }
+
+fn median(v: Vec<u64>) -> u64 { let c: Vec<u64> = v.clone(); c.sort(); c[c.len() / 2] }
+
+pub fn run() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, plasma_tok.LoadError } {
+    let args: Vec<str> = std.os.args()
+    let vp: str = arg(args, "--vocab", "")
+    let ip: str = arg(args, "--input", "")
+    let im: plasma_tok.Image = plasma_tok.load_image(vp)?
+    let t: plasma_tok.Tok = plasma_tok.Tok.from_packed(im.p)?
+    let all: Vec<u8> = std.sys.Fs.read(ip)?
+    let d: [u8] = all.view_of()
+    let len: u64 = 30000000
+    let data: [u8] = d[0..len]
+    // collect pieces that are not in the whole-word table (use the scalar splitter: exact boundaries)
+    let arena: Vec<u8> = []
+    let offs: Vec<u64> = [0]
+    let p: u64 = 0
+    let total: u64 = 0
+    while p < len {
+        let fe: u64 = plasma_tok.fast_end(t.fast, data, p)
+        let e: u64 = if fe != 0 { fe } else { p + 1 }
+        let n: u64 = e - p
+        total += 1
+        let miss: bool = true
+        if n <= 15 { if t.wt.find(plasma_tok.piece_key(data, p, n)) != plasma_tok.WT_MISS { miss = false } }
+        if miss && fe != 0 { for i in p..e { arena.push(data[i]) }; offs.push(arena.len()) }
+        p = e
+    }
+    let np: u64 = offs.len() - 1
+    let out: Vec<u32> = []
+    let s: plasma_tok.Scratch = plasma_tok.Scratch.new()
+    let runs: Vec<u64> = []
+    let toks: u64 = 0
+    for r in 0..7 {
+        out.clear()
+        let t0: u64 = std.perf.now_ns()
+        for i in 0..np { plasma_tok.encode_piece_merge(t.vocab, t.shortcut, arena[offs[i]..offs[i + 1]], mut out, mut s) }
+        runs.push(std.perf.now_ns() - t0)
+        toks = out.len()
+    }
+    let kv: Vec<u64> = []
+    for i in 0..t.vocab.pkeys.len() { kv.push(t.vocab.pkeys[i]); kv.push(t.vocab.pvals[i]) }
+    let out2: Vec<u32> = []
+    let runs2: Vec<u64> = []
+    for r in 0..7 {
+        out2.clear()
+        let t0: u64 = std.perf.now_ns()
+        for i in 0..np { bpe2(t.vocab, kv.view_of(), arena[offs[i]..offs[i + 1]], mut out2, mut s) }
+        runs2.push(std.perf.now_ns() - t0)
+    }
+    let same: bool = out2.len() == out.len()
+    if same { for i in 0..out.len() { if out[i] != out2[i] { same = false } } }
+    let ns2: f64 = median(runs2).to_f64()
+    std.sys.Stdio.write_out(std.bytes.of_str("interleaved pair table: ${ns2 / 1000000.0} ms = ${ns2 / np.to_f64()} ns/miss, same=$same\n").view_of())?
+    let ids3: Vec<u32> = Vec.filled<u32>(64, 0)
+    let rk3: Vec<u64> = Vec.filled<u64>(64, 0)
+    let out3: Vec<u32> = []
+    let runs3: Vec<u64> = []
+    for r in 0..7 {
+        out3.clear()
+        let t0: u64 = std.perf.now_ns()
+        for i in 0..np { bpe3(t.vocab, kv.view_of(), arena[offs[i]..offs[i + 1]], mut out3, mut ids3, mut rk3) }
+        runs3.push(std.perf.now_ns() - t0)
+    }
+    let same3: bool = out3.len() == out.len()
+    if same3 { for i in 0..out.len() { if out[i] != out3[i] { same3 = false } } }
+    let ns3: f64 = median(runs3).to_f64()
+    std.sys.Stdio.write_out(std.bytes.of_str("prealloc arrays: ${ns3 / np.to_f64()} ns/miss, same=$same3\n").view_of())?
+    let bt: Bt = bt_build(t.vocab, kv.view_of())
+    let stack: Vec<u32> = Vec.filled<u32>(2000000, 0)
+    let stackl: Vec<u32> = Vec.filled<u32>(1100000, 0)
+    let deadl: Vec<u64> = Vec.filled<u64>(20000, 0)
+    let dead: Vec<u64> = Vec.filled<u64>(40000, 0)
+    let out4: Vec<u32> = []
+    let runs4: Vec<u64> = []
+    for r in 0..7 {
+        out4.clear()
+        let t0: u64 = std.perf.now_ns()
+        let nfail: u64 = 0
+        for i in 0..np {
+            let ok: bool = bt_piece(bt, t.vocab, kv.view_of(), arena[offs[i]..offs[i + 1]], mut out4, mut stack, mut dead)
+            if !ok {
+                nfail += 1
+                if nfail <= 3 && r == 0 { std.sys.Stdio.eprintln("FAIL piece ${std.text.from_utf8_lossy(arena[offs[i]..offs[i + 1]])}") }
+            }
+        }
+        if r == 0 { std.sys.Stdio.eprintln("failures $nfail") }
+        runs4.push(std.perf.now_ns() - t0)
+    }
+    let same4: bool = out4.len() == out.len()
+    let bad4: u64 = 0
+    if same4 { for i in 0..out.len() { if out[i] != out4[i] { same4 = false; bad4 += 1 } } }
+    let ns4: f64 = median(runs4).to_f64()
+    std.sys.Stdio.write_out(std.bytes.of_str("backtracking: ${ns4 / np.to_f64()} ns/miss, same=$same4 (${out4.len()} vs ${out.len()} ids)\n").view_of())?
+    // long single pieces
+    let kinds: Vec<str> = ["a*1M", "random lowercase 1M", "words glued 1M", "random bytes 1M", "ab repeat 1M", "english text no spaces 64k"]
+    for kd in 0..6 {
+        let big: Vec<u8> = []
+        let seed: u64 = 12345
+        let target: u64 = if kd == 5 { 65536 } else { 1000000 }
+        while big.len() < target {
+            seed = lcg(seed)
+            let r: u64 = seed >> 33
+            if kd == 0 { big.push(97) }
+            else if kd == 1 { big.push((97 + r % 26).to_u8()) }
+            else if kd == 2 || kd == 5 {
+                let w: u64 = t.vocab.tlen.len()
+                let id: u64 = r % 50000
+                if t.vocab.tlen[id] != 4294967295 && id > 255 {
+                    let st: u64 = t.vocab.tstart[id].to_u64()
+                    for q in 0..t.vocab.tlen[id].to_u64() { let c: u8 = t.vocab.arena[st + q]; if c >= 97 && c <= 122 { big.push(c) } }
+                }
+            }
+            else if kd == 3 { big.push((r % 256).to_u8()) }
+            else { big.push(if big.len() % 2 == 0 { 97 } else { 98 }) }
+        }
+        let bv: [u8] = big.view_of()
+        let oa: Vec<u32> = []
+        let t0: u64 = std.perf.now_ns()
+        plasma_tok.bpe_piece(t.vocab, bv, mut oa, mut s)
+        let ta: u64 = std.perf.now_ns() - t0
+        let ob: Vec<u32> = []
+        let t1: u64 = std.perf.now_ns()
+        let okb: bool = bt_piece(bt, t.vocab, kv.view_of(), bv, mut ob, mut stackl, mut deadl)
+        let tb: u64 = std.perf.now_ns() - t1
+        let eq: bool = oa.len() == ob.len() && okb
+        if eq { for i in 0..oa.len() { if oa[i] != ob[i] { eq = false } } }
+        std.sys.Stdio.write_out(std.bytes.of_str("${kinds[kd]}: heap/array ${ta / 1000000} ms, backtracking ${tb / 1000000} ms, ${oa.len()} ids, same=$eq\n").view_of())?
+    }
+    let ns: f64 = median(runs).to_f64()
+    let line: str = "pieces total $total, misses $np (${np.to_f64() * 100.0 / total.to_f64()}%), bytes ${arena.len()}, tokens $toks: merge path ${ns / 1000000.0} ms = ${ns / np.to_f64()} ns/miss\n"
+    std.sys.Stdio.write_out(std.bytes.of_str(line).view_of())?
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        try { run()? } catch {
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("io error $path"); 1 }
+            plasma_tok.LoadError { msg } => { std.sys.Stdio.eprintln(msg); 1 }
+        }
+    }
+}

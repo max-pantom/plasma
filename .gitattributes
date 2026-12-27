@@ -1,0 +1,5 @@
+* text=auto eol=lf
+# corpus and golden files must be byte-exact (CR, CRLF, NUL, invalid UTF-8): never convert
+bench/corpus/cases/** -text
+tests/locked/golden/** -text
+*.bin binary

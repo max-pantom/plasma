@@ -1,0 +1,85 @@
+namespace plasma_tok_wasm
+
+// Stateless WebAssembly exports. Blood has no process-wide state, so the loaded tokenizer lives in four flat arrays that the
+// JS wrapper keeps in linear memory and passes to every call (plasma_tok.Packed).
+
+const FAILED: u64 = 18446744073709551615
+
+fn put_err(msg: str, mut err: [u8]) -> u64 {
+    let b: [u8] = std.bytes.of_str(msg).view_of()
+    let n: u64 = if b.len() > err.len() { err.len() } else { b.len() }
+    for i in 0..n { err[i] = b[i] }
+    n
+}
+
+/// Loads `src` (tokenizer.json / .tiktoken bytes; `name` picks the format and pattern) and flattens it. `table` is the optional whole-word table file
+/// (`<sha256 of src>.wwt`, a separate download; empty = none): it is only accepted for the byte-identical vocabulary it was built from.
+/// sizes[0..4] receive the lengths of hdr, b8, b32, b64 and sizes[5] the number of ids every encoding starts with (the prefix). Returns 0 when the arrays were filled, 1 when they were too small
+/// (call again with arrays of at least those sizes), 2 on a load error (message in `err`, its length in sizes[4]).
+@export("plasma_pack")
+pub fn plasma_pack(src: [u8], name: [u8], table: [u8], mut hdr: [u64], mut b8: [u8], mut b32: [u32], mut b64: [u64], mut sizes: [u64], mut err: [u8]) -> u32 {
+    let nm: str = try { std.text.from_utf8_slice(name)? } catch {
+        std.Malformed { at } => { sizes[4] = put_err("plasma-tok: the vocabulary file name is not valid UTF-8", mut err); return 2 }
+    }
+    let p: plasma_tok.Packed = try {
+        let t: plasma_tok.Tokenizer = plasma_tok.load_tokenizer(src, nm)?
+        if table.len() > 0 {
+            let h: [u8; 32] = std.crypto.sha256(src)
+            let sha: Vec<u8> = []
+            for i in 0..32 { sha.push(h[i]) }
+            let b: plasma_tok.WtBuilt = plasma_tok.wt_parse(table, sha.view_of(), t.vocab)?
+            t.wt_ents = b.ents
+            t.wt_disp = b.disp
+            t.wt_nb = b.nb
+            t.wt_m = b.m
+        }
+        t.pack()
+    } catch {
+        plasma_tok.LoadError { msg } => { sizes[4] = put_err(msg, mut err); return 2 }
+    }
+    sizes[0] = p.hdr.len()
+    sizes[1] = p.b8.len()
+    sizes[2] = p.b32.len()
+    sizes[3] = p.b64.len()
+    sizes[5] = p.prefix_len()
+    if hdr.len() < p.hdr.len() || b8.len() < p.b8.len() || b32.len() < p.b32.len() || b64.len() < p.b64.len() { return 1 }
+    for i in 0..p.hdr.len() { hdr[i] = p.hdr[i] }
+    for i in 0..p.b8.len() { b8[i] = p.b8[i] }
+    for i in 0..p.b32.len() { b32[i] = p.b32[i] }
+    for i in 0..p.b64.len() { b64[i] = p.b64[i] }
+    0
+}
+
+/// Encodes `text` with the packed tokenizer. `mode` = special (0 allow, 1 text, 2 deny) | add_special << 8.
+/// Returns the number of ids written to `out` (capacity must be >= text.len() + the prefix length reported in sizes[5] by plasma_pack), or FAILED with the message length in info[0].
+@export("plasma_encode")
+pub fn plasma_encode(hdr: [u64], b8: [u8], b32: [u32], b64: [u64], text: [u8], mode: u32, mut out: [u32], mut err: [u8], mut info: [u64]) -> u64 {
+    let t: plasma_tok.Tok = try { plasma_tok.Tok.from_parts_with(hdr, b8, b32, b64, true)? } catch {
+        plasma_tok.LoadError { msg } => { info[0] = put_err(msg, mut err); return FAILED }
+    }
+    let o: plasma_tok.Options = plasma_tok.Options { special: (mode & 255).to_u8(), add_special: ((mode >> 8) & 1) != 0 }
+    let ids: Vec<u32> = Vec.with_capacity<u32>(text.len() + 16)
+    let s: plasma_tok.Scratch = plasma_tok.Scratch.with_cache_for(text.len())
+    try { t.encode_into(text, o, mut ids, mut s)? } catch {
+        plasma_tok.LoadError { msg } => { info[0] = put_err(msg, mut err); return FAILED }
+    }
+    if ids.len() > out.len() { info[0] = put_err("plasma-tok: output buffer too small", mut err); return FAILED }
+    for i in 0..ids.len() { out[i] = ids[i] }
+    ids.len()
+}
+
+/// Decodes `ids` to bytes. Returns the byte count (if larger than out.len() nothing is written; call again with a bigger buffer),
+/// or FAILED with the message length in info[0].
+@export("plasma_decode")
+pub fn plasma_decode(hdr: [u64], b8: [u8], b32: [u32], b64: [u64], ids: [u32], mut out: [u8], mut err: [u8], mut info: [u64]) -> u64 {
+    let t: plasma_tok.Tok = try { plasma_tok.Tok.from_parts_with(hdr, b8, b32, b64, true)? } catch {
+        plasma_tok.LoadError { msg } => { info[0] = put_err(msg, mut err); return FAILED }
+    }
+    let bytes: Vec<u8> = Vec.with_capacity<u8>(ids.len() * 4 + 16)
+    try { t.decode_into(ids, mut bytes)? } catch {
+        plasma_tok.LoadError { msg } => { info[0] = put_err(msg, mut err); return FAILED }
+    }
+    if bytes.len() > out.len() { return bytes.len() }
+    for i in 0..bytes.len() { out[i] = bytes[i] }
+    bytes.len()
+}

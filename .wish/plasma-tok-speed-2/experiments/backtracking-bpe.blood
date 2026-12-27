@@ -1,0 +1,243 @@
+namespace probe
+
+pub struct Bt {
+    pub edges: Vec<u64>
+    pub emask: u64
+    pub tok: Vec<u32>
+    pub nnodes: u64
+    pub pre: Vec<u32>
+    pub r1: Vec<u64>
+    pub sa: Vec<u32>
+    pub sb: Vec<u32>
+    pub valid: Vec<bool>
+    pub tl: Vec<u32>
+}
+
+@inline(always)
+@overflow(wrap)
+fn eslot(key1: u64) -> u64 { (key1 * 11400714819323198485) >> 40 }
+
+@inline(always)
+pub fn Bt.edge(b: Bt, node: u32, c: u8) -> u32 {
+    let key1: u64 = ((node.to_u64() << 8) | c.to_u64()) + 1
+    loop (i: u64 = eslot(key1) & b.emask) {
+        let e: u64 = b.edges[i]
+        if e == 0 { break 4294967295 }
+        if (e >> 32) == key1 { break (e & 4294967295).to_u32() }
+        continue((i + 1) & b.emask)
+    }
+}
+
+fn Bt.insert_edge(mut b: Bt, node: u32, c: u8, child: u32) {
+    let key1: u64 = ((node.to_u64() << 8) | c.to_u64()) + 1
+    loop (i: u64 = eslot(key1) & b.emask) {
+        if b.edges[i] == 0 { b.edges[i] = (key1 << 32) | child.to_u64(); break () }
+        continue((i + 1) & b.emask)
+    }
+}
+
+@inline(always)
+fn pairl(v: plasma_tok.VocabV, kv: [u64], a: u32, b: u32, limit: u64) -> u64 {
+    let key: u64 = (a.to_u64() << 32) | b.to_u64()
+    let p: u64 = loop (i: u64 = slot2(key) & v.pmask) {
+        let k: u64 = kv[2 * i]
+        if k == key { break kv[2 * i + 1] }
+        if k == 18446744073709551615 { break 18446744073709551615 }
+        continue((i + 1) & v.pmask)
+    }
+    if p != 18446744073709551615 && (p >> 32) >= limit { 18446744073709551615 } else { p }
+}
+
+/// array BPE of `piece` using only pair ranks below `limit`; returns count, writes ids into `ids`.
+fn bpe_lim(v: plasma_tok.VocabV, kv: [u64], piece: [u8], limit: u64, mut ids: Vec<u32>, mut rk: Vec<u64>) -> u64 {
+    let n: u64 = piece.len()
+    for i in 0..n { ids[i] = v.byte_id[piece[i].to_u64()] }
+    let len: u64 = n
+    for i in 0..len - 1 { rk[i] = pairl(v, kv, ids[i], ids[i + 1], limit) }
+    rk[len - 1] = 18446744073709551615
+    loop {
+        let best: u64 = 18446744073709551615
+        let bi: u64 = 0
+        for i in 0..len - 1 { let p: u64 = rk[i]; if p < best { best = p; bi = i } }
+        if best == 18446744073709551615 { break () }
+        ids[bi] = (best & 4294967295).to_u32()
+        for j in bi + 1..len - 1 { ids[j] = ids[j + 1]; rk[j] = rk[j + 1] }
+        len -= 1
+        rk[len - 1] = 18446744073709551615
+        if bi + 1 < len { rk[bi] = pairl(v, kv, ids[bi], ids[bi + 1], limit) } else { rk[bi] = 18446744073709551615 }
+        if bi > 0 { rk[bi - 1] = pairl(v, kv, ids[bi - 1], ids[bi], limit) }
+        if len < 2 { break () }
+    }
+    len
+}
+
+pub fn bt_build(v: plasma_tok.VocabV, kv: [u64]) -> Bt needs { std.sys.Stdio } {
+    let nt: u64 = v.tlen.len()
+    let r1: Vec<u64> = Vec.filled<u64>(nt, 0)
+    let sa: Vec<u32> = Vec.filled<u32>(nt, 4294967295)
+    let sb: Vec<u32> = Vec.filled<u32>(nt, 4294967295)
+    let valid: Vec<bool> = Vec.filled<bool>(nt, false)
+    let tl: Vec<u32> = Vec.filled<u32>(nt, 0)
+    for i in 0..nt { tl[i] = if v.tlen[i] == 4294967295 { 0 } else { v.tlen[i] } }
+    // lowest pair rank producing each token
+    let m: u64 = v.pmask + 1
+    for i in 0..m {
+        if kv[2 * i] != 18446744073709551615 {
+            let val: u64 = kv[2 * i + 1]
+            let r: u64 = val & 4294967295
+            let x: u64 = (val >> 32) + 1
+            if r1[r] == 0 || x < r1[r] { r1[r] = x }
+        }
+    }
+    let ids: Vec<u32> = Vec.filled<u32>(4096, 0)
+    let rk: Vec<u64> = Vec.filled<u64>(4096, 0)
+    let nbad: u64 = 0
+    let nmerged: u64 = 0
+    for t in 0..nt {
+        if tl[t] == 1 { valid[t] = true }
+        else if tl[t] >= 2 && r1[t] > 0 && tl[t] <= 4000 {
+            nmerged += 1
+            let st: u64 = v.tstart[t].to_u64()
+            let bytes: [u8] = v.arena[st..st + tl[t].to_u64()]
+            let c: u64 = bpe_lim(v, kv, bytes, r1[t] - 1, mut ids, mut rk)
+            if c == 2 { sa[t] = ids[0]; sb[t] = ids[1]; valid[t] = true } else { nbad += 1 }
+        }
+    }
+    // a token is only usable if both halves are
+    for t in 0..nt { if valid[t] && tl[t] > 1 { if !valid[sa[t]] || !valid[sb[t]] { valid[t] = false; nbad += 1 } } }
+    // trie over valid tokens
+    let total: u64 = 1
+    for t in 0..nt { if valid[t] { total += tl[t].to_u64() } }
+    let big: u64 = pow2_at(total * 2)
+    let b: Bt = Bt { edges: Vec.filled<u64>(big, 0), emask: big - 1, tok: [4294967295], nnodes: 1, pre: Vec.filled<u32>(nt, 4294967295), r1: r1.clone(), sa: sa.clone(), sb: sb.clone(), valid: valid.clone(), tl: tl.clone() }
+    for t in 0..nt {
+        if valid[t] {
+            let st: u64 = v.tstart[t].to_u64()
+            let node: u32 = 0
+            for k in 0..tl[t].to_u64() {
+                let c: u8 = v.arena[st + k]
+                let ch: u32 = b.edge(node, c)
+                if ch == 4294967295 {
+                    ch = b.nnodes.to_u32()
+                    b.nnodes += 1
+                    b.tok.push(4294967295)
+                    b.insert_edge(node, c, ch)
+                }
+                node = ch
+            }
+            b.tok[node] = t.to_u32()
+        }
+    }
+    // compact the edge table
+    let small: u64 = pow2_at(b.nnodes * 3 / 2)
+    let ne: Vec<u64> = Vec.filled<u64>(small, 0)
+    let old: Vec<u64> = b.edges.clone()
+    b.edges = ne
+    b.emask = small - 1
+    for i in 0..old.len() {
+        let e: u64 = old[i]
+        if e != 0 {
+            let key1: u64 = e >> 32
+            loop (j: u64 = eslot(key1) & b.emask) {
+                if b.edges[j] == 0 { b.edges[j] = e; break () }
+                continue((j + 1) & b.emask)
+            }
+        }
+    }
+    // longest proper prefix token
+    for t in 0..nt {
+        if valid[t] && tl[t] > 1 {
+            let st: u64 = v.tstart[t].to_u64()
+            let node: u32 = 0
+            let best: u32 = 4294967295
+            for k in 0..tl[t].to_u64() - 1 {
+                node = b.edge(node, v.arena[st + k])
+                if b.tok[node] != 4294967295 { best = b.tok[node] }
+            }
+            b.pre[t] = best
+        }
+    }
+    std.sys.Stdio.eprintln("bt: tokens ${nt} merged $nmerged invalid $nbad nodes ${b.nnodes} edge slots ${b.edges.len()}")
+    b
+}
+
+fn pow2_at(n: u64) -> u64 {
+    loop (p: u64 = 16) {
+        if p >= n { break p }
+        continue(p * 2)
+    }
+}
+
+@inline(always)
+fn longest(b: Bt, d: [u8], pos: u64) -> u32 {
+    let node: u32 = 0
+    let best: u32 = 4294967295
+    let i: u64 = pos
+    while i < d.len() {
+        node = b.edge(node, d[i])
+        if node == 4294967295 { break }
+        if b.tok[node] != 4294967295 { best = b.tok[node] }
+        i += 1
+    }
+    best
+}
+
+fn valid_pair(b: Bt, kv: [u64], pm: u64, t1: u32, t2: u32) -> bool {
+    let a: u32 = t1
+    let c: u32 = t2
+    let limit: u64 = 18446744073709551615
+    loop {
+        let key: u64 = (a.to_u64() << 32) | c.to_u64()
+        let p: u64 = loop (i: u64 = slot2(key) & pm) {
+            let k: u64 = kv[2 * i]
+            if k == key { break kv[2 * i + 1] }
+            if k == 18446744073709551615 { break 18446744073709551615 }
+            continue((i + 1) & pm)
+        }
+        if p != 18446744073709551615 && ((p >> 32) + 1) < limit { return false }
+        if b.r1[a] > b.r1[c] {
+            if b.r1[a] == 0 { return true }
+            limit = b.r1[a]
+            a = b.sb[a]
+        } else {
+            if b.r1[c] == 0 { return true }
+            limit = b.r1[c] + 1
+            c = b.sa[c]
+        }
+    }
+}
+
+/// backtracking BPE. stack: scratch Vec<u32> (len >= n+1), dead: scratch bit words (len >= n/64+2)
+pub fn bt_piece(b: Bt, v: plasma_tok.VocabV, kv: [u64], piece: [u8], mut out: Vec<u32>, mut stack: Vec<u32>, mut dead: Vec<u64>) -> bool needs { std.sys.Stdio } {
+    let n: u64 = piece.len()
+    if n == 1 { out.push(v.byte_id[piece[0].to_u64()]); return true }
+    let nw: u64 = n / 64 + 1
+    for i in 0..nw { dead[i] = 0 }
+    let pos: u64 = 0
+    let ntok: u64 = 0
+    let cand: u32 = longest(b, piece, 0)
+    while pos < n {
+        loop {
+            if cand == 4294967295 {
+                if ntok == 0 { return false }
+                dead[pos / 64] = dead[pos / 64] | (1 << (pos % 64))
+                ntok -= 1
+                let l: u32 = stack[ntok]
+                pos -= b.tl[l].to_u64()
+                cand = b.pre[l]
+                continue
+            }
+            let end: u64 = pos + b.tl[cand].to_u64()
+            if ((dead[end / 64] >> (end % 64)) & 1) == 0 && (ntok == 0 || valid_pair(b, kv, v.pmask, stack[ntok - 1], cand)) {
+                stack[ntok] = cand
+                ntok += 1
+                pos = end
+                break
+            }
+            cand = b.pre[cand]
+        }
+        if pos < n { cand = longest(b, piece, pos) }
+    }
+    for i in 0..ntok { out.push(stack[i]) }
+    true
+}

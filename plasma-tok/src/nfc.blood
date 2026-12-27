@@ -1,0 +1,227 @@
+namespace plasma_tok
+
+// Unicode NFC normalization (UAX #15) driven by generated tables (nfc_data.blood). Used for tokenizer.json files
+// whose normalizer is NFC (e.g. Qwen). Text that contains no code point able to change under NFC is copied untouched.
+
+pub struct Nfc {
+    pub ccc_cp: Vec<u32>
+    pub ccc_val: Vec<u32>
+    pub dec_cp: Vec<u32>
+    pub dec_off: Vec<u32>
+    pub dec_data: Vec<u32>
+    pub comp_key: Vec<u64>
+    pub comp_val: Vec<u32>
+    pub bitmap: Vec<u8>
+}
+
+fn next_num(d: [u8], mut at: Vec<u64>) -> u32 {
+    let i: u64 = at[0]
+    while d[i] == ' ' { i += 1 }
+    let n: u32 = 0
+    while i < d.len() && d[i] >= '0' && d[i] <= '9' {
+        n = n * 10 + (d[i] - '0').to_u32()
+        i += 1
+    }
+    at[0] = i
+    n
+}
+
+pub fn Nfc.empty() -> Nfc {
+    Nfc { ccc_cp: [], ccc_val: [], dec_cp: [], dec_off: [], dec_data: [], comp_key: [], comp_val: [], bitmap: [] }
+}
+
+pub fn Nfc.new() -> Nfc {
+    let text: str = nfc_data()
+    let d: [u8] = std.bytes.of_str(text).view_of()
+    let at: Vec<u64> = [0]
+    let t: Nfc = Nfc { ccc_cp: [], ccc_val: [], dec_cp: [], dec_off: [], dec_data: [], comp_key: [], comp_val: [], bitmap: Vec.filled<u8>(139264, 0) }
+    let n: u32 = next_num(d, mut at)
+    for i in 0..n { t.ccc_cp.push(next_num(d, mut at)); t.ccc_val.push(next_num(d, mut at)) }
+    n = next_num(d, mut at)
+    for i in 0..n {
+        t.dec_cp.push(next_num(d, mut at))
+        let len: u32 = next_num(d, mut at)
+        t.dec_off.push(t.dec_data.len().to_u32())
+        for k in 0..len { t.dec_data.push(next_num(d, mut at)) }
+    }
+    t.dec_off.push(t.dec_data.len().to_u32())
+    n = next_num(d, mut at)
+    for i in 0..n {
+        let a: u32 = next_num(d, mut at)
+        let b: u32 = next_num(d, mut at)
+        let c: u32 = next_num(d, mut at)
+        t.comp_key.push((a.to_u64() << 32) | b.to_u64())
+        t.comp_val.push(c)
+    }
+    n = next_num(d, mut at)
+    for i in 0..n {
+        let lo: u32 = next_num(d, mut at)
+        let hi: u32 = next_num(d, mut at)
+        for cp in lo..hi + 1 { t.bitmap[(cp >> 3).to_u64()] |= (1 << (cp & 7)).to_u8() }
+    }
+    t
+}
+
+fn find_u32(keys: [u32], x: u32) -> u64 {
+    let lo: u64 = 0
+    let hi: u64 = keys.len()
+    while lo < hi {
+        let mid: u64 = (lo + hi) / 2
+        if keys[mid] < x { lo = mid + 1 } else { hi = mid }
+    }
+    if lo < keys.len() && keys[lo] == x { lo } else { 4294967295 }
+}
+
+fn NfcV.ccc(t: NfcV, cp: u32) -> u32 {
+    if cp < 768 { return 0 }
+    let i: u64 = find_u32(t.ccc_cp, cp)
+    if i == 4294967295 { 0 } else { t.ccc_val[i] }
+}
+
+fn NfcV.compose(t: NfcV, a: u32, b: u32) -> u32 {
+    // Hangul: L + V -> LV, LV + T -> LVT
+    if a >= 4352 && a < 4371 && b >= 4449 && b < 4470 { return 44032 + ((a - 4352) * 21 + (b - 4449)) * 28 }
+    if a >= 44032 && a < 55204 && (a - 44032) % 28 == 0 && b > 4519 && b < 4547 { return a + (b - 4519) }
+    let key: u64 = (a.to_u64() << 32) | b.to_u64()
+    let lo: u64 = 0
+    let hi: u64 = t.comp_key.len()
+    while lo < hi {
+        let mid: u64 = (lo + hi) / 2
+        if t.comp_key[mid] < key { lo = mid + 1 } else { hi = mid }
+    }
+    if lo < t.comp_key.len() && t.comp_key[lo] == key { t.comp_val[lo] } else { 0 }
+}
+
+/// True when `d` (valid UTF-8) contains a code point that may change under NFC.
+pub fn NfcV.needs_work(t: NfcV, d: [u8]) -> bool {
+    let i: u64 = 0
+    let n: u64 = d.len()
+    while i < n {
+        let b: u32 = d[i].to_u32()
+        if b < 128 { i += 1; continue }
+        let cp: u32 = 0
+        if b < 224 { cp = ((b & 31) << 6) | (d[i + 1] & 63).to_u32(); i += 2 }
+        else if b < 240 { cp = ((b & 15) << 12) | ((d[i + 1] & 63).to_u32() << 6) | (d[i + 2] & 63).to_u32(); i += 3 }
+        else { cp = ((b & 7) << 18) | ((d[i + 1] & 63).to_u32() << 12) | ((d[i + 2] & 63).to_u32() << 6) | (d[i + 3] & 63).to_u32(); i += 4 }
+        if cp >= 768 && (t.bitmap[(cp >> 3).to_u64()] & (1 << (cp & 7)).to_u8()) != 0 { return true }
+    }
+    false
+}
+
+fn push_cp(mut out: Vec<u8>, cp: u32) {
+    if cp < 128 { out.push(cp.to_u8()) }
+    else if cp < 2048 { out.push((192 | (cp >> 6)).to_u8()); out.push((128 | (cp & 63)).to_u8()) }
+    else if cp < 65536 { out.push((224 | (cp >> 12)).to_u8()); out.push((128 | ((cp >> 6) & 63)).to_u8()); out.push((128 | (cp & 63)).to_u8()) }
+    else { out.push((240 | (cp >> 18)).to_u8()); out.push((128 | ((cp >> 12) & 63)).to_u8()); out.push((128 | ((cp >> 6) & 63)).to_u8()); out.push((128 | (cp & 63)).to_u8()) }
+}
+
+fn put_range(mut out: Vec<u8>, d: [u8], a: u64, b: u64) {
+    if b > a {
+        let at: u64 = out.len()
+        out.resize_u8(at + (b - a), 0)
+        out.copy_from_slice(at, d, a, b - a)
+    }
+}
+
+/// Appends to `out` the NFC form of valid UTF-8 `d`, normalizing only the stretches that need it. Returns false (and leaves `out` untouched) when no code point
+/// of `d` can change, so the caller can use `d` itself.
+/// Exactness: NFC never reorders or composes across an ASCII byte, because an ASCII character is a starter (ccc 0) that is never the second member of a
+/// composition pair; so cutting right before an ASCII byte splits the input into pieces whose NFC forms simply concatenate. Each maximal run of non-ASCII
+/// bytes, together with the one ASCII character before it (a starter that a following combining mark may compose with), is therefore normalized on its own
+/// when the run holds a code point that may change, and everything else is copied. Differential-tested against whole-input normalization.
+pub fn NfcV.normalize_sparse(t: NfcV, d: [u8], mut out: Vec<u8>, mut cps: Vec<u32>, mut res: Vec<u32>) -> bool {
+    let n: u64 = d.len()
+    let copied: u64 = 0
+    let i: u64 = 0
+    let any: bool = false
+    while i < n {
+        // next non-ASCII byte
+        while i < n && d[i] < 128 { i += 1 }
+        if i >= n { break }
+        let b: u64 = i + 1
+        while b < n && d[b] >= 128 { b += 1 }
+        if t.needs_work(d[i..b]) {
+            if !any {
+                any = true
+                out.reserve_u8(n + n / 4 + 16)
+            }
+            let s0: u64 = if i == 0 { 0 } else { i - 1 }
+            put_range(mut out, d, copied, s0)
+            t.normalize_with(d[s0..b], mut out, mut cps, mut res)
+            copied = b
+        }
+        i = b
+    }
+    if !any { return false }
+    put_range(mut out, d, copied, n)
+    true
+}
+
+/// Appends the NFC form of valid UTF-8 `d` to `out`.
+pub fn NfcV.normalize(t: NfcV, d: [u8], mut out: Vec<u8>) {
+    let cps: Vec<u32> = Vec.with_capacity<u32>(d.len())
+    let res: Vec<u32> = Vec.with_capacity<u32>(d.len())
+    t.normalize_with(d, mut out, mut cps, mut res)
+}
+
+/// Same as `normalize` with caller-provided code-point buffers (cleared here), so repeated calls do not allocate once the buffers have grown.
+pub fn NfcV.normalize_with(t: NfcV, d: [u8], mut out: Vec<u8>, mut cps: Vec<u32>, mut res: Vec<u32>) {
+    cps.clear()
+    res.clear()
+    let i: u64 = 0
+    let n: u64 = d.len()
+    while i < n {
+        let b: u32 = d[i].to_u32()
+        let cp: u32 = 0
+        if b < 128 { cp = b; i += 1 }
+        else if b < 224 { cp = ((b & 31) << 6) | (d[i + 1] & 63).to_u32(); i += 2 }
+        else if b < 240 { cp = ((b & 15) << 12) | ((d[i + 1] & 63).to_u32() << 6) | (d[i + 2] & 63).to_u32(); i += 3 }
+        else { cp = ((b & 7) << 18) | ((d[i + 1] & 63).to_u32() << 12) | ((d[i + 2] & 63).to_u32() << 6) | (d[i + 3] & 63).to_u32(); i += 4 }
+        // full canonical decomposition
+        if cp >= 44032 && cp < 55204 {
+            let s: u32 = cp - 44032
+            cps.push(4352 + s / 588)
+            cps.push(4449 + (s % 588) / 28)
+            if s % 28 != 0 { cps.push(4519 + s % 28) }
+        } else {
+            let k: u64 = if cp < 192 { 4294967295 } else { find_u32(t.dec_cp, cp) }
+            if k == 4294967295 { cps.push(cp) } else {
+                for j in t.dec_off[k].to_u64()..t.dec_off[k + 1].to_u64() { cps.push(t.dec_data[j]) }
+            }
+        }
+    }
+    // canonical ordering: stable insertion sort within runs of non-starters
+    let m: u64 = cps.len()
+    let a: u64 = 0
+    while a < m {
+        if t.ccc(cps[a]) == 0 { a += 1; continue }
+        let b: u64 = a
+        while b < m && t.ccc(cps[b]) != 0 { b += 1 }
+        for x in a + 1..b {
+            let v: u32 = cps[x]
+            let cv: u32 = t.ccc(v)
+            let y: u64 = x
+            while y > a && t.ccc(cps[y - 1]) > cv { cps[y] = cps[y - 1]; y -= 1 }
+            cps[y] = v
+        }
+        a = b
+    }
+    // composition
+    let starter: u64 = 4294967295
+    let last_ccc: u32 = 0
+    for x in 0..m {
+        let c: u32 = cps[x]
+        let cc: u32 = t.ccc(c)
+        if starter != 4294967295 {
+            let blocked: bool = res.len() - 1 != starter && last_ccc >= cc
+            if !blocked {
+                let comp: u32 = t.compose(res[starter], c)
+                if comp != 0 { res[starter] = comp; continue }
+            }
+        }
+        if cc == 0 { starter = res.len() }
+        last_ccc = cc
+        res.push(c)
+    }
+    for x in 0..res.len() { push_cp(mut out, res[x]) }
+}

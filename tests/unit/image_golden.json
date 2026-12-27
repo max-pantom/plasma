@@ -1,0 +1,7 @@
+{
+ "note": "Regenerate with: python3 -I tests/unit/test_image.py --update, after bumping ENGINE_FORMAT_VERSION in plasma-tok/src/pack.blood",
+ "tiktoken_gpt2_table": "82c9748b6ebd6c3604cde2cc2ed53b1fd855b214f36b1d1c6283fccac7fdf61b",
+ "pack_version": 4,
+ "engine_format_version": 1,
+ "hf_nfc_table": "37fe3c24e68f988da97ddc6d1d5d889f62d212efc71bed1b2c4c1694e0d62abe"
+}

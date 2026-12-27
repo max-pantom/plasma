@@ -1,0 +1,6 @@
+Package {
+    name: "plasma_tok_wasm"
+    version: "0.1.0"
+    deps: [Dep { name: "plasma_tok", source: .Path { path: "../plasma-tok" } }]
+    ffi: Ffi { symbols: ["plasma_pack", "plasma_encode", "plasma_decode"] }
+}

@@ -1,0 +1,111 @@
+namespace plasma_tok
+
+// Batch encoding: many documents in one flat buffer, optionally encoded on several threads.
+//
+// Work is cut into chunks of whole documents (about CHUNK_BYTES each). Worker threads pull chunks from a shared counter, so a fast
+// core simply takes more chunks than a slow one (no static split, no straggler). Each worker owns one Scratch (piece cache) for the
+// whole call. A chunk's ids are written once into that chunk's own vector; the calling thread then joins the chunks with block copies.
+// A call with less than SERIAL_BYTES of input, or a single chunk, runs on the calling thread and starts no pool.
+
+/// Flat batch result: all token ids back to back; `ends[i]` is the end offset of document i in `ids`.
+pub struct Batch {
+    pub ids: Vec<u32>
+    pub ends: Vec<u64>
+}
+
+/// Documents are grouped into chunks of at least this many input bytes.
+pub const CHUNK_BYTES: u64 = 131072
+/// Inputs below this size are encoded on the calling thread.
+pub const SERIAL_BYTES: u64 = 65536
+
+/// One chunk's result. `status` 0 = ok, 1 = a document failed (deny mode).
+pub struct EncPart {
+    pub idx: u64
+    pub status: u32
+    pub lens: Vec<u32>
+    pub ids: Vec<u32>
+}
+
+fn encode_chunk(t: Tok, data: [u8], ends: [u64], lo: u64, hi: u64, o: Options, idx: u64, mut s: Scratch) -> EncPart {
+    let a0: u64 = if lo == 0 { 0 } else { ends[lo - 1] }
+    let body: Vec<u32> = Vec.with_capacity<u32>((ends[hi - 1] - a0) / 3 + 16)
+    let lens: Vec<u32> = Vec.with_capacity<u32>(hi - lo)
+    let status: u32 = 0
+    for i in lo..hi {
+        let a: u64 = if i == 0 { 0 } else { ends[i - 1] }
+        let before: u64 = body.len()
+        try { t.encode_into(data[a..ends[i]], o, mut body, mut s)? } catch { LoadError { msg } => { status = 1 } }
+        lens.push((body.len() - before).to_u32())
+    }
+    EncPart { idx, status, lens, ids: body }
+}
+
+/// Encodes document i = data[ends[i-1]..ends[i]] for every i. `threads` <= 1 (or a single-threaded target) encodes serially;
+/// 0 means one worker per hardware thread, and any larger count is capped at the number of hardware threads.
+pub fn Tok.encode_batch(t: Tok, data: [u8], ends: [u64], o: Options, threads: u64) -> Batch needs { std.tasks.Tasks } fails { LoadError } {
+    let n: u64 = ends.len()
+    let total: u64 = if n == 0 { 0 } else { ends[n - 1] }
+    let hw: u64 = std.tasks.Tasks.width()
+    let workers: u64 = if threads == 0 || threads > hw { hw } else { threads }
+    // chunk boundaries (document indices): cuts[c]..cuts[c+1]
+    let cuts: Vec<u64> = [0u64]
+    if total >= SERIAL_BYTES && workers > 1 {
+        let last: u64 = 0
+        for i in 0..n {
+            if ends[i] - (if last == 0 { 0 } else { ends[last - 1] }) >= CHUNK_BYTES && i + 1 < n {
+                cuts.push(i + 1)
+                last = i + 1
+            }
+        }
+    }
+    cuts.push(n)
+    let nchunks: u64 = cuts.len() - 1
+    if n == 0 { return Batch { ids: [], ends: [] } }
+    if workers > nchunks { workers = nchunks }
+    let per: Vec<Vec<EncPart>> = []
+    if workers <= 1 {
+        let s: Scratch = Scratch.with_cache_for(total)
+        let only: Vec<EncPart> = []
+        only.push(encode_chunk(t, data, ends, 0, n, o, 0, mut s))
+        per.push(only)
+    } else {
+        let next: std.sync.Shared<std.sync.Atomic<u64>> = std.sync.Shared.new_atomic(0)
+        per = std.tasks.run_workers(workers, |_k: u64| -> Vec<EncPart> {
+            let mine: Vec<EncPart> = []
+            let s: Scratch = Scratch.with_cache()
+            loop {
+                let c: u64 = next.with(|a: std.sync.Atomic<u64>| -> u64 { a.fetch_add(1, std.sync.Ordering.Relaxed) })
+                if c >= nchunks { break () }
+                mine.push(encode_chunk(t, data, ends, cuts[c], cuts[c + 1], o, c, mut s))
+            }
+            mine
+        })
+        std.sync.Shared.release_atomic(next)
+    }
+    // put the chunks back in document order
+    let at: Vec<u64> = Vec.filled<u64>(nchunks, 0)
+    let wk: Vec<u64> = Vec.filled<u64>(nchunks, 0)
+    for w in 0..per.len() {
+        for j in 0..per[w].len() {
+            at[per[w][j].idx] = j
+            wk[per[w][j].idx] = w
+        }
+    }
+    let count: u64 = 0
+    for c in 0..nchunks {
+        if per[wk[c]][at[c]].status != 0 { fail load_error("plasma-tok: input contains special token text; pass --special allow or --special text to encode it") }
+        count += per[wk[c]][at[c]].ids.len()
+    }
+    let ids: Vec<u32> = Vec.with_capacity<u32>(count)
+    let oe: Vec<u64> = Vec.with_capacity<u64>(n)
+    for c in 0..nchunks {
+        let base: u64 = ids.len()
+        ids.append_copy(per[wk[c]][at[c]].ids)
+        let run: u64 = base
+        for i in 0..per[wk[c]][at[c]].lens.len() {
+            run += per[wk[c]][at[c]].lens[i].to_u64()
+            oe.push(run)
+        }
+    }
+    Batch { ids, ends: oe }
+}

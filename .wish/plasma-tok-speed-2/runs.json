@@ -1,0 +1,318 @@
+{
+ "title": "Plasma tokenizer speed round 2 (fair benchmark, one core)",
+ "slug": "plasma-tok-speed-2",
+ "metric": "encode throughput, GPT-2 tokenizer.json, 1 thread",
+ "unit": "MB/s",
+ "lowerIsBetter": false,
+ "baseline": 72.6,
+ "final": 158.2,
+ "lockSha": "039c397990c3a5e03b5c07bcc99ba64f3ef7b92e",
+ "scale": "linear",
+ "status": "done",
+ "startedAt": "2026-12-26T21:20:00Z",
+ "budget": "wish list accepted by Max",
+ "rungs": [
+  {
+   "label": "1.0x HF",
+   "value": 227.0
+  },
+  {
+   "label": "1.5x HF",
+   "value": 340.5
+  }
+ ],
+ "tries": [
+  {
+   "n": 1,
+   "idea": "whole-word table (500k pieces from open corpus, CHD perfect hash, full-key compare), runtime-loaded .wwt matched by SHA-256 of the vocabulary file",
+   "kind": "rethink",
+   "before": 72.9,
+   "after": 113.9,
+   "unit": "MB/s, 1 thread, 30 MB wikitext prefix, interleaved, median of 3 (shared machine, load 3-4) | headline = GPT-2 tokenizer.json, 1 thread, MB/s (try 2, 4, 6 do not change it; their own metric is in detail)",
+   "equivalence": "PASS",
+   "kept": true,
+   "detail": {
+    "before": {
+     "gpt2-json": 72.9,
+     "gpt2-tt": 88.8,
+     "cl100k": 73.1,
+     "o200k": 70.0,
+     "llama3": 70.9,
+     "qwen2.5": 54.0
+    },
+    "after": {
+     "gpt2-json": 113.9,
+     "gpt2-tt": 118.4,
+     "cl100k": 98.1,
+     "o200k": 87.3,
+     "llama3": 86.1,
+     "qwen2.5": 87.0
+    }
+   }
+  },
+  {
+   "n": 2,
+   "idea": "compiled vocabulary image (.pcv): packed flat arrays + whole-word table, selected by SHA-256 of the whole vocabulary file; runtime-loaded path kept",
+   "kind": "rethink",
+   "before": 113.9,
+   "after": 113.9,
+   "equivalence": "PASS",
+   "kept": true,
+   "detail": {
+    "before": {
+     "load_s": {
+      "gpt2-json": 0.0297,
+      "gpt2-tt": 0.0209,
+      "cl100k": 0.0436,
+      "o200k": 0.0977,
+      "llama3": 0.082,
+      "qwen2.5": 0.0726
+     }
+    },
+    "after": {
+     "load_s": {
+      "gpt2-json": 0.0083,
+      "gpt2-tt": 0.0078,
+      "cl100k": 0.0081,
+      "o200k": 0.0129,
+      "llama3": 0.0192,
+      "qwen2.5": 0.0193
+     }
+    }
+   },
+   "unit": "headline = GPT-2 tokenizer.json, 1 thread, MB/s (try 2, 4, 6 do not change it; their own metric is in detail)"
+  },
+  {
+   "n": 3,
+   "idea": "SIMD block pre-tokenizer per pattern family (64-byte NEON masks; risk bits fall back to scalar/regex)",
+   "kind": "rethink",
+   "before": 124.0,
+   "after": 135.7,
+   "unit": "MB/s, 1 thread, 30 MB wikitext prefix, interleaved, median of 3 (load 4-5) | headline = GPT-2 tokenizer.json, 1 thread, MB/s (try 2, 4, 6 do not change it; their own metric is in detail)",
+   "equivalence": "PASS (splitcheck 0 mismatching docs, 5 families; locked run.sh; unit)",
+   "kept": true,
+   "detail": {
+    "before": {
+     "cl100k": 101.7,
+     "o200k": 115.4,
+     "gpt2-json": 124.0,
+     "qwen2.5": 95.9
+    },
+    "after": {
+     "cl100k": 110.0,
+     "o200k": 126.1,
+     "gpt2-json": 135.7,
+     "qwen2.5": 101.9
+    }
+   }
+  },
+  {
+   "n": 4,
+   "idea": "linear-time backtracking BPE (trie + canonical-split validity) for table misses",
+   "kind": "rethink",
+   "before": 135.7,
+   "after": 135.7,
+   "unit": "ns per short miss, 252,908 real misses, median of 7 | headline = GPT-2 tokenizer.json, 1 thread, MB/s (try 2, 4, 6 do not change it; their own metric is in detail)",
+   "equivalence": "PASS (identical ids on all misses and 1 MB cases)",
+   "kept": false,
+   "detail": {
+    "before": {
+     "cl100k_ns_per_miss": "335-358 (array BPE)"
+    },
+    "after": {
+     "cl100k_ns_per_miss": "567-598 (backtracking)"
+    }
+   }
+  },
+  {
+   "n": 5,
+   "idea": "short prompts and threading: dynamic 128 KB chunk queue, serial under 64 KB, threads capped at hardware width, block-copy join, piece cache sized to the call, NFC code-point buffers reused, splitter loads each vector once",
+   "kind": "polish+rethink",
+   "before": 121.4,
+   "after": 132.2,
+   "unit": "MB/s (1T 30 MB, interleaved median of 3; all-core 120 MB, median of 3), load 4.4-8.4 | headline = GPT-2 tokenizer.json, 1 thread, MB/s (try 2, 4, 6 do not change it; their own metric is in detail)",
+   "equivalence": "PASS",
+   "kept": true,
+   "detail": {
+    "before": {
+     "1t_cl100k": 114.7,
+     "1t_qwen2.5": 87.6,
+     "1t_o200k": 106.6,
+     "1t_gpt2-json": 121.4,
+     "all_cl100k": 813.9,
+     "all_qwen2.5": 691.2,
+     "all_o200k": 837.4,
+     "all_gpt2-json": 790.8,
+     "cores_busy_cl100k": 6.22,
+     "qwen_allocs_per_call": 0.005,
+     "batch_2KB_call_us": 23.2
+    },
+    "after": {
+     "1t_cl100k": 127.4,
+     "1t_qwen2.5": 98.3,
+     "1t_o200k": 118.5,
+     "1t_gpt2-json": 132.2,
+     "all_cl100k": 1182.1,
+     "all_qwen2.5": 847.4,
+     "all_o200k": 1168.7,
+     "all_gpt2-json": 1256.0,
+     "cores_busy_cl100k": 7.67,
+     "qwen_allocs_per_call": 0.0,
+     "batch_2KB_call_us": 9.2
+    }
+   }
+  },
+  {
+   "n": 6,
+   "idea": "WASM pass: confirmed SIMD128 + lto full build, separate .wwt table, typed-array view out (no slice, encodeInto), lazy pre-tokenizer compile, sized piece cache",
+   "kind": "rethink+polish",
+   "before": 132.2,
+   "after": 132.2,
+   "unit": "MB/s, Node 22, 8 MB wikitext, 64 KB docs, median of 3 interleaved | headline = GPT-2 tokenizer.json, 1 thread, MB/s (try 2, 4, 6 do not change it; their own metric is in detail)",
+   "equivalence": "PASS",
+   "kept": true,
+   "note": "WASM >= 0.8x native missed (0.27-0.68x)",
+   "detail": {
+    "before": {
+     "wasm_mb_s": {
+      "cl100k": 40.1,
+      "o200k": 23.7,
+      "gpt2-json": 27.2,
+      "llama3": 40.9,
+      "qwen2.5": 23.4
+     },
+     "short_call_us": 620
+    },
+    "after": {
+     "wasm_mb_s_with_table": {
+      "cl100k": 48.1,
+      "o200k": 27.9,
+      "gpt2-json": 57.3,
+      "llama3": 50.2,
+      "qwen2.5": 46.1
+     },
+     "wasm_mb_s_no_table": {
+      "cl100k": 37.2,
+      "o200k": 22.6,
+      "gpt2-json": 25.4,
+      "llama3": 40.1,
+      "qwen2.5": 25.8
+     },
+     "native_1t_same_input": {
+      "cl100k": 107.2,
+      "o200k": 103.6,
+      "gpt2-json": 83.9,
+      "llama3": 100.7,
+      "qwen2.5": 75.5
+     },
+     "short_call_us": 5.4,
+     "gzip_bytes": 229144
+    }
+   }
+  },
+  {
+   "n": 7,
+   "idea": "sparse NFC (normalize only non-ASCII runs + 1 preceding ASCII char) and SIMD special-token scan (single first byte)",
+   "kind": "rethink",
+   "before": 137.8,
+   "after": 160.9,
+   "unit": "MB/s, 1 thread, 30 MB wikitext, interleaved median of 3, load 2.9-4.4 | headline = GPT-2 tokenizer.json, 1 thread, MB/s (try 2, 4, 6 do not change it; their own metric is in detail)",
+   "equivalence": "PASS (120k adversarial NFC strings vs HF, locked, unit)",
+   "kept": true,
+   "detail": {
+    "before": {
+     "qwen2.5": 98.3,
+     "llama3": 117.9,
+     "gpt2-json": 137.8,
+     "cl100k": 137.1
+    },
+    "after": {
+     "qwen2.5": 137.8,
+     "llama3": 135.6,
+     "gpt2-json": 160.9,
+     "cl100k": 131.3
+    }
+   }
+  }
+ ],
+ "extra": [
+  {
+   "name": "one core, gpt2-tt",
+   "unit": "MB/s",
+   "before": 91.4,
+   "after": 151.4,
+   "lowerIsBetter": false
+  },
+  {
+   "name": "one core, cl100k",
+   "unit": "MB/s",
+   "before": 93.4,
+   "after": 147.3,
+   "lowerIsBetter": false
+  },
+  {
+   "name": "one core, o200k",
+   "unit": "MB/s",
+   "before": 69.0,
+   "after": 121.4,
+   "lowerIsBetter": false
+  },
+  {
+   "name": "one core, llama3",
+   "unit": "MB/s",
+   "before": 81.5,
+   "after": 130.3,
+   "lowerIsBetter": false
+  },
+  {
+   "name": "one core, qwen2.5",
+   "unit": "MB/s",
+   "before": 60.3,
+   "after": 123.5,
+   "lowerIsBetter": false
+  },
+  {
+   "name": "all cores, gpt2-json",
+   "unit": "MB/s",
+   "before": 440,
+   "after": 1646,
+   "lowerIsBetter": false
+  },
+  {
+   "name": "all cores, gpt2-tt",
+   "unit": "MB/s",
+   "before": 633,
+   "after": 1098,
+   "lowerIsBetter": false
+  },
+  {
+   "name": "all cores, cl100k",
+   "unit": "MB/s",
+   "before": 543,
+   "after": 1356,
+   "lowerIsBetter": false
+  },
+  {
+   "name": "all cores, o200k",
+   "unit": "MB/s",
+   "before": 484,
+   "after": 1144,
+   "lowerIsBetter": false
+  },
+  {
+   "name": "all cores, llama3",
+   "unit": "MB/s",
+   "before": 539,
+   "after": 1196,
+   "lowerIsBetter": false
+  },
+  {
+   "name": "all cores, qwen2.5",
+   "unit": "MB/s",
+   "before": 432,
+   "after": 1189,
+   "lowerIsBetter": false
+  }
+ ],
+ "note": "Headline numbers come from interleaved before/after runs on a shared machine at different loads, so consecutive tries do not chain exactly; the locked fair benchmark gives 72.6 -> 158.2 MB/s (bench/results/report-fair.md)."
+}

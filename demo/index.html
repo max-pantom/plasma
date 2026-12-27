@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>plasma-tok · byte-level BPE tokenizer in Blood, in your browser</title>
+<meta name="description" content="Plasma tokenizer demo: byte-level BPE written in Blood, compiled to WebAssembly. Type text, see token ids, counts and timings.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="mark" aria-hidden="true"></span><span class="name">plasma-tok</span><span class="tag">Blood → WebAssembly</span></div>
+  <button id="theme" class="btn ghost icon" type="button" aria-label="Toggle dark mode"></button>
+</header>
+<main>
+  <section class="intro">
+    <h1>Tokenize text in your browser.</h1>
+    <p>A byte-level BPE tokenizer written in Blood and compiled to WebAssembly. It runs here, on your device. Nothing you type is sent anywhere.</p>
+  </section>
+
+  <div id="unsupported" class="notice" role="alert" hidden>WebAssembly is not available in this browser, so the tokenizer cannot run. Try a current version of Chrome, Safari, Firefox or Edge.</div>
+  <div id="error" class="notice err" role="alert" hidden></div>
+
+  <section class="card controls" aria-label="Settings">
+    <label class="field"><span class="lbl">Vocabulary</span>
+      <select id="vocab">
+        <option value="vocab/gpt2.tokenizer.json|gpt2.tokenizer.json">GPT-2 (50,257 tokens, MIT)</option>
+        <option value="vocab/qwen2.5.tokenizer.json|qwen2.5.tokenizer.json">Qwen 2.5 (151,665 tokens, Apache-2.0)</option>
+        <option value="local">Your own file…</option>
+      </select>
+    </label>
+    <label class="field"><span class="lbl">Special tokens in text</span>
+      <select id="special">
+        <option value="allow">Encode as tokens</option>
+        <option value="text">Treat as plain text</option>
+        <option value="deny">Refuse</option>
+      </select>
+    </label>
+    <label class="field" id="localwrap" hidden><span class="lbl">tokenizer.json or .tiktoken file</span>
+      <input id="localfile" type="file" accept=".json,.tiktoken">
+    </label>
+  </section>
+
+  <section class="card" aria-label="Input">
+    <label class="field"><span class="lbl">Text</span>
+      <textarea id="text" rows="6" spellcheck="false" autocomplete="off" autocapitalize="off">Hello, world! Tokenizers split text into pieces the model knows: “naïve café”, 日本語, 🚀 and <|endoftext|>.</textarea>
+    </label>
+    <div class="row">
+      <button class="btn" type="button" data-sample="prose">Prose</button>
+      <button class="btn" type="button" data-sample="code">Code</button>
+      <button class="btn" type="button" data-sample="multi">Many scripts</button>
+      <span class="grow"></span>
+      <button id="bench" class="btn primary" type="button"><span class="ico" data-icon="bolt"></span>Measure speed</button>
+    </div>
+  </section>
+
+  <section class="stats" aria-label="Results">
+    <div class="stat"><span class="k">Tokens</span><span class="v" id="s-tokens">–</span></div>
+    <div class="stat"><span class="k">Characters</span><span class="v" id="s-chars">–</span></div>
+    <div class="stat"><span class="k">Bytes</span><span class="v" id="s-bytes">–</span></div>
+    <div class="stat"><span class="k">Encode time</span><span class="v" id="s-time">–</span></div>
+    <div class="stat"><span class="k">Throughput</span><span class="v" id="s-mbps">–</span></div>
+    <div class="stat"><span class="k">WASM size</span><span class="v" id="s-wasm">–</span></div>
+  </section>
+
+  <section class="card" aria-label="Tokens">
+    <div class="head"><h2>Tokens</h2><span id="note" class="muted"></span></div>
+    <div id="chips" class="chips" aria-live="polite"></div>
+  </section>
+
+  <section class="card" aria-label="Token ids">
+    <div class="head"><h2>Token ids</h2>
+      <button id="copy" class="btn ghost" type="button"><span class="ico" data-icon="copy"></span>Copy ids</button></div>
+    <pre id="ids" class="ids" tabindex="0"></pre>
+  </section>
+
+  <footer>
+    <p>Vocabularies: GPT-2 (MIT, OpenAI) and Qwen 2.5 (Apache-2.0, Alibaba Cloud). Icons: <a href="https://factory.primitive8.cc/icons">Primitive8 Icon Factory</a>. Source and benchmarks: <a href="https://github.com/max-pantom/plasma">plasma</a>. Speed shown is measured in this browser tab on this device, one thread.</p>
+  </footer>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

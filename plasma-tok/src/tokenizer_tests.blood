@@ -1,0 +1,345 @@
+namespace plasma_tok
+
+// Unit tests on a tiny in-memory vocabulary (the real vocabularies are covered by tests/locked).
+
+fn b64_one(b: u8, mut out: Vec<u8>) {
+    let t: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    out.push(t.byte((b >> 2).to_u64()))
+    out.push(t.byte(((b & 3) << 4).to_u64()))
+    out.push('=')
+    out.push('=')
+}
+
+fn tiny_file() -> Vec<u8> {
+    let f: Vec<u8> = []
+    for b in 0..256 {
+        b64_one(b.to_u8(), mut f)
+        f.push(' ')
+        f.push_str(std.text.show(b))
+        f.push('\n')
+    }
+    // "ab" = YWI= rank 256, "abab" = YWJhYg== rank 257
+    f.push_str("YWI= 256\nYWJhYg== 257\n")
+    f
+}
+
+test "valid_prefix finds the start of an incomplete sequence" {
+    assert valid_prefix([97, 98, 99]) == 3
+    assert valid_prefix([97, 255, 98]) == 1
+    assert valid_prefix([97, 240, 159, 152, 97]) == 1
+    assert valid_prefix([97, 98, 240, 159, 152]) == 2
+    assert valid_prefix([226, 130, 172, 128]) == 3
+}
+
+test "nfc composes and reorders" {
+    let n: Nfc = Nfc.new()
+    let out: Vec<u8> = []
+    // e + U+0301 -> U+00E9
+    n_view_normalize(n, [101, 204, 129], mut out)
+    assert out.len() == 2 && out[0] == 195 && out[1] == 169
+}
+
+fn n_view_normalize(n: Nfc, d: [u8], mut out: Vec<u8>) {
+    let v: NfcV = NfcV { ccc_cp: n.ccc_cp.view_of(), ccc_val: n.ccc_val.view_of(), dec_cp: n.dec_cp.view_of(), dec_off: n.dec_off.view_of(), dec_data: n.dec_data.view_of(), comp_key: n.comp_key.view_of(), comp_val: n.comp_val.view_of(), bitmap: n.bitmap.view_of() }
+    v.normalize(d, mut out)
+}
+
+test "tiktoken loader merges and encodes" {
+    let f: Vec<u8> = tiny_file()
+    let t: Tokenizer = Tokenizer.from_tiktoken(f.view_of(), "gpt2-tiny.tiktoken")?
+    let p: Packed = t.pack()
+    let k: Tok = Tok.from_packed(p)?
+    let ids: Vec<u32> = k.encode([97, 98, 97, 98], Options.default(k))?
+    assert ids.len() == 1 && ids[0] == 257
+    let ids2: Vec<u32> = k.encode([97, 98, 97], Options.default(k))?
+    assert ids2.len() == 2 && ids2[0] == 256 && ids2[1] == 97
+    let bytes: Vec<u8> = []
+    k.decode_into(ids2.view_of(), mut bytes)?
+    assert bytes.len() == 3
+}
+
+test "special tokens: deny fails, text mode encodes as text" {
+    let f: Vec<u8> = tiny_file()
+    let t: Tokenizer = Tokenizer.from_tiktoken(f.view_of(), "gpt2-tiny.tiktoken")?
+    let p: Packed = t.pack()
+    let k: Tok = Tok.from_packed(p)?
+    let sp: [u8] = std.bytes.of_str("<|endoftext|>").view_of()
+    let r: Result<Vec<u32>, LoadError> = try k.encode(sp, Options { special: SPECIAL_DENY, add_special: true })
+    assert r.is_err()
+    let a: Vec<u32> = k.encode(sp, Options { special: SPECIAL_ALLOW, add_special: true })?
+    assert a.len() == 1 && a[0] == 50256
+    let tx: Vec<u32> = k.encode(sp, Options { special: SPECIAL_TEXT, add_special: true })?
+    assert tx.len() == 13
+}
+
+// ---- loader correctness: id bounds, duplicate ids, ignored HF fields, TemplateProcessing ids
+
+/// Message of the LoadError a loader call raised, or "" when it loaded.
+fn hf_error(json: str) -> str {
+    try {
+        Tokenizer.from_hf_json(std.bytes.of_str(json).view_of(), "t.json")?
+        ""
+    } catch {
+        LoadError { msg } => msg
+    }
+}
+
+fn hf_ok(json: str) -> Tokenizer fails { LoadError } { Tokenizer.from_hf_json(std.bytes.of_str(json).view_of(), "t.json")? }
+
+/// The 256 byte tokens of a GPT-2 style vocabulary as JSON object members: "\\uXXXX": byte (alphabet characters written as escapes).
+fn byte_vocab_json() -> str {
+    let u2b: Vec<u32> = u2b_table()
+    let hexd: str = "0123456789abcdef"
+    let out: str = ""
+    let first: bool = true
+    for cp in 0..324 {
+        let b: u32 = u2b[cp]
+        if b != 4294967295 {
+            if !first { out.push(",") }
+            first = false
+            out.push("\"\\u0")
+            out.push(hexd[(cp >> 8) & 15..((cp >> 8) & 15) + 1])
+            out.push(hexd[(cp >> 4) & 15..((cp >> 4) & 15) + 1])
+            out.push(hexd[cp & 15..(cp & 15) + 1])
+            out.push("\":${b}")
+        }
+    }
+    out
+}
+
+/// A minimal valid byte-level tokenizer.json with extra members spliced in.
+fn hf_json(vocab_extra: str, added: str, top: str) -> str {
+    "{\"added_tokens\":[$added],$top\"normalizer\":null,\"pre_tokenizer\":{\"type\":\"ByteLevel\",\"add_prefix_space\":false,\"use_regex\":true},\"model\":{\"type\":\"BPE\",\"vocab\":{${byte_vocab_json()}$vocab_extra},\"merges\":[]}}"
+}
+
+fn added_json(content: str, id: u64, normalized: bool) -> str {
+    "{\"id\":$id,\"content\":\"$content\",\"single_word\":false,\"lstrip\":false,\"rstrip\":false,\"normalized\":$normalized,\"special\":true}"
+}
+
+test "Vocab.add rejects ids above the bound before growing any table" {
+    let v: Vocab = Vocab.new(16)
+    let r: Result<(), LoadError> = try v.add(3000000000, [97], true)
+    assert r.is_err()
+    let r2: Result<(), LoadError> = try v.add(4294967295, [97], true)
+    assert r2.is_err()
+    let r3: Result<(), LoadError> = try v.add(MAX_TOKEN_ID + 1, [97], true)
+    assert r3.is_err()
+    assert v.tlen.len() == 0
+    v.add(MAX_TOKEN_ID, [97], true)?
+    assert v.has(MAX_TOKEN_ID)
+}
+
+test "Vocab.add rejects a duplicate id" {
+    let v: Vocab = Vocab.new(16)
+    v.add(5, [97], true)?
+    let r: Result<(), LoadError> = try v.add(5, [98], true)
+    assert r.is_err()
+    assert v.token(5).len() == 1 && v.token(5)[0] == 97
+}
+
+test "tiktoken loader rejects huge, overflowing and duplicate ranks" {
+    let big: Vec<u8> = tiny_file()
+    big.push_str("YWI= 3000000000\n")
+    let r: Result<Tokenizer, LoadError> = try Tokenizer.from_tiktoken(big.view_of(), "gpt2-x.tiktoken")
+    assert r.is_err()
+    let ov: Vec<u8> = tiny_file()
+    ov.push_str("YWI= 99999999999999999999999\n")
+    let r2: Result<Tokenizer, LoadError> = try Tokenizer.from_tiktoken(ov.view_of(), "gpt2-x.tiktoken")
+    assert r2.is_err()
+    let dup: Vec<u8> = tiny_file()
+    dup.push_str("Y2Q= 256\n")
+    let r3: Result<Tokenizer, LoadError> = try Tokenizer.from_tiktoken(dup.view_of(), "gpt2-x.tiktoken")
+    assert r3.is_err()
+}
+
+test "hf loader: ids, duplicates, truncation, padding, normalized" {
+    // baseline loads, with a sparse added token id
+    let t: Tokenizer = hf_ok(hf_json("", added_json("<|x|>", 300000, false), ""))?
+    assert t.vocab.has(300000)
+    // hostile ids fail with the id in the message
+    assert hf_error(hf_json("", added_json("<|x|>", 4294967296, false), "")).contains("4294967296")
+    assert hf_error(hf_json(",\"zz\":3000000000", "", "")).contains("3000000000")
+    // duplicate ids
+    assert hf_error(hf_json(",\"zz\":7", "", "")).contains("duplicate token id 7")
+    assert hf_error(hf_json("", added_json("<|x|>", 5, false), "")).contains("id 5")
+    // an added token repeating a vocabulary entry with the same id is fine
+    hf_ok(hf_json(",\"<|x|>\":300", added_json("<|x|>", 300, false), ""))?
+    // truncation / padding
+    assert hf_error(hf_json("", "", "\"truncation\":{\"max_length\":8},")).contains("truncation")
+    assert hf_error(hf_json("", "", "\"padding\":{\"strategy\":\"BatchLongest\"},")).contains("padding")
+    hf_ok(hf_json("", "", "\"truncation\":null,\"padding\":null,"))?
+    // normalized added token under an NFC normalizer
+    let nfc: str = "{\"added_tokens\":[${added_json("<|x|>", 300, true)}],\"normalizer\":{\"type\":\"NFC\"},\"pre_tokenizer\":{\"type\":\"ByteLevel\",\"add_prefix_space\":false,\"use_regex\":true},\"model\":{\"type\":\"BPE\",\"vocab\":{${byte_vocab_json()}},\"merges\":[]}}"
+    assert hf_error(nfc).contains("normalized")
+}
+
+test "hf loader: TemplateProcessing prepends special_tokens ids, not whatever the name matches" {
+    let added: str = "${added_json("<s>", 300, false)},${added_json("<t>", 301, false)}"
+    let post: str = "\"post_processor\":{\"type\":\"TemplateProcessing\",\"single\":[{\"SpecialToken\":{\"id\":\"<s>\",\"type_id\":0}},{\"Sequence\":{\"id\":\"A\",\"type_id\":0}}],\"pair\":[],\"special_tokens\":{\"<s>\":{\"id\":\"<s>\",\"ids\":[301],\"tokens\":[\"<s>\"]}}},"
+    let t: Tokenizer = hf_ok(hf_json("", added, post))?
+    assert t.prefix.len() == 1 && t.prefix[0] == 301
+    let bad: str = "\"post_processor\":{\"type\":\"TemplateProcessing\",\"single\":[{\"SpecialToken\":{\"id\":\"<s>\",\"type_id\":0}},{\"Sequence\":{\"id\":\"A\",\"type_id\":0}}],\"pair\":[],\"special_tokens\":{\"<s>\":{\"id\":\"<s>\",\"ids\":[999],\"tokens\":[\"<s>\"]}}},"
+    assert hf_error(hf_json("", added, bad)).contains("999")
+}
+
+test "whole-word table: hit, near misses, serialization and equivalence with the merge path" {
+    let f: Vec<u8> = tiny_file()
+    let t: Tokenizer = Tokenizer.from_tiktoken(f.view_of(), "gpt2-tiny.tiktoken")?
+    let p: Packed = t.pack()
+    let k: Tok = Tok.from_packed(p)?
+    let words: Vec<u64> = []
+    let s: Scratch = Scratch.new()
+    let keys: Vec<Vec<u8>> = [[97, 98], [97, 98, 97, 98], [97], [97, 98, 97], [98, 97, 98, 97, 98, 97, 98, 97, 98]]
+    for i in 0..keys.len() {
+        let ids: Vec<u32> = []
+        encode_piece_merge(k.vocab, k.shortcut, keys[i].view_of(), mut ids, mut s)
+        wt_pack_entry(keys[i].view_of(), ids.view_of(), mut words)
+    }
+    let b: WtBuilt = wt_build(words.view_of(), 70, 20)?
+    let w: WtV = WtV { ents: b.ents.view_of(), disp: b.disp.view_of(), nb: b.nb, m: b.m }
+    // every key is found, with the merge path's ids
+    for i in 0..keys.len() {
+        let slot: u64 = w.find(piece_key(keys[i].view_of(), 0, keys[i].len()))
+        assert slot != WT_MISS
+        let got: Vec<u32> = []
+        w.push_ids(slot, mut got)
+        let want: Vec<u32> = []
+        encode_piece_merge(k.vocab, k.shortcut, keys[i].view_of(), mut want, mut s)
+        assert got.len() == want.len()
+        for j in 0..got.len() { assert got[j] == want[j] }
+    }
+    // keys that are not in the table can land on any slot: they must still miss
+    let miss: Vec<Vec<u8>> = [[98, 97], [97, 97], [98], [97, 98, 98], [97, 98, 97, 98, 97], [99, 99, 99, 99, 99, 99, 99, 99, 99], [98, 97, 98, 97, 98, 97, 98, 97, 97]]
+    for i in 0..miss.len() { assert w.find(piece_key(miss[i].view_of(), 0, miss[i].len())) == WT_MISS }
+    // a key read out of a longer buffer (the 16-byte load path) equals the same key packed byte by byte
+    let long: Vec<u8> = [97, 98, 97, 98, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120, 120]
+    assert w.find(piece_key(long.view_of(), 0, 4)) != WT_MISS
+    // serialization round trip, and a different vocabulary hash is refused
+    let sha: Vec<u8> = Vec.filled<u8>(32, 7)
+    let bytes: Vec<u8> = []
+    wt_serialize(b, sha.view_of(), mut bytes)
+    let b2: WtBuilt = wt_parse(bytes.view_of(), sha.view_of(), t.vocab)?
+    assert b2.m == b.m && b2.n == b.n && b2.ents.len() == b.ents.len()
+    let other: Vec<u8> = Vec.filled<u8>(32, 8)
+    let refused: bool = try { wt_parse(bytes.view_of(), other.view_of(), t.vocab)?; false } catch { LoadError { msg } => { true } }
+    assert refused
+}
+
+fn put_u64_at(mut v: Vec<u8>, at: u64, x: u64) {
+    for i in 0..8 { v[at + i] = ((x >> (8 * i)) & 255).to_u8() }
+}
+
+fn wt_refused(bytes: Vec<u8>, sha: Vec<u8>, v: Vocab) -> str {
+    try { wt_parse(bytes.view_of(), sha.view_of(), v)?; "" } catch { LoadError { msg } => { msg } }
+}
+
+test "wt_parse refuses malformed entries: id outside the vocabulary, bad id count, bad key length, stray bytes, wrong entry count" {
+    let f: Vec<u8> = tiny_file()
+    let t: Tokenizer = Tokenizer.from_tiktoken(f.view_of(), "gpt2-tiny.tiktoken")?
+    let k: Tok = Tok.from_packed(t.pack())?
+    let words: Vec<u64> = []
+    let s: Scratch = Scratch.new()
+    let keys: Vec<Vec<u8>> = [[97, 98], [97, 98, 97, 98], [97, 98, 97], [98, 97, 98, 97, 98, 97, 98, 97, 98]]
+    for i in 0..keys.len() {
+        let ids: Vec<u32> = []
+        encode_piece_merge(k.vocab, k.shortcut, keys[i].view_of(), mut ids, mut s)
+        wt_pack_entry(keys[i].view_of(), ids.view_of(), mut words)
+    }
+    let b: WtBuilt = wt_build(words.view_of(), 70, 20)?
+    let sha: Vec<u8> = Vec.filled<u8>(32, 7)
+    let good: Vec<u8> = []
+    wt_serialize(b, sha.view_of(), mut good)
+    assert wt_refused(good, sha, t.vocab) == ""
+    // the first occupied slot
+    let base: u64 = 64 + b.nb * 4
+    let at: u64 = 0
+    let found: bool = false
+    for sl in 0..b.m { if !found && b.ents[sl * 4 + 1] != 0 { at = base + sl * 32; found = true } }
+    assert found
+    let w1: u64 = std.bytes.load_u64_le(good.view_of(), at + 8)
+    let w2: u64 = std.bytes.load_u64_le(good.view_of(), at + 16)
+    // an id that is not a token of the vocabulary
+    let bad: Vec<u8> = good.clone()
+    put_u64_at(mut bad, at + 16, (w2 & 18446744069414584320) | 99999)
+    assert wt_refused(bad, sha, t.vocab).contains("not in the vocabulary")
+    // id count 0 and 5
+    bad = good.clone()
+    put_u64_at(mut bad, at + 8, w1 & 1152921504606846975 | (0 << 60))
+    assert wt_refused(bad, sha, t.vocab).contains("id count")
+    bad = good.clone()
+    put_u64_at(mut bad, at + 8, (w1 & 1152921504606846975) | (5 << 60))
+    assert wt_refused(bad, sha, t.vocab).contains("id count")
+    // key length 0 and a key byte beyond the length
+    bad = good.clone()
+    put_u64_at(mut bad, at + 8, w1 & 17365880163140632575)
+    assert wt_refused(bad, sha, t.vocab).contains("key length")
+    bad = good.clone()
+    put_u64_at(mut bad, at, std.bytes.load_u64_le(good.view_of(), at) | (255 << 56))
+    assert wt_refused(bad, sha, t.vocab).contains("beyond its length")
+    // a stray id word beyond the id count
+    bad = good.clone()
+    put_u64_at(mut bad, at + 24, 7)
+    assert wt_refused(bad, sha, t.vocab).contains("beyond its id count")
+    // the header's entry count
+    bad = good.clone()
+    put_u64_at(mut bad, 40, b.n - 1)
+    assert wt_refused(bad, sha, t.vocab).contains("entries")
+}
+
+
+test "tiktoken pre-tokenizer comes from one function: known names select a preset, others fail the same way for the parser and the image loader" {
+    assert tiktoken_pattern("gpt2.tiktoken")? == PAT_GPT2
+    assert tiktoken_pattern("my_cl100k_base.tiktoken")? == PAT_CL100K_BASE
+    assert tiktoken_pattern("o200k_base.tiktoken")? == PAT_O200K_BASE
+    let f: Vec<u8> = tiny_file()
+    let refused: str = try { tiktoken_pattern("mystery.tiktoken")?; "" } catch { LoadError { msg } => { msg } }
+    assert refused.contains("cannot infer the pre-tokenizer for tiktoken file 'mystery.tiktoken'")
+    let parsed: str = try { Tokenizer.from_tiktoken(f.view_of(), "mystery.tiktoken")?; "" } catch { LoadError { msg } => { msg } }
+    assert parsed == refused
+    // the pattern stored in a packed tokenizer is what the loader image check compares with
+    let t: Tokenizer = Tokenizer.from_tiktoken(f.view_of(), "gpt2-tiny.tiktoken")?
+    assert t.pack().pattern()? == PAT_GPT2
+}
+
+test "a pre-tokenizer pattern that fails to compile in a lazily compiled tokenizer is an error, not an empty scanner" {
+    let f: Vec<u8> = tiny_file()
+    let t: Tokenizer = Tokenizer.from_tiktoken(f.view_of(), "gpt2-tiny.tiktoken")?
+    let p: Packed = t.pack()
+    // section 1 (S_PATTERN) of the header: header words 7 and 8 are its start and length; overwrite the pattern with unbalanced parentheses
+    let st: u64 = p.hdr[7]
+    let ln: u64 = p.hdr[8]
+    for i in 0..ln { p.b8[st + i] = '(' }
+    let k: Tok = Tok.from_parts_with(p.hdr.view_of(), p.b8.view_of(), p.b32.view_of(), p.b64.view_of(), true)?
+    let s: Scratch = Scratch.new()
+    let out: Vec<u32> = []
+    let msg: str = try { k.encode_into(std.bytes.of_str("héllo wörld, ünïcode").view_of(), Options.default(k), mut out, mut s)?; "" } catch { LoadError { msg } => { msg } }
+    assert msg.contains("unsupported pre-tokenizer regex")
+    // the scratch is usable again afterwards and reports the same error again
+    out.clear()
+    let msg2: str = try { k.encode_into(std.bytes.of_str("héllo").view_of(), Options.default(k), mut out, mut s)?; "" } catch { LoadError { msg } => { msg } }
+    assert msg2 == msg
+    // text that never needs the regular expression still encodes
+    out.clear()
+    k.encode_into(std.bytes.of_str("plain ascii text").view_of(), Options.default(k), mut out, mut s)?
+    assert out.len() > 0
+}
+
+test "compiled image header: engine format version and vocabulary hash are enforced, the table digest is recorded" {
+    let f: Vec<u8> = tiny_file()
+    let t: Tokenizer = Tokenizer.from_tiktoken(f.view_of(), "gpt2-tiny.tiktoken")?
+    let p: Packed = t.pack()
+    let sha: Vec<u8> = Vec.filled<u8>(32, 9)
+    let tsha: Vec<u8> = Vec.filled<u8>(32, 5)
+    let bytes: Vec<u8> = []
+    pcv_serialize(p, sha.view_of(), TableMeta { len: 1234, sha: tsha }, mut bytes)
+    let back: Packed = pcv_parse(bytes.view_of(), sha.view_of())?
+    assert back.hdr.len() == p.hdr.len() && back.b64.len() == p.b64.len() && back.pattern()? == PAT_GPT2
+    assert std.bytes.load_u64_le(bytes.view_of(), 40) == ENGINE_FORMAT_VERSION
+    assert std.bytes.load_u64_le(bytes.view_of(), 80) == 1234 && bytes[48] == 5 && bytes[79] == 5
+    let other: Vec<u8> = Vec.filled<u8>(32, 8)
+    let r1: str = try { pcv_parse(bytes.view_of(), other.view_of())?; "" } catch { LoadError { msg } => { msg } }
+    assert r1.contains("different vocabulary")
+    bytes[40] = bytes[40] + 1
+    let r2: str = try { pcv_parse(bytes.view_of(), sha.view_of())?; "" } catch { LoadError { msg } => { msg } }
+    assert r2.contains("another version of the engine")
+}
