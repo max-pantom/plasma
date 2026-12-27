@@ -5,10 +5,19 @@
 # the page fetches them cross-origin from Hugging Face and caches them in the browser.
 # Use `--build-only` to assemble demo-pulse/dist without deploying.
 set -eu
+BUILD_ONLY=0
+if [ "$#" -gt 1 ]; then
+  echo "deploy-pulse-demo: expected at most one argument (--build-only)" >&2
+  exit 2
+fi
+case "${1:-}" in
+  "") ;;
+  --build-only) BUILD_ONLY=1 ;;
+  *) echo "deploy-pulse-demo: unknown argument: $1 (expected --build-only)" >&2; exit 2 ;;
+esac
 cd "$(dirname "$0")/.."
 . scripts/env.sh
 PROJECT=plasma-pulse-demo
-[ -f .env.local ] && { set -a; . ./.env.local; set +a; }
 
 DIST=demo-pulse/dist
 rm -rf "$DIST"
@@ -20,9 +29,13 @@ cp demo-pulse/src/icons.js "$DIST/src/"
 
 # Qwen 2.5 vocabulary (Apache-2.0, ~7 MB, well under Cloudflare Pages' 25 MB limit). Never Llama 3.
 VOCAB_SRC=""
-for cand in data/vocab/qwen2.5.tokenizer.json /Users/mac/Desktop/code/plasma/data/vocab/qwen2.5.tokenizer.json; do
-  if [ -f "$cand" ]; then VOCAB_SRC="$cand"; break; fi
-done
+if [ -n "${PULSE_DATA:-}" ] && [ -f "$PULSE_DATA/vocab/qwen2.5.tokenizer.json" ]; then
+  VOCAB_SRC="$PULSE_DATA/vocab/qwen2.5.tokenizer.json"
+else
+  for cand in data/vocab/qwen2.5.tokenizer.json /Users/mac/Desktop/code/plasma/data/vocab/qwen2.5.tokenizer.json; do
+    if [ -f "$cand" ]; then VOCAB_SRC="$cand"; break; fi
+  done
+fi
 if [ -z "$VOCAB_SRC" ]; then
   echo "deploy-pulse-demo: data/vocab/qwen2.5.tokenizer.json is required" >&2
   exit 2
@@ -30,6 +43,7 @@ fi
 cp "$VOCAB_SRC" "$DIST/vocab/qwen2.5.tokenizer.json"
 
 blood build pulse_wasm --target wasm32-unknown-unknown --emit cdylib --opt 3 --lto full -o "$DIST/pulse.wasm"
+test -s "$DIST/pulse.wasm"
 mkdir -p "$DIST/pulse-wasm/js" "$DIST/vein/js" "$DIST/vein/kernels"
 cp pulse-wasm/js/pulse.js "$DIST/pulse-wasm/js/"
 cp vein/js/capillary.js "$DIST/vein/js/"
@@ -47,11 +61,12 @@ done
 
 printf '/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: no-referrer\n/*.wasm\n  Content-Type: application/wasm\n' > "$DIST/_headers"
 
-if [ "${1:-}" = "--build-only" ]; then
+if [ "$BUILD_ONLY" = "1" ]; then
   echo "built $DIST"
   exit 0
 fi
 
+[ -f .env.local ] && { set -a; . ./.env.local; set +a; }
 WRANGLER=${WRANGLER:-$(command -v wrangler || echo "$HOME/.local/node/bin/wrangler")}
 if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
   "$WRANGLER" whoami >/dev/null 2>&1 || {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createReadStream } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -15,6 +15,50 @@ const dist = join(root, "demo-pulse/dist");
 const chrome = process.env.PULSE_CHROMIUM ?? join(homedir(),
   "Library/Caches/ms-playwright/chromium-1254/chrome-mac-arm64",
   "Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing");
+
+async function verifyDist() {
+  let distKernels;
+  try {
+    distKernels = (await readdir(join(dist, "vein/kernels"))).sort();
+  } catch {
+    throw Error("demo-pulse/dist is missing or incomplete; run tests/unit/pulse/run.sh or scripts/deploy-pulse-demo.sh --build-only");
+  }
+  const srcWgsl = (await readdir(join(root, "vein/kernels"))).filter(name => name.endsWith(".wgsl")).sort();
+  assert(srcWgsl.length > 0, "No .wgsl files found in vein/kernels");
+  const expectedKernels = ["manifest.json", ...srcWgsl].sort();
+  const missing = expectedKernels.filter(name => !distKernels.includes(name));
+  const extra = distKernels.filter(name => !expectedKernels.includes(name));
+  if (missing.length || extra.length) {
+    throw Error(
+      "demo-pulse/dist/vein/kernels does not match sources" +
+      (missing.length ? ` (missing: ${missing.join(", ")})` : "") +
+      (extra.length ? ` (extra: ${extra.join(", ")})` : ""),
+    );
+  }
+  for (const rel of ["pulse-wasm/js/pulse.js", "vein/js/capillary.js", ...expectedKernels.map(name => join("vein/kernels", name))]) {
+    const src = await readFile(join(root, rel));
+    let built;
+    try { built = await readFile(join(dist, rel)); }
+    catch { throw Error(`Missing built file demo-pulse/dist/${rel}; run scripts/deploy-pulse-demo.sh --build-only`); }
+    assert(src.equals(built), `Served demo-pulse/dist/${rel} differs from source ${rel}; rebuild with scripts/deploy-pulse-demo.sh --build-only`);
+  }
+  let wasm;
+  try { wasm = await stat(join(dist, "pulse.wasm")); }
+  catch { throw Error("Missing built file demo-pulse/dist/pulse.wasm; run scripts/deploy-pulse-demo.sh --build-only"); }
+  assert(wasm.size > 0, "demo-pulse/dist/pulse.wasm is empty");
+}
+
+if (process.argv.includes("--full")) {
+  try { await stat(join(build, "pulse-reference", "cases.json")); }
+  catch {
+    throw Error(
+      "Missing build/pulse-reference/cases.json for --full. " +
+      "Generate it by building build/pulse (. scripts/env.sh && blood build pulse.main --opt 3 -o build/pulse) " +
+      "and running: tests/unit/pulse/run.sh --reference",
+    );
+  }
+}
+await verifyDist();
 await mkdir(build, { recursive: true });
 const profile = await mkdtemp(join(build, "pulse-chromium-"));
 const server = createServer(async (request, response) => {

@@ -36,9 +36,15 @@ engine.unload();
 
 ## Integration tests
 
-Build the demo as above, then build the CPU binary with `. scripts/env.sh` followed by `blood build pulse.main --opt 3 -o build/pulse`. Generate reference fixtures with `tests/unit/pulse/run.sh --reference`. The fixture script reads the 12 prompts in `pulse/scripts/compare_llama.py` and uses llama.cpp for tokenization only. Pulse's native f32 reference supplies the activations, logits, and greedy IDs.
+`tests/unit/pulse/run.sh` rebuilds `demo-pulse/dist` from the current sources via `scripts/deploy-pulse-demo.sh --build-only` inside the shared machine lock before running browser tests (every mode except `--reference`), and `tests/unit/pulse/run.mjs` verifies that the served `pulse.js`, `capillary.js`, `manifest.json`, and every `.wgsl` file are byte-identical to the sources.
+
+For `--full` runs, generate `build/pulse-reference` first: build the CPU binary with `. scripts/env.sh` followed by `blood build pulse.main --opt 3 -o build/pulse`, then run `tests/unit/pulse/run.sh --reference`. The fixture script reads the 12 prompts in `pulse/scripts/compare_llama.py` and uses llama.cpp for tokenization only. Pulse's native f32 reference supplies the activations, logits, and greedy IDs. If `build/pulse-reference` is missing, `--full` fails early with instructions to generate it.
 
 ```sh
+tests/unit/pulse/run.sh
+tests/unit/pulse/run.sh --subgroups
+tests/unit/pulse/run.sh --split
+tests/unit/pulse/run.sh --no-f16
 tests/unit/pulse/run.sh --full
 tests/unit/pulse/run.sh --full --split
 tests/unit/pulse/run.sh --full --subgroups
@@ -47,4 +53,4 @@ tests/unit/pulse/run.sh --full --no-f16
 tests/unit/pulse/run.sh --demo
 ```
 
-The wrapper holds the shared machine lock for each invocation. Chromium is launched without `--enable-unsafe-webgpu`. The demo exercise serves the same GGUF over loopback HTTP and saves `build/pulse-real-output.png`.
+The wrapper holds the shared machine lock for each invocation (both build and browser run). Chromium is launched without `--enable-unsafe-webgpu`. The demo exercise serves the same GGUF over loopback HTTP and saves `build/pulse-real-output.png`.
