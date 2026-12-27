@@ -113,6 +113,8 @@ class Capillary {
   buffers = new Map()
   kernels = new Map()
   slots = []
+  stages = []
+  pending = new Set()
   next = 1
   gpuBytes = 0
   submission = [null]
@@ -346,9 +348,12 @@ class Capillary {
     this.submission[0] = null
   }
 
-  async read(handle, offset, size, ptr, listPtr, listWords, capture, metrics) {
+  // Each slot has its own staging buffer, so one read can be queued behind
+  // another. `feed` is [source, target]: after the list, the first word of
+  // source is copied to target, where a later list can use it.
+  async read(handle, offset, size, ptr, listPtr, listWords, capture, metrics, slot = 0, feed) {
     this.ready()
-    check(!this.busy, 'read already pending')
+    check(!this.pending.has(slot), 'read already pending')
     const buffer = this.range(handle, offset, size)
     check(
       Number.isInteger(ptr) && ptr >= 0 && ptr + size <= this.bytes.length,
@@ -357,23 +362,24 @@ class Capillary {
     const timing = metrics && this.device.features.has('timestamp-query')
     const ts = round(size, 8)
     const stageSize = timing ? ts + 16 : size
-    if (!this.stage || this.stage.size < stageSize) {
-      if (this.stage) {
-        this.gpuBytes -= this.stage.size
-        this.stage.destroy()
+    let staging = this.stages[slot]
+    if (!staging || staging.size < stageSize) {
+      if (staging) {
+        this.gpuBytes -= staging.size
+        staging.destroy()
       }
-      this.stage = this.make(
+      staging = this.stages[slot] = this.make(
         stageSize,
         GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
       )
     }
-    const staging = this.stage
     const encodeStart = metrics && performance.now()
     const encoder =
       listPtr === undefined
         ? this.device.createCommandEncoder()
         : this.encode(listPtr, listWords, capture, timing)
     encoder.copyBufferToBuffer(buffer, offset, staging, 0, size)
+    if (feed) encoder.copyBufferToBuffer(this.range(feed[0], 0, 4), 0, this.range(feed[1], 0, 4), 0, 4)
     if (timing) {
       const { queries, resolved } = this.timer
       encoder.resolveQuerySet(queries, 0, 2, resolved, 0)
@@ -382,7 +388,7 @@ class Capillary {
     const submitStart = metrics && performance.now()
     this.submit(encoder)
     const waitStart = metrics && performance.now()
-    this.busy = true
+    this.pending.add(slot)
     try {
       await staging.mapAsync(GPUMapMode.READ, 0, stageSize)
       const mappedAt = metrics && performance.now()
@@ -404,7 +410,7 @@ class Capillary {
       throw this.error ?? error
     } finally {
       staging.unmap()
-      this.busy = false
+      this.pending.delete(slot)
     }
   }
 
@@ -414,7 +420,8 @@ class Capillary {
     this.timer?.queries.destroy()
     this.device.destroy()
     this.memory = this.words = this.bytes = this.params = null
-    this.timer = this.uniform = this.stage = null
+    this.timer = this.uniform = null
+    this.stages.length = 0
     this.buffers.clear()
     this.kernels.clear()
     this.slots.length = 0

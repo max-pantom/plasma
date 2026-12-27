@@ -1,0 +1,60 @@
+From 71fdca74c1a060bd8999c7ea0b4ed786f98438e1 Mon Sep 17 00:00:00 2001
+From: max-pantom <207670636+max-pantom@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 11:23:30 +0100
+Subject: [PATCH] wish(pulse-attention): try 2 WIP: unpack Q4 nibbles with
+ unpack4x8unorm in decode
+
+---
+ vein/kernels/matmul_q4_decode.wgsl           | 6 +++---
+ vein/kernels/matmul_q4_decode_subgroups.wgsl | 6 +++---
+ 2 files changed, 6 insertions(+), 6 deletions(-)
+
+diff --git a/vein/kernels/matmul_q4_decode.wgsl b/vein/kernels/matmul_q4_decode.wgsl
+index db328b2..335abe2 100644
+--- a/vein/kernels/matmul_q4_decode.wgsl
++++ b/vein/kernels/matmul_q4_decode.wgsl
+@@ -39,14 +39,14 @@ fn main(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_id) l
+     let row = group.x * 4u + row_lane;
+     let blocks = (p.width + 31u) / 32u;
+     let word = lane % 4u;
+-    let shifts = vec4<u32>(0u, 8u, 16u, 24u);
+     var sum = f32(0.0);
+     for (var block_in_row = lane / 4u; row < p.rows && block_in_row < blocks; block_in_row += 8u) {
+         let block = row * blocks + block_in_row;
+         let scale = unpack2x16float(scales[block / 2u])[block % 2u];
+         let packed = quants[block * 4u + word];
+-        let low = vec4<f32>((vec4<u32>(packed) >> shifts) & vec4<u32>(15u)) - 8.0;
+-        let high = vec4<f32>((vec4<u32>(packed) >> (shifts + 4u)) & vec4<u32>(15u)) - 8.0;
++        // Each nibble in its own byte, so one unpack converts all four.
++        let low = fma(unpack4x8unorm(packed & 0x0f0f0f0fu), vec4<f32>(255.0), vec4<f32>(-8.0));
++        let high = fma(unpack4x8unorm((packed >> 4u) & 0x0f0f0f0fu), vec4<f32>(255.0), vec4<f32>(-8.0));
+         let column = block_in_row * 32u + word * 4u;
+         let at = p.input_token * p.width;
+         let partial = dot(low, load4(at, column)) + dot(high, load4(at, column + 16u));
+diff --git a/vein/kernels/matmul_q4_decode_subgroups.wgsl b/vein/kernels/matmul_q4_decode_subgroups.wgsl
+index 429bd91..89ddf1f 100644
+--- a/vein/kernels/matmul_q4_decode_subgroups.wgsl
++++ b/vein/kernels/matmul_q4_decode_subgroups.wgsl
+@@ -41,7 +41,6 @@ fn main(@builtin(workgroup_id) group: vec3<u32>,
+         @builtin(subgroup_invocation_id) lane: u32) {
+     let first_row = group.x * 4u;
+     let blocks = (p.width + 31u) / 32u;
+-    let shifts = vec4<u32>(0u, 8u, 16u, 24u);
+     for (var r = subgroup; r < 4u && first_row + r < p.rows; r += subgroup_count) {
+         let row = first_row + r;
+         var sum = 0.0;
+@@ -51,8 +50,9 @@ fn main(@builtin(workgroup_id) group: vec3<u32>,
+             let block = row * blocks + block_in_row;
+             let scale = unpack2x16float(scales[block / 2u])[block % 2u];
+             let packed = quants[block * 4u + word];
+-            let low = vec4<f32>((vec4<u32>(packed) >> shifts) & vec4<u32>(15u)) - 8.0;
+-            let high = vec4<f32>((vec4<u32>(packed) >> (shifts + 4u)) & vec4<u32>(15u)) - 8.0;
++            // Each nibble in its own byte, so one unpack converts all four.
++            let low = fma(unpack4x8unorm(packed & 0x0f0f0f0fu), vec4<f32>(255.0), vec4<f32>(-8.0));
++            let high = fma(unpack4x8unorm((packed >> 4u) & 0x0f0f0f0fu), vec4<f32>(255.0), vec4<f32>(-8.0));
+             let column = block_in_row * 32u + word * 4u;
+             let at = p.input_token * p.width;
+             let partial = dot(low, load4(at, column)) + dot(high, load4(at, column + 16u));
+-- 
+2.50.1 (Apple Git-155)
+

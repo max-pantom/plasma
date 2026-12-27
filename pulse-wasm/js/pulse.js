@@ -372,7 +372,6 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile) {
   const output = io.alloc(vocab * 4 + 16);
   let inputView, outputWords, memory;
   let busy = false, subgroup = false;
-  const metrics = profile ? {} : undefined;
   const cands = io.alloc(vocab * 8);
   const prob = io.alloc(vocab * 8);
   const rng = io.alloc(8);
@@ -384,7 +383,8 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile) {
     outputWords = io.words(output, vocab);
   }
 
-  function submit(pos, tokens, decode, mode, k, capture, measure) {
+  // `fed` means the input token is already on the GPU, left by the step before.
+  function submit(pos, tokens, decode, mode, k, capture, measure, slot = 0, fed = false) {
     const list = lists[Number(decode)];
     const n = mode === "core" ? list.core : mode === "pick" ? list.words + list.tail : list.words;
     const t = measure && performance.now();
@@ -396,12 +396,13 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile) {
       wasm.pulse_position(list.ptr, list.words, list.offsets, list.offsetCount, pos);
     }
     if (measure) measure.bloodMs = performance.now() - t;
-    gpu.upload(ids, input, tokens * 4);
+    if (!fed) gpu.upload(ids, input, tokens * 4);
     if (measure) measure.uploadMs = performance.now() - t - measure.bloodMs;
     if (mode === "core") return gpu.replay(list.ptr, n);
     const picking = mode === "pick";
     const size = picking ? (k === 1 ? 4 : k * 8) : vocab * 4;
-    return gpu.read(picking ? selected : logits, 0, size, output, list.ptr, n, capture, measure);
+    const feed = decode && picking && k === 1 ? [selected, ids] : undefined;
+    return gpu.read(picking ? selected : logits, 0, size, output + slot * 4, list.ptr, n, capture, measure, slot, feed);
   }
 
   function validate(prompt, extra = 0) {
@@ -533,6 +534,8 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile) {
       if (!Number.isInteger(maxTokens) || maxTokens < 0) throw RangeError("Invalid Pulse maxTokens");
       if (!Number.isInteger(topK) || topK < 0 || topK > vocab) throw RangeError("Invalid Pulse topK");
       busy = true;
+      // A greedy step queued before the token it consumes has been read back.
+      let queued;
       try {
         const start = performance.now();
         const prompt = promptIds ?? tokenizer.chat(messages);
@@ -551,11 +554,18 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile) {
         const ready = !signal?.aborted && maxTokens > 0 && await prefill(prompt, signal, mode, k);
         const prefillMs = ready ? performance.now() - prefillStart : 0;
         if (signal?.aborted) finishReason = "abort";
+        const step = (i, slot, fed) => {
+          const stats = profile ? {} : undefined;
+          const done = submit(prompt.length + i - 1, 1, true, mode, k, undefined, stats, slot, fed);
+          done.catch(() => {});
+          return { done, stats, slot };
+        };
+        let at = 0, stats;
         if (ready) while (n < maxTokens) {
           if (signal?.aborted) { finishReason = "abort"; break; }
           views();
           const t = performance.now();
-          let id = outputWords[0];
+          let id = outputWords[at];
           if (!greedy) {
             id = wasm.pulse_sample(rng, 1, k ? 0 : output, k ? 0 : vocab, k ? output : 0, k,
               temperature, topP, topK, cands, vocab, prob, vocab) >>> 0;
@@ -567,13 +577,16 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile) {
           text += chunk;
           last = performance.now();
           if (n === 1) first = last;
-          else if (metrics) stepStats.push({ ...metrics, textMs: last - t });
+          else if (profile) stepStats.push({ ...stats, textMs: last - t });
           onToken?.({ id, text: chunk });
           if (signal?.aborted) { finishReason = "abort"; break; }
           if (n === maxTokens) break;
           views();
           inputView[0] = id;
-          await submit(prompt.length + n - 1, 1, true, mode, k, undefined, metrics);
+          const current = queued ?? step(n, 0, false);
+          queued = greedy && n + 1 < maxTokens ? step(n + 1, current.slot ^ 1, true) : undefined;
+          await current.done;
+          ({ slot: at, stats } = current);
         }
         text += utf8.decode();
         const decodeMs = n > 1 ? last - first : 0;
@@ -585,6 +598,9 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile) {
           },
         };
       } finally {
+        // After a stop or abort the queued step has no use. Its KV entries are
+        // past the end and get overwritten; only wait for its staging buffer.
+        await queued?.done.catch(() => {});
         busy = false;
         if (gpu.error) release();
       }

@@ -177,7 +177,7 @@ export async function run(file, { timing }) {
 
   for (const [qh, kh, dim, rotary, position, tokens] of [
     [1, 1, 1, 0, 0, 1], [6, 2, 11, 8, 3, 5], [4, 2, 129, 128, 17, 3],
-    [qHeads, kvHeads, headDim, headDim, 0, 17],
+    [qHeads, kvHeads, headDim, headDim, 0, 17], [2, 1, 64, 64, 63, 3], [qHeads, kvHeads, 64, 64, 62, 130],
     [qHeads, kvHeads, headDim, headDim, 127, 1],
     [qHeads, kvHeads, headDim, headDim, 1023, 1],
     [qHeads, kvHeads, headDim, headDim, info['qwen2.context_length'] - 1, 1],
@@ -237,6 +237,11 @@ export async function run(file, { timing }) {
     await check('attention', [qAfter, kAfter, vAfter, zeros(q.length)],
       { q_heads: qh, kv_heads: kh, head_dim: dim, position, scale }, [qh, tokens],
       [[3, expected, softmax]], `attention ${label}`, dim === headDim);
+    if (dim === 64) {
+      await check('attention_64', [qAfter, kAfter, vAfter, zeros(q.length)],
+        { q_heads: qh, kv_heads: kh, head_dim: dim, position, scale }, [qh, tokens],
+        [[3, expected, softmax]], `attention_64 ${label}`, dim === headDim);
+    }
   }
 
   for (const [vocab, k] of [[1, 1], [17, 32], [1025, 4], [vocabulary, 1], [vocabulary, 8]]) {

@@ -64,6 +64,7 @@ dispatch formulas are element counts. Skip empty work on the host.
 | 7 `rmsnorm` | input `[input_token+T,width]`, weight `[width]`, output **RW** `[T,width]` | width, input_token, epsilon f32 | 128 lanes. `(T)`. |
 | 8 `rope_cache` | q **RW** `[tokens,q_heads,head_dim]`, k and v each `[tokens,kv_heads,head_dim]`, cache_k and cache_v each **RW** `[capacity,kv_heads,head_dim]` | q_heads, kv_heads, head_dim, rotary_dim, position, tokens, theta f32 | 128 lanes. `(ceil(head_dim/128),q_heads,tokens)`. |
 | 9 `attention` | q `[T,q_heads,head_dim]`, cache_k and cache_v each `[capacity,kv_heads,head_dim]`, output **RW** `[T,q_heads,head_dim]` | q_heads, kv_heads, head_dim, position, scale f32 | 128 lanes. `(q_heads,T)` for either prefill or decode. |
+| 30 `attention_64` | Same as attention, for head_dim 64 | Same as attention | 64 lanes. `(q_heads,T)`. |
 | 10 `bias_add` | left `[tokens,width]`, right `[width]`, output **RW** `[tokens,width]` | width, tokens | 128 lanes. `(ceil(width*tokens/128))`. |
 | 11 `swiglu` | left (gate), right (up), output **RW**, all `[tokens,width]` | width, tokens | 128 lanes. `(ceil(width*tokens/128))`. |
 | 12 `residual_add` | left, right, output **RW**, all `[tokens,width]` | width, tokens | 128 lanes. `(ceil(width*tokens/128))`. |
@@ -116,7 +117,8 @@ Copy the selection result to a staging buffer after the pass.
    2. Project `norm -> Q`, `norm -> K`, then `norm -> V` using the
       Q, K and V weights and their respective bias vectors, epilogue 1.
    3. Dispatch `rope_cache` with P and T. Q is rotated in place.
-   4. Dispatch `attention` with P and T into `attended[T,width]`.
+   4. Dispatch `attention` (`attention_64` when head_dim is 64) with P and T
+      into `attended[T,width]`.
    5. Project `attended -> residual` with the attention output weight,
       epilogue 2 and `stream` as the addend.
    6. RMSNorm `residual -> norm` with the FFN norm weights.

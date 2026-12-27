@@ -36,6 +36,7 @@ async function run({ full, subgroup, split }) {
       onToken: () => controller.abort() });
     if (stopped.finishReason !== "abort" || stopped.ids.length !== 1 || stopped.stats.decodeTokensPerSec !== 0)
       throw Error("Abort or single-token speed contract failed");
+    await checkQueuedSteps(engine, promptIds);
     try {
       await engine.generate({ promptIds: new Uint32Array(info.contextLength + 1), maxTokens: 1 });
       throw Error("Oversized context accepted");
@@ -80,6 +81,34 @@ async function run({ full, subgroup, split }) {
     }
     return performance;
   } finally { engine.unload(); }
+}
+
+// Greedy decoding queues one step ahead. Stopping in the middle must leave no
+// trace in the next request, and the queued ids must match a CPU-fed replay.
+async function checkQueuedSteps(engine, promptIds) {
+  const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+  const run = (ids, maxTokens, extra) => engine.generate({ promptIds: ids, maxTokens, ignoreEos: true, ...extra });
+  const full = (await run(promptIds, 12)).ids;
+  for (let i = 0; i < full.length; i++) {
+    const logits = await engine.debugLogits(Uint32Array.from([...promptIds, ...full.subarray(0, i)]));
+    if (logits.indexOf(logits.reduce((a, b) => Math.max(a, b), -Infinity)) !== full[i])
+      throw Error(`Queued decode step ${i} differs from a fresh prefill`);
+  }
+  for (const length of [1, 2, 3]) {
+    if (!same((await run(promptIds, length)).ids, full.subarray(0, length))) throw Error(`Short completion of ${length} differs`);
+  }
+  for (const stopAt of [1, 2, 5]) {
+    const controller = new AbortController();
+    let n = 0;
+    const stopped = await run(promptIds, 12, { signal: controller.signal, onToken: () => { if (++n === stopAt) controller.abort(); } });
+    if (stopped.finishReason !== "abort" || !same(stopped.ids, full.subarray(0, stopAt))) throw Error(`Abort at ${stopAt} differs`);
+    await run(Uint32Array.from([...promptIds].reverse()), 4);
+    if (!same((await run(promptIds, 12)).ids, full)) throw Error(`A request after an abort at ${stopAt} differs`);
+  }
+  let thrown = 0;
+  await run(promptIds, 12, { onToken: () => { if (thrown++ === 2) throw Error("from onToken"); } }).catch(() => {});
+  if (!same((await run(promptIds, 12)).ids, full)) throw Error("A request after a callback error differs");
+  console.log("Queued decode steps, abort and callback errors passed");
 }
 
 async function checkContextBoundary(load, options, ids) {
