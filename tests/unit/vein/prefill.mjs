@@ -1,4 +1,6 @@
-// Run under bench/step2/heavy-lock.sh. Arguments are alternative 32x32 shaders.
+// Run under bench/step2/heavy-lock.sh. Arguments are alternative shaders. A first
+// `// tile: R T` comment sets the rows x tokens one workgroup covers (default 32 32).
+// Each line reports GFLOP/s and the largest absolute difference from the first shader.
 import { readFileSync } from 'node:fs';
 import { startServer } from '../../../bench/step2/lib/server.mjs';
 import { launch, adapterInfo } from '../../../bench/step2/lib/browser.mjs';
@@ -44,13 +46,38 @@ try {
         new Uint32Array([width, rows, 32, 0, rows, 0, 0])];
       const entries = data.map((array, binding) => {
         const buffer = device.createBuffer({ size: array.byteLength,
-          usage: GPUBufferUsage.COPY_DST | (binding === 5 ? GPUBufferUsage.UNIFORM : GPUBufferUsage.STORAGE) });
+          usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC | (binding === 5 ? GPUBufferUsage.UNIFORM : GPUBufferUsage.STORAGE) });
         device.queue.writeBuffer(buffer, 0, array);
         return { binding, resource: { buffer } };
       });
       const groups = pipelines.map(p => device.createBindGroup({ layout: p.getBindGroupLayout(0), entries }));
       const samples = pipelines.map(() => []);
-      const repeats = Math.ceil(1e8 / (width * rows));
+      const repeats = Math.ceil(4e8 / (width * rows));
+      const counts = sources.map(code => {
+        const m = code.match(/\/\/ tile: (\d+) (\d+)/);
+        const [r, t] = m ? [+m[1], +m[2]] : [32, 32];
+        return [Math.ceil(rows / r), Math.ceil(32 / t)];
+      });
+      const output = entries[4].resource.buffer;
+      const diffs = [];
+      let reference;
+      for (let i = 0; i < pipelines.length; i++) {
+        const staging = device.createBuffer({ size: output.size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+        const encoder = device.createCommandEncoder();
+        encoder.clearBuffer(output);
+        const pass = encoder.beginComputePass();
+        pass.setPipeline(pipelines[i]);
+        pass.setBindGroup(0, groups[i]);
+        pass.dispatchWorkgroups(...counts[i]);
+        pass.end();
+        encoder.copyBufferToBuffer(output, 0, staging, 0, output.size);
+        device.queue.submit([encoder.finish()]);
+        await staging.mapAsync(GPUMapMode.READ);
+        const got = new Float32Array(staging.getMappedRange().slice(0));
+        staging.destroy();
+        reference ??= got;
+        diffs.push(Number(got.reduce((m, v, k) => Math.max(m, Math.abs(v - reference[k])), 0).toExponential(1)));
+      }
       for (let round = 0; round < 8; round++) {
         for (let j = 0; j < pipelines.length; j++) {
           const i = (round + j) % pipelines.length;
@@ -58,7 +85,7 @@ try {
           const pass = encoder.beginComputePass();
           pass.setPipeline(pipelines[i]);
           pass.setBindGroup(0, groups[i]);
-          for (let n = 0; n < repeats; n++) pass.dispatchWorkgroups(Math.ceil(rows / 32));
+          for (let n = 0; n < repeats; n++) pass.dispatchWorkgroups(...counts[i]);
           pass.end();
           const command = encoder.finish();
           const start = performance.now();
@@ -68,7 +95,7 @@ try {
           if (round) samples[i].push(64 * width * rows * repeats / ms / 1e6);
         }
       }
-      results[projection] = samples.map(s => Math.round(s.sort((a, b) => a - b)[3]));
+      results[projection] = { gflops: samples.map(s => Math.round(s.sort((a, b) => a - b)[3])), diff: diffs };
       for (const e of entries) e.resource.buffer.destroy();
     }
     return results;

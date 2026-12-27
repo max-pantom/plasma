@@ -68,7 +68,7 @@ export async function run(file, { timing }) {
     throw Error('Expected the physical Apple GPU');
   }
   const gpu = await makeGpu(adapter, timing);
-  const optional = ['subgroups'].filter(feature => adapter.features.has(feature));
+  const optional = ['subgroups', 'shader-f16'].filter(feature => adapter.features.has(feature));
   const extended = optional.length ?
     await makeGpu(await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }), timing, optional) : null;
   const passed = new Map();
@@ -142,6 +142,11 @@ export async function run(file, { timing }) {
         const label = `matmul Q${bits} ${mode} ${w}x${rows}`;
         await check(common, buffers, params, groups, [[4, expected, matrix]], label, realCase);
         const subgroup = common + '_subgroups';
+        const half = common + '_f16';
+        if (extended?.pipelines.has(half)) {
+          await check(half, buffers, params, groups, [[4, expected, matrix]],
+            label + ' f16', realCase, extended);
+        }
         if (extended?.pipelines.has(subgroup)) {
           await check(subgroup, buffers, params, groups, [[4, expected, matrix]],
             label + ' subgroups', realCase, extended);

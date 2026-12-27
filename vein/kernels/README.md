@@ -61,6 +61,7 @@ dispatch formulas are element counts. Skip empty work on the host.
 | --- | --- | --- | --- |
 | 1–2 `embedding_q4`, `embedding_q8` | scales u32, quants u32, ids u32 `[tokens]`, output **RW** `[tokens,width]` | width, tokens, row_base, rows | 128 lanes. `(ceil(width/128),tokens)`. |
 | 3–6 `matmul_q4_decode`, `matmul_q8_decode`, `matmul_q4_prefill`, `matmul_q8_prefill` | scales u32, quants u32, input `[input_token+tokens,width]`, addend, output **RW** `[tokens,output_width]` | width, rows, tokens, input_token, output_width, row_base, epilogue | `(32,4)` lanes. Decode `(ceil(rows/4),1)`, exactly one token. Q4 prefill uses `(8,16)` lanes and `(ceil(rows/32),ceil(tokens/32))`. Q8 prefill `(ceil(rows/4),ceil(tokens/4))`. |
+| 17 `matmul_q4_prefill_f16` | Same as `matmul_q4_prefill` | Same | Same lanes and dispatch. Requires `shader-f16`; Pulse uses it in place of ID 5. |
 | 7 `rmsnorm` | input `[input_token+T,width]`, weight `[width]`, output **RW** `[T,width]` | width, input_token, epsilon f32 | 128 lanes. `(T)`. |
 | 8 `rope_cache` | q **RW** `[tokens,q_heads,head_dim]`, k and v each `[tokens,kv_heads,head_dim]`, cache_k and cache_v each **RW** `[capacity,kv_heads,head_dim]` | q_heads, kv_heads, head_dim, rotary_dim, position, tokens, theta f32 | 128 lanes. `(ceil(head_dim/128),q_heads,tokens)`. |
 | 9 `attention` | q `[T,q_heads,head_dim]`, cache_k and cache_v each `[capacity,kv_heads,head_dim]`, output **RW** `[T,q_heads,head_dim]` | q_heads, kv_heads, head_dim, position, scale f32 | 128 lanes. `(q_heads,T)` for either prefill or decode. |
@@ -76,7 +77,9 @@ Embedding takes global token IDs. A shard writes only IDs in
 The matmul output column is `row_base + local_row`. Its epilogue selects
 plain projection (0, bind any distinct one-f32 dummy), bias broadcast
 (1, bind `[output_width]`), or residual (2, bind `[tokens,output_width]`).
-Q4 prefill shares a dequantized tile across up to 32 tokens. Q8 prefill reuses each unpacked word across up to four tokens. Use matmul
+Q4 prefill shares a dequantized tile across up to 32 tokens. Its f16 form
+shares the integer codes (nibble minus eight, exact in binary16) instead and
+applies each block scale once to the f32 partial sum, so no weight is rounded. Q8 prefill reuses each unpacked word across up to four tokens. Use matmul
 with epilogue 0 and the output tensor's actual format for final logits.
 
 RoPE uses Qwen2's split halves within each head. For pair `i`, rotate

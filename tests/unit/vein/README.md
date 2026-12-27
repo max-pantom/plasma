@@ -34,9 +34,10 @@ The error rule is `absolute_error <= atol + rtol * abs(cpu)`.
 
 Copied V values and all untouched cache positions are expected to match
 their originals. RoPE's angle rounding grows with position when compared
-with the float64 reference. A trial using f16 dot products in Q4 prefill
+with the float64 reference. The f16 Q4 prefill kernel keeps only integer weight codes in f16 and passes the
+same rule (largest error 2.0e-6). A trial using f16 dot products in Q4 prefill
 exceeded the pre-set tolerance (0.00507 absolute error at a limit of
-0.00429), so the manifest ships the f32 prefill kernels.
+0.00429), so activations and sums stay f32.
 
 ## Provisional timing
 

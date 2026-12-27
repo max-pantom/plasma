@@ -143,7 +143,7 @@ try {
     assert(cached, "The demo could not reopen cached weights without model network access");
     console.log("Cached reload passed with model network access disabled");
   } else {
-    const options = JSON.stringify({ full: process.argv.includes("--full"), subgroup: process.argv.includes("--subgroups"), split: process.argv.includes("--split") });
+    const options = JSON.stringify({ full: process.argv.includes("--full"), subgroup: process.argv.includes("--subgroups"), f16: !process.argv.includes("--no-f16"), split: process.argv.includes("--split") });
     const script = await readFile(new URL("./browser.js", import.meta.url), "utf8");
     console.log(await evaluate(`(async () => { ${script}\n return run(${options}); })()`));
   }

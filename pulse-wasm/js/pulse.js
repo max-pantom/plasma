@@ -267,7 +267,7 @@ async function streamModel(wasm, io, gpu, options, progress, err) {
 export async function load({
   wasmUrl, modelUrl, tokenizerUrl, kernelsUrl, onProgress, onDeviceLost,
   contextLength = 4096, prefillBatchSize = 32,
-  subgroups = "auto", bindingLimit, cacheWeights = true, profile = false,
+  subgroups = "auto", f16 = true, bindingLimit, cacheWeights = true, profile = false,
 }) {
   for (const [name, value] of Object.entries({ contextLength, prefillBatchSize })) {
     if (!Number.isInteger(value) || value < 1 || value > 32768) throw RangeError(`Invalid Pulse ${name}`);
@@ -283,9 +283,12 @@ export async function load({
   const lost = new Promise(resolve => { lose = resolve; });
   const gpu = await createDevice(wasm.memory, {
     manifestUrl: kernelsUrl, maxCommands: MAX_COMMANDS, bindingLimit,
-    optionalFeatures: [...(subgroups === false ? [] : ["subgroups"]), ...(profile ? ["timestamp-query"] : [])],
+    optionalFeatures: [...(subgroups === false ? [] : ["subgroups"]), ...(f16 ? ["shader-f16"] : []), ...(profile ? ["timestamp-query"] : [])],
     onLost(error) { lose(error); onDeviceLost?.(error); },
   });
+  // Kernel 17 is the shader-f16 form of the Q4 prefill matmul (kernel 5): same
+  // bindings and dispatch shape, so it takes its place in the recorded commands.
+  if (gpu.kernels.has(17)) gpu.kernels.set(5, gpu.kernels.get(17));
   try {
     const err = io.alloc(1024);
     const graph = await streamModel(wasm, io, gpu, {
