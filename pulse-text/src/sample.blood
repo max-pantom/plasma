@@ -1,0 +1,373 @@
+namespace pulse_text
+
+// Deterministic token sampling from full logits or a top-k candidate list:
+// greedy, temperature, top-k, and top-p (nucleus), seeded and reproducible across native and WASM.
+//
+// Edge-case rules:
+// - Ties always break deterministically toward the lowest token id.
+// - NaN logits are ignored; if every candidate is NaN, the lowest token id is returned.
+// - +inf logits dominate finite logits (uniform among +inf ties when sampling; lowest id when greedy).
+// - All -inf logits behave uniformly among non-NaN entries when sampling; lowest id when greedy.
+// - temperature <= 0, NaN temperature, top_k == 1, or top_p <= 0 fall back to greedy.
+// - Very small temperature approaches greedy without overflow; +inf temperature yields uniform over finite logits.
+// - Zero heap allocations per token after warm-up (scratch buffers are reused).
+
+/// A candidate token id and its unnormalized logit score.
+@derive(Copy, Eq)
+pub struct Logit {
+    pub id: u32
+    pub score: f32
+}
+
+/// Sampling parameters.
+/// `temperature <= 0.0` (or NaN) selects greedy decoding.
+/// `top_k == 0` disables top-k filtering; `top_k == 1` is greedy.
+/// `top_p >= 1.0` (or NaN) disables nucleus filtering; `top_p <= 0.0` is greedy.
+@derive(Copy)
+pub struct SampleParams {
+    pub temperature: f32
+    pub top_p: f32
+    pub top_k: u32
+}
+
+pub fn SampleParams.greedy() -> SampleParams {
+    SampleParams { temperature: 0.0, top_p: 1.0, top_k: 0 }
+}
+
+pub fn SampleParams.qwen25_default() -> SampleParams {
+    SampleParams { temperature: 0.7, top_p: 0.8, top_k: 20 }
+}
+
+/// Deterministic 64-bit SplitMix64 PRNG (identical on native and wasm32).
+@derive(Copy, Eq)
+pub struct Rng {
+    pub state: u64
+}
+
+pub fn Rng.seeded(seed: u64) -> Rng {
+    Rng { state: seed }
+}
+
+@overflow(wrap)
+pub fn Rng.next_u64(mut r: Rng) -> u64 {
+    r.state = r.state + 11400714819323198485
+    let z: u64 = r.state
+    z = (z ^ (z >> 30)) * 13787848793156543929
+    z = (z ^ (z >> 27)) * 10723151780598845931
+    z ^ (z >> 31)
+}
+
+/// Uniform f64 in [0.0, 1.0) with 53 bits of precision.
+pub fn Rng.unit_f64(mut r: Rng) -> f64 {
+    let hi53: u64 = r.next_u64() >> 11
+    hi53.to_f64() * (1.0 / 9007199254740992.0)
+}
+
+/// Strict total ordering on distinct-id logits: higher score first, ties broken by lower id,
+/// non-NaN always ahead of NaN.
+@inline(always)
+priv fn logit_better(a: Logit, b: Logit) -> bool {
+    let an: bool = a.score.is_nan()
+    let bn: bool = b.score.is_nan()
+    if an && bn { return a.id < b.id }
+    if an { return false }
+    if bn { return true }
+    if a.score > b.score { return true }
+    if a.score < b.score { return false }
+    a.id < b.id
+}
+
+/// Greedy selection from a full logit array `[f32]`.
+/// Ties break toward lowest token id; NaNs are ignored; all-NaN returns 0.
+pub fn argmax_logits(logits: [f32]) -> u32 fails { TextError } {
+    if logits.len() == 0 {
+        fail text_error("pulse-text: cannot sample from empty logits")
+    }
+    let best: Logit = Logit { id: 0, score: logits[0] }
+    for i in 1..logits.len() {
+        let cand: Logit = Logit { id: i.to_u32(), score: logits[i] }
+        if logit_better(cand, best) { best = cand }
+    }
+    best.id
+}
+
+/// Greedy selection from a top-k candidate list (need not be sorted).
+/// Ties break toward lowest token id; NaNs are ignored; all-NaN returns the lowest id present.
+pub fn argmax_topk(entries: [Logit]) -> u32 fails { TextError } {
+    if entries.len() == 0 {
+        fail text_error("pulse-text: cannot sample from empty top-k list")
+    }
+    let best: Logit = entries[0]
+    for i in 1..entries.len() {
+        if logit_better(entries[i], best) { best = entries[i] }
+    }
+    best.id
+}
+
+/// Sifts down element at `root` in a min-heap (worst element at root according to `logit_better`).
+priv fn minheap_sift_down(mut xs: Vec<Logit>, start: u64, end: u64) {
+    let root: u64 = start
+    loop {
+        let left: u64 = root * 2 + 1
+        if left >= end { break () }
+        let worst: u64 = root
+        // Child is worse than current worst if `logit_better(worst, child)`.
+        if logit_better(xs[worst], xs[left]) { worst = left }
+        let right: u64 = left + 1
+        if right < end && logit_better(xs[worst], xs[right]) { worst = right }
+        if worst == root { break () }
+        let tmp: Logit = xs[root]
+        xs[root] = xs[worst]
+        xs[worst] = tmp
+        root = worst
+    }
+}
+
+/// In-place heapsort placing the best logits first (descending score, ascending id on ties).
+/// Guaranteed O(n log n) worst-case, zero recursion, zero heap allocations.
+priv fn sort_cands_desc(mut xs: Vec<Logit>) {
+    let n: u64 = xs.len()
+    if n <= 1 { return }
+    // Build a min-heap (worst element at index 0), then repeatedly swap root to the back.
+    let start: u64 = n / 2
+    while start > 0 {
+        start -= 1
+        minheap_sift_down(mut xs, start, n)
+    }
+    let end: u64 = n
+    while end > 1 {
+        end -= 1
+        let tmp: Logit = xs[0]
+        xs[0] = xs[end]
+        xs[end] = tmp
+        minheap_sift_down(mut xs, 0, end)
+    }
+}
+
+priv fn is_greedy(p: SampleParams) -> bool {
+    if p.temperature.is_nan() || p.temperature <= 0.0 { return true }
+    if p.top_k == 1 { return true }
+    if !p.top_p.is_nan() && p.top_p <= 0.0 { return true }
+    false
+}
+
+/// Computes an unnormalized Boltzmann weight in `[0.0, 1.0]` for one non-NaN score.
+@inline(always)
+priv fn score_weight(score: f32, max_score: f64, temp: f64, has_pos_inf: bool, has_finite: bool) -> f64 {
+    if score.is_nan() { return 0.0 }
+    if has_pos_inf {
+        return if score.is_infinite() && score > 0.0 { 1.0 } else { 0.0 }
+    }
+    if !has_finite {
+        // Every non-NaN score is -inf -> uniform over non-NaN candidates.
+        return 1.0
+    }
+    if score.is_infinite() {
+        // -inf against at least one finite score -> probability 0.
+        return 0.0
+    }
+    if temp.is_infinite() {
+        // +inf temperature -> uniform over all finite scores.
+        return 1.0
+    }
+    let scaled: f64 = (score.to_f64() - max_score) / temp
+    if scaled <= -745.0 { 0.0 } else { scaled.exp() }
+}
+
+/// Reusable token sampler with pre-allocated scratch space.
+/// After constructing with `Sampler.with_capacity(seed, vocab_or_k)` (or warming up once),
+/// `sample_logits` and `sample_topk` perform zero heap allocations per token.
+pub struct Sampler {
+    pub rng: Rng
+    pub cands: Vec<Logit>
+    pub probs: Vec<f64>
+}
+
+pub fn Sampler.new(seed: u64) -> Sampler {
+    Sampler {
+        rng: Rng.seeded(seed)
+        cands: []
+        probs: []
+    }
+}
+
+pub fn Sampler.with_capacity(seed: u64, cap: u64) -> Sampler {
+    Sampler {
+        rng: Rng.seeded(seed)
+        cands: Vec.with_capacity<Logit>(cap)
+        probs: Vec.with_capacity<f64>(cap)
+    }
+}
+
+pub fn Sampler.reseed(mut s: Sampler, seed: u64) {
+    s.rng = Rng.seeded(seed)
+}
+
+/// Samples from `s.cands[0..m]` which must already be non-empty, NaN-free, and sorted best-first.
+priv fn Sampler.sample_sorted_cands(mut s: Sampler, m: u64, params: SampleParams) -> u32 {
+    let temp: f64 = params.temperature.to_f64()
+    let tp: f64 = if params.top_p.is_nan() || params.top_p > 1.0 { 1.0 } else { params.top_p.to_f64() }
+
+    // Because cands[0..m] is sorted best-first and NaN-free, cands[0].score is the maximum.
+    let top_score: f32 = s.cands[0].score
+    let has_pos_inf: bool = top_score.is_infinite() && top_score > 0.0
+    let has_finite: bool = top_score.is_finite()
+    let max_score: f64 = top_score.to_f64()
+
+    s.probs.clear()
+    let total: f64 = 0.0
+    for i in 0..m {
+        let w: f64 = score_weight(s.cands[i].score, max_score, temp, has_pos_inf, has_finite)
+        s.probs.push(w)
+        total += w
+    }
+    if total <= 0.0 || total.is_nan() {
+        return s.cands[0].id
+    }
+
+    // Apply top-p (nucleus) cutoff: keep the shortest prefix whose cumulative weight >= tp * total.
+    let cutoff: u64 = m
+    let nucleus_sum: f64 = total
+    if tp < 1.0 {
+        let target: f64 = tp * total
+        let cum: f64 = 0.0
+        cutoff = 0
+        for i in 0..m {
+            cum += s.probs[i]
+            cutoff = i + 1
+            if cum >= target { break }
+        }
+        nucleus_sum = cum
+    }
+
+    let u: f64 = s.rng.unit_f64() * nucleus_sum
+    let acc: f64 = 0.0
+    let last_nz: u64 = 0
+    for i in 0..cutoff {
+        let w: f64 = s.probs[i]
+        if w > 0.0 {
+            last_nz = i
+            acc += w
+            if acc > u { return s.cands[i].id }
+        }
+    }
+    s.cands[last_nz].id
+}
+
+/// Samples a token id from a full logits slice `[f32]`.
+pub fn Sampler.sample_logits(mut s: Sampler, logits: [f32], params: SampleParams) -> u32 fails { TextError } {
+    let n: u64 = logits.len()
+    if n == 0 {
+        fail text_error("pulse-text: cannot sample from empty logits")
+    }
+    if is_greedy(params) {
+        return argmax_logits(logits)?
+    }
+
+    let temp: f64 = params.temperature.to_f64()
+    let tp: f64 = if params.top_p.is_nan() || params.top_p > 1.0 { 1.0 } else { params.top_p.to_f64() }
+
+    // Fast O(N) temperature-only path (no sorting, no scratch buffer writes).
+    if params.top_k == 0 && tp >= 1.0 {
+        let has_valid: bool = false
+        let has_pos_inf: bool = false
+        let has_finite: bool = false
+        let max_score: f64 = std.f64.NEG_INFINITY
+        for i in 0..n {
+            let v: f32 = logits[i]
+            if v.is_nan() { continue }
+            has_valid = true
+            if v.is_infinite() {
+                if v > 0.0 { has_pos_inf = true }
+            } else {
+                has_finite = true
+                let vf: f64 = v.to_f64()
+                if vf > max_score { max_score = vf }
+            }
+        }
+        if !has_valid { return 0 }
+
+        let total: f64 = 0.0
+        for i in 0..n {
+            total += score_weight(logits[i], max_score, temp, has_pos_inf, has_finite)
+        }
+        if total <= 0.0 || total.is_nan() {
+            return argmax_logits(logits)?
+        }
+        let u: f64 = s.rng.unit_f64() * total
+        let acc: f64 = 0.0
+        let last_nz: u32 = 0
+        for i in 0..n {
+            let w: f64 = score_weight(logits[i], max_score, temp, has_pos_inf, has_finite)
+            if w > 0.0 {
+                last_nz = i.to_u32()
+                acc += w
+                if acc > u { return i.to_u32() }
+            }
+        }
+        return last_nz
+    }
+
+    // Top-k heap path: O(N log k), keeping only the best `k` non-NaN entries.
+    s.cands.clear()
+    let k: u64 = params.top_k.to_u64()
+    if k > 0 && k < n {
+        for i in 0..n {
+            let v: f32 = logits[i]
+            if v.is_nan() { continue }
+            let cand: Logit = Logit { id: i.to_u32(), score: v }
+            if s.cands.len() < k {
+                s.cands.push(cand)
+                if s.cands.len() == k {
+                    let st: u64 = k / 2
+                    while st > 0 {
+                        st -= 1
+                        minheap_sift_down(mut s.cands, st, k)
+                    }
+                }
+            } else if logit_better(cand, s.cands[0]) {
+                s.cands[0] = cand
+                minheap_sift_down(mut s.cands, 0, k)
+            }
+        }
+    } else {
+        for i in 0..n {
+            let v: f32 = logits[i]
+            if !v.is_nan() {
+                s.cands.push(Logit { id: i.to_u32(), score: v })
+            }
+        }
+    }
+
+    if s.cands.len() == 0 {
+        return 0
+    }
+    sort_cands_desc(mut s.cands)
+    s.sample_sorted_cands(s.cands.len(), params)
+}
+
+/// Samples a token id from a pre-filtered top-k candidate list `[Logit]` (need not be sorted).
+pub fn Sampler.sample_topk(mut s: Sampler, entries: [Logit], params: SampleParams) -> u32 fails { TextError } {
+    if entries.len() == 0 {
+        fail text_error("pulse-text: cannot sample from empty top-k list")
+    }
+    if is_greedy(params) {
+        return argmax_topk(entries)?
+    }
+
+    s.cands.clear()
+    for i in 0..entries.len() {
+        if !entries[i].score.is_nan() {
+            s.cands.push(entries[i])
+        }
+    }
+    if s.cands.len() == 0 {
+        return argmax_topk(entries)?
+    }
+    sort_cands_desc(mut s.cands)
+    let m: u64 = s.cands.len()
+    if params.top_k > 0 && params.top_k.to_u64() < m {
+        m = params.top_k.to_u64()
+    }
+    s.sample_sorted_cands(m, params)
+}

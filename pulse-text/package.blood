@@ -1,0 +1,6 @@
+Package {
+    name: "pulse_text"
+    version: "0.1.0"
+    entry: "pulse_text.main"
+    deps: [Dep { name: "plasma_tok", source: .Path { path: "../plasma-tok" } }]
+}

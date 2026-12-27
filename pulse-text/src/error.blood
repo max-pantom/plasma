@@ -1,0 +1,10 @@
+namespace pulse_text
+
+/// User-facing error from the text layer (template setup, sampling, or streaming decode).
+pub struct TextError {
+    pub msg: str
+}
+
+pub fn text_error(move msg: str) -> TextError {
+    TextError { msg }
+}
