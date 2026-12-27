@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds data/tables/<sha256 of vocabulary file>.wwt for every benchmark vocabulary from the piece counts of the open corpus
-# then data/tables/<sha>.pcv, the compiled image (see docs/wordtable.md). Pieces come from (data/table-corpus/pieces-<family>.bin, made by count_pieces.py). The ids come from the engine's own merge path (plasma-tok mktable).
+# then data/tables/<sha>.pcv, the compiled image (see docs/wordtable.md), then `check-image` on each. Pieces come from (data/table-corpus/pieces-<family>.bin, made by count_pieces.py). The ids come from the engine's own merge path (plasma-tok mktable).
 # Usage: build_tables.sh [TOP] [BINARY]      (default TOP 500000, BINARY build/plasma-tok)
 set -eu
 cd "$(dirname "$0")/../.."
@@ -17,4 +17,9 @@ for v in gpt2.tokenizer.json gpt2.tiktoken cl100k_base.tiktoken o200k_base.tikto
   sha=$(shasum -a 256 data/vocab/$v | cut -d' ' -f1)
   printf "%-28s " $v
   "$BIN" compile --vocab data/vocab/$v --out data/tables/$sha.pcv
+done
+# the build step that makes a stale image impossible to ship: rebuild every image from its vocabulary + table with the current engine and compare every byte
+for v in gpt2.tokenizer.json gpt2.tiktoken cl100k_base.tiktoken o200k_base.tiktoken llama3.tokenizer.json qwen2.5.tokenizer.json; do
+  printf "%-28s check-image " $v
+  "$BIN" check-image --vocab data/vocab/$v
 done

@@ -38,3 +38,4 @@ fetch llama3.tokenizer.json https://huggingface.co/NousResearch/Meta-Llama-3-8B/
 [ -s data/downloads/wikitext-103-raw-v1.zip ] || curl -fsSL -o data/downloads/wikitext-103-raw-v1.zip https://wikitext.smerity.com/wikitext-103-raw-v1.zip
 python3 -I bench/corpus/fetch_large.py
 echo "setup ok"
+echo "note: the headline speeds also need the whole-word tables and compiled images; they are NOT built by this script (about a 645 MB download): run scripts/setup-tables.sh when you want them (README: Speed without the tables)"
