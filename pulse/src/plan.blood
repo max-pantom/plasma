@@ -1,0 +1,281 @@
+namespace pulse
+
+// The model plan: what one prefill step and one decode step do, as buffers plus an ordered list of operations, with no GPU API
+// in it. The integrator maps OpKind to kernels and BufDesc to GPU buffers; cpu.blood executes the same plan as the reference.
+// A step processes tokens [pos, pos + n) with n <= max_batch (decode: n = 1). Plans are built once; walking them allocates nothing.
+
+@derive(Copy, Eq, Show)
+pub enum Role {
+    Ids,
+    X,
+    Norm,
+    Query,
+    Key,
+    Value,
+    Attn,
+    Proj,
+    Gate,
+    Up,
+    Mlp,
+    Last,
+    Logits,
+    KCache,
+    VCache,
+}
+
+@derive(Copy, Eq, Show)
+pub enum Elem {
+    F32,
+    U32,
+}
+
+/// A buffer of rows * width 4-byte elements, row-major. KV caches are [max_seq, n_kv_heads * head_dim], position first.
+@derive(Copy)
+pub struct BufDesc {
+    pub role: Role
+    /// the layer of a KV cache; 0 otherwise
+    pub layer: u64
+    pub elem: Elem
+    pub rows: u64
+    pub width: u64
+}
+
+pub fn BufDesc.byte_len(b: BufDesc) -> u64 {
+    b.rows * b.width * 4
+}
+
+@derive(Copy, Eq, Show)
+pub enum OpKind {
+    /// out[r] = weight row ids[r] (weight: the embedding, n_out = vocabulary rows, n_in = width)
+    Embed,
+    /// out[r] = a[r] / sqrt(mean(a[r]^2) + eps) * weight
+    RmsNorm,
+    /// out[r] = weight @ a[r] (+ bias); weight is [n_out rows, n_in]
+    MatMul,
+    /// rotates a (= out) in place: heads * head_dim per row, row r at position pos + r; NEOX pairing (i, i + head_dim / 2)
+    Rope,
+    /// out rows [pos, pos + n) of the cache = a
+    KvWrite,
+    /// scaled dot product attention: a = queries, b = K cache, c = V cache, over positions 0..pos + r for row r (causal)
+    Attention,
+    /// out += a
+    Add,
+    /// out = silu(a) * b
+    SiluMul,
+    /// out[0] = a[n - 1]
+    SelectLast,
+}
+
+/// One operation. Buffer fields index Plan.buffers; weight and bias index Gguf.tensors (NO_TENSOR = none).
+@derive(Copy)
+pub struct Op {
+    pub kind: OpKind
+    pub layer: u32
+    /// the row count is 1 instead of the step's n
+    pub one_row: bool
+    /// belongs to the output head: only needed when the step's logits are wanted
+    pub head: bool
+    pub weight: u64
+    pub bias: u64
+    pub a: u32
+    pub b: u32
+    pub c: u32
+    pub out: u32
+    pub n_in: u64
+    pub n_out: u64
+}
+
+pub struct Plan {
+    pub max_seq: u64
+    pub max_batch: u64
+    pub n_layers: u64
+    pub n_heads: u64
+    pub n_kv_heads: u64
+    pub head_dim: u64
+    pub n_embd: u64
+    pub n_vocab: u64
+    pub rope_base: f32
+    pub rms_eps: f32
+    pub buffers: Vec<BufDesc>
+    pub prefill: Vec<Op>
+    pub decode: Vec<Op>
+}
+
+// Fixed buffer ids; the KV caches follow (K then V per layer).
+pub const B_IDS: u32 = 0
+pub const B_X: u32 = 1
+pub const B_NORM: u32 = 2
+pub const B_Q: u32 = 3
+pub const B_K: u32 = 4
+pub const B_V: u32 = 5
+pub const B_ATTN: u32 = 6
+pub const B_PROJ: u32 = 7
+pub const B_GATE: u32 = 8
+pub const B_UP: u32 = 9
+pub const B_MLP: u32 = 10
+pub const B_LAST: u32 = 11
+pub const B_LOGITS: u32 = 12
+pub const B_CACHE: u32 = 13
+
+pub fn k_cache(layer: u64) -> u32 {
+    B_CACHE + 2 * layer.to_u32()
+}
+
+pub fn v_cache(layer: u64) -> u32 {
+    B_CACHE + 2 * layer.to_u32() + 1
+}
+
+fn buf(role: Role, rows: u64, width: u64) -> BufDesc {
+    BufDesc { role, layer: 0, elem: .F32, rows, width }
+}
+
+fn blank(kind: OpKind, layer: u64) -> Op {
+    Op { kind, layer: layer.to_u32(), one_row: false, head: false, weight: NO_TENSOR, bias: NO_TENSOR, a: 0, b: 0, c: 0, out: 0, n_in: 0, n_out: 0 }
+}
+
+fn norm_op(layer: u64, weight: u64, a: u32, out: u32, width: u64) -> Op {
+    let o: Op = blank(.RmsNorm, layer)
+    o.weight = weight
+    o.a = a
+    o.out = out
+    o.n_in = width
+    o.n_out = width
+    o
+}
+
+fn mat_op(layer: u64, weight: u64, bias: u64, a: u32, out: u32, n_in: u64, n_out: u64) -> Op {
+    let o: Op = blank(.MatMul, layer)
+    o.weight = weight
+    o.bias = bias
+    o.a = a
+    o.out = out
+    o.n_in = n_in
+    o.n_out = n_out
+    o
+}
+
+fn simple_op(kind: OpKind, layer: u64, a: u32, b: u32, out: u32, width: u64) -> Op {
+    let o: Op = blank(kind, layer)
+    o.a = a
+    o.b = b
+    o.out = out
+    o.n_in = width
+    o.n_out = width
+    o
+}
+
+fn build_ops(g: Gguf, decode: bool) -> Vec<Op> {
+    let hp: view Hparams = g.hp
+    let d: u64 = hp.n_embd
+    let qd: u64 = hp.n_heads * hp.head_dim
+    let kd: u64 = hp.n_kv_heads * hp.head_dim
+    let ops: Vec<Op> = Vec.with_capacity<Op>(hp.n_layers * 20 + 8)
+    let e: Op = blank(.Embed, 0)
+    e.weight = g.token_embd
+    e.a = B_IDS
+    e.out = B_X
+    e.n_in = d
+    e.n_out = hp.n_vocab
+    ops.push(e)
+    for l in 0..hp.n_layers {
+        let t: view LayerTensors = g.layers[l]
+        ops.push(norm_op(l, t.attn_norm, B_X, B_NORM, d))
+        ops.push(mat_op(l, t.q, t.q_bias, B_NORM, B_Q, d, qd))
+        ops.push(mat_op(l, t.k, t.k_bias, B_NORM, B_K, d, kd))
+        ops.push(mat_op(l, t.v, t.v_bias, B_NORM, B_V, d, kd))
+        ops.push(simple_op(.Rope, l, B_Q, 0, B_Q, qd))
+        ops.push(simple_op(.Rope, l, B_K, 0, B_K, kd))
+        ops.push(simple_op(.KvWrite, l, B_K, 0, k_cache(l), kd))
+        ops.push(simple_op(.KvWrite, l, B_V, 0, v_cache(l), kd))
+        let att: Op = simple_op(.Attention, l, B_Q, k_cache(l), B_ATTN, qd)
+        att.c = v_cache(l)
+        ops.push(att)
+        ops.push(mat_op(l, t.attn_out, NO_TENSOR, B_ATTN, B_PROJ, qd, d))
+        ops.push(simple_op(.Add, l, B_PROJ, 0, B_X, d))
+        ops.push(norm_op(l, t.ffn_norm, B_X, B_NORM, d))
+        ops.push(mat_op(l, t.ffn_gate, NO_TENSOR, B_NORM, B_GATE, d, hp.n_ff))
+        ops.push(mat_op(l, t.ffn_up, NO_TENSOR, B_NORM, B_UP, d, hp.n_ff))
+        ops.push(simple_op(.SiluMul, l, B_GATE, B_UP, B_MLP, hp.n_ff))
+        ops.push(mat_op(l, t.ffn_down, NO_TENSOR, B_MLP, B_PROJ, hp.n_ff, d))
+        ops.push(simple_op(.Add, l, B_PROJ, 0, B_X, d))
+    }
+    let src: u32 = B_X
+    if !decode {
+        let s: Op = simple_op(.SelectLast, hp.n_layers, B_X, 0, B_LAST, d)
+        s.one_row = true
+        s.head = true
+        ops.push(s)
+        src = B_LAST
+    }
+    let n: Op = norm_op(hp.n_layers, g.output_norm, src, B_NORM, d)
+    n.one_row = true
+    n.head = true
+    ops.push(n)
+    let m: Op = mat_op(hp.n_layers, g.output, NO_TENSOR, B_NORM, B_LOGITS, d, hp.n_vocab)
+    m.one_row = true
+    m.head = true
+    ops.push(m)
+    ops
+}
+
+/// Builds the plan for a KV cache of `max_seq` positions and prefill steps of at most `max_batch` tokens.
+pub fn Plan.new(g: Gguf, max_seq: u64, max_batch: u64) -> Plan fails { PulseError } {
+    let hp: view Hparams = g.hp
+    if max_seq == 0 || max_seq > hp.context_length { fail PulseError { msg: "max_seq $max_seq is outside 1..${hp.context_length}" } }
+    if max_batch == 0 || max_batch > max_seq { fail PulseError { msg: "max_batch $max_batch is outside 1..$max_seq" } }
+    let d: u64 = hp.n_embd
+    let qd: u64 = hp.n_heads * hp.head_dim
+    let kd: u64 = hp.n_kv_heads * hp.head_dim
+    let b: Vec<BufDesc> = []
+    b.push(BufDesc { role: .Ids, layer: 0, elem: .U32, rows: max_batch, width: 1 })
+    b.push(buf(.X, max_batch, d))
+    b.push(buf(.Norm, max_batch, d))
+    b.push(buf(.Query, max_batch, qd))
+    b.push(buf(.Key, max_batch, kd))
+    b.push(buf(.Value, max_batch, kd))
+    b.push(buf(.Attn, max_batch, qd))
+    b.push(buf(.Proj, max_batch, d))
+    b.push(buf(.Gate, max_batch, hp.n_ff))
+    b.push(buf(.Up, max_batch, hp.n_ff))
+    b.push(buf(.Mlp, max_batch, hp.n_ff))
+    b.push(buf(.Last, 1, d))
+    b.push(buf(.Logits, 1, hp.n_vocab))
+    for l in 0..hp.n_layers {
+        b.push(BufDesc { role: .KCache, layer: l, elem: .F32, rows: max_seq, width: kd })
+        b.push(BufDesc { role: .VCache, layer: l, elem: .F32, rows: max_seq, width: kd })
+    }
+    Plan {
+        max_seq, max_batch,
+        n_layers: hp.n_layers,
+        n_heads: hp.n_heads,
+        n_kv_heads: hp.n_kv_heads,
+        head_dim: hp.head_dim,
+        n_embd: d,
+        n_vocab: hp.n_vocab,
+        rope_base: hp.rope_base,
+        rms_eps: hp.rms_eps,
+        buffers: b,
+        prefill: build_ops(g, false),
+        decode: build_ops(g, true),
+    }
+}
+
+/// Bytes of the KV cache buffers.
+pub fn Plan.kv_bytes(p: Plan) -> u64 {
+    let n: u64 = 0
+    for i in B_CACHE.to_u64()..p.buffers.len() { n += p.buffers[i].byte_len() }
+    n
+}
+
+/// Bytes of all buffers except the KV cache.
+pub fn Plan.activation_bytes(p: Plan) -> u64 {
+    let n: u64 = 0
+    for i in 0..B_CACHE.to_u64() { n += p.buffers[i].byte_len() }
+    n
+}
+
+/// Fails unless a step of `n` tokens at position `pos` fits.
+pub fn Plan.check_step(p: Plan, pos: u64, n: u64) fails { PulseError } {
+    if n == 0 || n > p.max_batch { fail PulseError { msg: "a step takes 1..${p.max_batch} tokens, got $n" } }
+    if pos + n > p.max_seq { fail PulseError { msg: "context full: ${pos + n} tokens exceed max_seq ${p.max_seq}" } }
+}
