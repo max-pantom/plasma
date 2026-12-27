@@ -478,7 +478,7 @@ export async function load({
     progress("tokenizer");
     const tokenizer = await loadText(wasm, io, tokenizerUrl, err, graph.context);
     const engine = makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile);
-    if (subgroups !== false && gpu.kernels.has(15) && gpu.kernels.has(16)) {
+    if (subgroups !== false && gpu.kernels.has(15) && gpu.kernels.has(16) && gpu.kernels.has(32)) {
       try { await engine.verifySubgroups(); }
       catch (error) { gpu.ready(); if (subgroups === true) throw error; }
     } else if (subgroups === true) throw Error("Pulse subgroup kernels are unavailable");

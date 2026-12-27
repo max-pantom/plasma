@@ -991,5 +991,126 @@
     "requires": [
       "shader-f16"
     ]
+  },
+  {
+    "id": 31,
+    "name": "attention_64_prefill",
+    "file": "attention_64_prefill.wgsl",
+    "entry": "main",
+    "bindings": [
+      {
+        "name": "q",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "cache_k",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "cache_v",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "output",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "p",
+        "access": "uniform",
+        "type": "Params"
+      }
+    ],
+    "params": [
+      {
+        "name": "q_heads",
+        "type": "u32"
+      },
+      {
+        "name": "kv_heads",
+        "type": "u32"
+      },
+      {
+        "name": "head_dim",
+        "type": "u32"
+      },
+      {
+        "name": "position",
+        "type": "u32"
+      },
+      {
+        "name": "scale",
+        "type": "f32"
+      },
+      {
+        "name": "tokens",
+        "type": "u32"
+      }
+    ]
+  },
+  {
+    "id": 32,
+    "name": "attention_64_prefill_subgroups",
+    "file": "attention_64_prefill_subgroups.wgsl",
+    "entry": "main",
+    "bindings": [
+      {
+        "name": "q",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "cache_k",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "cache_v",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "output",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "p",
+        "access": "uniform",
+        "type": "Params"
+      }
+    ],
+    "params": [
+      {
+        "name": "q_heads",
+        "type": "u32"
+      },
+      {
+        "name": "kv_heads",
+        "type": "u32"
+      },
+      {
+        "name": "head_dim",
+        "type": "u32"
+      },
+      {
+        "name": "position",
+        "type": "u32"
+      },
+      {
+        "name": "scale",
+        "type": "f32"
+      },
+      {
+        "name": "tokens",
+        "type": "u32"
+      }
+    ],
+    "requires": [
+      "subgroups"
+    ]
   }
 ]

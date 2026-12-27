@@ -246,6 +246,16 @@ export async function run(file, { timing }) {
       await check('attention_64', [qAfter, kAfter, vAfter, zeros(q.length)],
         { q_heads: qh, kv_heads: kh, head_dim: dim, position, scale }, [qh, tokens],
         [[3, expected, softmax]], `attention_64 ${label}`, dim === headDim);
+      const prefillGroups = [kh, div(tokens * (qh / kh), 16)];
+      const prefillParams = { q_heads: qh, kv_heads: kh, head_dim: dim, position, scale, tokens };
+      await check('attention_64_prefill', [qAfter, kAfter, vAfter, zeros(q.length)],
+        prefillParams, prefillGroups,
+        [[3, expected, softmax]], `attention_64_prefill ${label}`, dim === headDim);
+      if (extended?.pipelines.has('attention_64_prefill_subgroups')) {
+        await check('attention_64_prefill_subgroups', [qAfter, kAfter, vAfter, zeros(q.length)],
+          prefillParams, prefillGroups,
+          [[3, expected, softmax]], `attention_64_prefill_subgroups ${label}`, dim === headDim, extended);
+      }
     }
   }
 

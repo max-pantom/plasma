@@ -112,8 +112,13 @@ fn write_plan(plan: pulse.Plan, decode: bool, handles: [u32], weights: [u32], mu
             },
             .Attention => {
                 let scale: f32 = 1.0 / hd.to_f32().sqrt()
-                let id: u32 = if hd == 64 { 30 } else { 9 }
-                r.emit(mut words, id, [a, buf(handles, op.b), buf(handles, op.c), out], [qh, kh, hd, 0, scale.to_bits()], qh, t, 1)?
+                if !decode && hd == 64 {
+                    let gqa = qh / kh
+                    r.emit(mut words, 31, [a, buf(handles, op.b), buf(handles, op.c), out], [qh, kh, hd, 0, scale.to_bits(), t], kh, ceil(t * gqa, 16), 1)?
+                } else {
+                    let id: u32 = if hd == 64 { 30 } else { 9 }
+                    r.emit(mut words, id, [a, buf(handles, op.b), buf(handles, op.c), out], [qh, kh, hd, 0, scale.to_bits()], qh, t, 1)?
+                }
             },
             .SiluMul => {
                 r.emit(mut words, 11, [a, buf(handles, op.b), out], [width, t], ceil(width * t, 128), 1, 1)?
@@ -182,6 +187,13 @@ pub fn patch(mut words: [u32], pos: u32, tokens: u32, core: u32, k: u32, subgrou
                 words[p + 2] = tokens
                 words[args + 3] = pos
             },
+            31 | 32 => {
+                let gqa = words[args] / words[args + 1]
+                words[p] = if subgroup != 0 { 32 } else { 31 }
+                words[p + 2] = ceil(tokens * gqa, 16)
+                words[args + 3] = pos
+                words[args + 5] = tokens
+            },
             11 => {
                 words[p + 1] = ceil(words[args] * tokens, 128)
                 words[args + 1] = tokens
@@ -199,7 +211,7 @@ pub fn position_offsets(words: [u32], mut offsets: [u32]) -> u32 {
     let count: u64 = 0
     while p < words.len() {
         let args = p + 6 + words[p + 4].to_u64() * 3
-        if words[p] == 8 || words[p] == 9 || words[p] == 30 {
+        if words[p] == 8 || words[p] == 9 || words[p] == 30 || words[p] == 31 || words[p] == 32 {
             if count == offsets.len() { return 4294967295 }
             offsets[count] = (args + (if words[p] == 8 { 4 } else { 3 })).to_u32()
             count += 1
