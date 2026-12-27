@@ -94,6 +94,10 @@ async function checkContextBoundary(load, options, ids) {
     if (full.ids[0] !== best) throw Error("First token disagrees at the context limit");
     const single = await engine.generate({ promptIds: ids.subarray(0, 1), maxTokens: 1, ignoreEos: true });
     if (single.ids.length !== 1) throw Error("Single-token prompt failed");
+    const short = await load({ ...options, contextLength: 48, onProgress: undefined, onDeviceLost: undefined });
+    try {
+      if (short.info().prefillBatchSize !== 48) throw Error("Default batch was not clamped to a short context");
+    } finally { short.unload(); }
     console.log("Context-limit, partial-batch and single-token prompts passed");
   } finally { engine.unload(); }
 }
@@ -132,7 +136,7 @@ async function compare(engine) {
     const promptIds = Uint32Array.from(ids);
     const expected = await floats(`logits-${i}.f32`);
     const errors = [];
-    for (const batchSize of [1, 7, 19, 32]) {
+    for (const batchSize of [1, 7, 19, 32, 128]) {
       const logits = await engine.debugLogits(promptIds, { batchSize });
       const error = discrepancy(logits, expected);
       errors.push(error.peak);
@@ -151,7 +155,7 @@ async function compare(engine) {
       const a = wanted[difference], b = got[difference];
       failures.push(`${name} token ${difference}: CPU ${a} GPU ${b}, GPU logits ${logits[a]}/${logits[b]}, CPU top ${JSON.stringify(top[difference])}`);
     }
-    console.log(name, `${difference < 0 ? got.length + "/" + wanted.length : "mismatch at " + difference}; max logits error by batch [1,7,19,32]: ${errors.map(e => e.toFixed(6)).join(", ")}`);
+    console.log(name, `${difference < 0 ? got.length + "/" + wanted.length : "mismatch at " + difference}; max logits error by batch [1,7,19,32,128]: ${errors.map(e => e.toFixed(6)).join(", ")}`);
   }
   if (failures.length) throw Error(failures.join("\n"));
 }

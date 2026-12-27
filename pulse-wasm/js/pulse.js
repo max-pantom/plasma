@@ -266,7 +266,7 @@ async function streamModel(wasm, io, gpu, options, progress, err) {
 
 export async function load({
   wasmUrl, modelUrl, tokenizerUrl, kernelsUrl, onProgress, onDeviceLost,
-  contextLength = 4096, prefillBatchSize = 32,
+  contextLength = 4096, prefillBatchSize = Math.min(128, contextLength),
   subgroups = "auto", f16 = true, bindingLimit, cacheWeights = true, profile = false,
 }) {
   for (const [name, value] of Object.entries({ contextLength, prefillBatchSize })) {
