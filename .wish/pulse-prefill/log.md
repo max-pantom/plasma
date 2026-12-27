@@ -28,3 +28,48 @@ Provisional medians on the shared Apple M4, Chromium 158.0.8127.18, physical Met
 **6.** Removing both barriers should offset duplicate activation reads. Reverted after screening.
 
 **7.** One activation per lane per token should reduce global loads. Rejected for numerical error.
+
+## Round 2, continued
+
+Tries 8 to 13 were measured by the previous builder (its sessions, its same-session baseline; decision text for 12 and 13 is from its handover). Tries 14 to 16 and the re-measurement of 8 are by the second builder. Same machine and browser. Kernels of 8 to 13 are saved as tries/N.patch against the round-1 shader. That builder also generated three variants (its 14 to 16) that it never measured; they are not counted and the numbers are reused here.
+
+|Try|Change|Prefill 128 / 512 (tok/s)|TTFT 128 / 512 (ms)|Decode 128 / 512 (tok/s)|Peak MB / load ms|Equivalence|Decision|
+|---|---|---|---|---|---|---|---|
+|8|Unroll the f32 column loop by hand|708 → 740 / 598.5 → 618|180.5 → 173 / 856 → 829|97.9 → 98.3 / 71.7 → 71.7|925 → 908 / 1810 → 1801|PASS|kept|
+|9|4x4 outer products with vec4 shared panels, f32|688.2 → 767.9 / 592 → 619.1|186 → 166.7 / 865.1 → 827.1|97.6 → 95.6 / 67.2 → 71.5|935.8 → 878.8 / 1785 → 1778|NA|not kept|
+|10|f16 scaled weights, f32 activations|664.3 → 998.4 / 577.3 → 758.1|192.9 → 128.2 / 887.8 → 675.4|93.4 → 95.8 / 71.1 → 71.4|898.2 → 948.8 / 1812.4 → 1750.6|NA|not kept|
+|11|Exact Q4 integer codes in f16, f32 scale once per 32-column block|664.3 → 949.3 / 577.3 → 740.1|192.9 → 134.8 / 887.8 → 691.8|93.4 → 95.3 / 71.1 → 71.2|898.2 → 891.3 / 1812.4 → 1745.6|NA|not kept|
+|12|Previous builder variant (tries/12.patch)|666.1 → 679.2 / 575.6 → 587.8|192.4 → 189.9 / 889.9 → 871.2|90.1 → 88.6 / 67.1 → 67.5|910.4 → 894 / 1772.8 → 1788.8|NA|not kept|
+|13|Previous builder variant (tries/13.patch)|666.1 → 638.2 / 575.6 → 539.6|192.4 → 200.6 / 889.9 → 949|90.1 → 89.5 / 67.1 → 66.8|910.4 → 912.6 / 1772.8 → 1784.9|NA|not kept|
+|14|Exact integer codes in f16 panels, unrolled (kernel 17, shader-f16)|740 → 1088 / 618 → 806|173 → 118 / 829 → 635|98.3 → 98.2 / 71.7 → 71.6|872 → 870 / 1811 → 1800|PASS|kept|
+|15|Keep one batch queued behind the running one|1080 → 1105 / 799 → 808|118 → 116 / 641 → 634|98.1 → 98.1 / 71.7 → 71.6|934 → 964 / 1791 → 1763|NA|not kept|
+|16|128 prompt tokens per submission instead of 32|1069 → 1339 / 785 → 973|120 → 95 / 653 → 527|97.2 → 96.9 / 71.2 → 71.6|902 → 920 / 1818 → 1786|PASS|kept|
+
+**8.** The compiler may not unroll the loop. Kept: +4% at 128 and +2 to 5% at 512 in every paired ordering on re-measurement (the previous builder saw +16% and +9%). Decode, memory and load unchanged.
+
+**9.** Fewer, wider workgroup loads. Not kept: no clear gain over try 8. Equivalence not run.
+
+**10.** Halving the weight panel keeps most of try 5 without f16 activations. Not kept: rounds every weight; microbenchmark differs from f32 by up to 2.4e-3, against 1e-5 for exact codes.
+
+**11.** Same traffic saving as try 10 with no weight rounding. Carried into try 14 (not committed on its own; equivalence run there).
+
+**12.** Further tuning of the f32 tile. Reverted: noisy, no gain.
+
+**13.** Further tuning of the f32 tile. Reverted: slower at 512.
+
+**14.** Faster by about half again, with error at f32 level. Kept: +47% at 128 and +30% at 512. Unit largest error 2.0e-6 (f32 kernel 3.7e-6). Devices without shader-f16 keep kernel 5.
+
+**15.** Host round trips between batches leave the GPU idle. Reverted: within 1% at batch 32 and 128, so round trips are not the cost.
+
+**16.** More workgroups per dispatch keep the GPU occupied. Kept: +23 to 26% at 128 and +20 to 22% at 512. 256 and 512 tokens add under 5% more and lengthen the uninterruptible submission. Clamped to the context length.
+
+### Microbenchmark screens (not counted as tries)
+
+tests/unit/vein/prefill.mjs, matmul alone, one 32-token batch, FFN projections, GFLOP/s. Numbers move by 20% or more between runs, so only large differences count. Shipped f32 loop about 580 to 640; exact f16 codes 930 to 980; unrolled, 950 to 1200.
+
+- f32 integer panel: no gain over the f32 loop (the saving is the f16 size, not the scaling).
+- Packed nibbles in workgroup memory (no f16 needed), 2 or 4 tokens per lane, 32 or 64 rows: 420 to 780, slower.
+- vec4 panels with dot products: 830 to 960; 4 tokens per lane and 64-row tiles slower.
+- Two Q4 blocks per barrier, or double buffering: no gain. Barriers are not the limit.
+- f16 activations: 7 to 20% faster than f32 activations, difference from f32 up to 2.7e-3. Not pursued (fails the unit rule).
+- The unrolled step as a helper function: 4x slower, with or without pointer arguments. It is written out inline.

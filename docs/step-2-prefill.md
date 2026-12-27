@@ -1,4 +1,78 @@
-# Pulse prefill, speed round 1
+# Pulse prefill speed
+
+## Round 2
+
+Pulse now reads prompts at about twice the round-1 rate. It still misses both targets against WebLLM.
+
+Three changes are kept:
+
+1. **Exact integer weight codes in f16** (`matmul_q4_prefill_f16`, kernel 17, needs `shader-f16`). A Q4_0 weight is `(nibble - 8)` times one scale per 32 columns. The codes are exact in f16, so the shared workgroup panel holds them at half the size and each 32-column partial sum is scaled once in f32. No weight or activation is rounded. In the unit suite its largest error is 2.0e-6 (f32 kernel 3.7e-6), and in the 12-prompt engine suite 2.0e-5 (f32 3.9e-5).
+2. **128 prompt tokens per submission** instead of 32, or the context length if that is shorter. This keeps more workgroups in each dispatch. Cancellation and UI yields now happen every 128 tokens, about 0.1 s of GPU work on this M4.
+3. **The column loop unrolled by hand**, in both kernels. A small gain (2 to 5% on the f32 kernel).
+
+Devices without `shader-f16` run the f32 kernel. `load({ f16: false })` forces it.
+
+What was tried and dropped: f16 activations or scaled f16 weights (errors above the unit tolerance, or larger than needed), packed nibbles in workgroup memory, dot-product panels, wider and double-buffered blocks, pipelined submissions. See the [try log](../.wish/pulse-prefill/log.md).
+
+### Locked scoreboard, round 2
+
+Two runs of `bench/step2/run.sh --tools plasma,webllm` at commit `90e7487`, five timed rounds each, alternating engines. Load average 2.4 → 2.7 in run 1 and 3.6 → 3.3 in run 2; the harness marks both **provisional**. Both are shown because they differ by up to 29% on single cells. Medians with min–max.
+
+| Metric | Run | Plasma | WebLLM | Ratio | Target |
+|---|---|---:|---:|---:|---|
+| Prefill, 128 | 1 | 1164 (941–1392) | 1607 (1318–1733) | 0.72x | >= 1.2x Miss |
+| Prefill, 128 | 2 | 1138 (956–1383) | 1395 (1101–1640) | 0.82x | >= 1.2x Miss |
+| TTFT, 128 | 1 | 110 (92–136) | 80 (74–97) | 1.38x | <= 0.8x Miss |
+| TTFT, 128 | 2 | 113 (93–134) | 92 (78–116) | 1.23x | <= 0.8x Miss |
+| Decode, 128 | 1 | 98.2 (85.6–99.8) | 76.0 (67.4–78.6) | 1.29x | >= 1.2x Met |
+| Decode, 128 | 2 | 96.6 (93.3–100.4) | 75.8 (71.5–83.2) | 1.27x | >= 1.2x Met |
+| Prefill, 512 | 1 | 881 (751–935) | 1415 (1318–2019) | 0.62x | >= 1.2x Miss |
+| Prefill, 512 | 2 | 926 (867–953) | 1830 (1405–1976) | 0.51x | >= 1.2x Miss |
+| TTFT, 512 | 1 | 581 (548–681) | 362 (254–388) | 1.61x | <= 0.8x Miss |
+| TTFT, 512 | 2 | 553 (537–591) | 280 (259–364) | 1.98x | <= 0.8x Miss |
+| Decode, 512 | 1 | 71.4 (69.5–72.7) | 67.8 (65.6–72.0) | 1.05x | >= 1.2x Miss |
+| Decode, 512 | 2 | 71.8 (71.3–72.7) | 68.7 (67.7–70.3) | 1.04x | >= 1.2x Miss |
+| Cold load, ms | 1 | 1998 | 1139 | 1.75x | — |
+| Peak footprint, MB | 1 | 839.9 | 1258.3 | 0.67x | <= 0.8x Met |
+| Cold load, ms | 2 | 1798 | 1194 | 1.51x | — |
+| Peak footprint, MB | 2 | 855.5 | 1264.4 | 0.68x | <= 0.8x Met |
+
+The same runs also time each engine alone in its browser (prefill tok/s / TTFT ms). WebLLM is faster there than in the alternating session, so the real gap may be larger than the scoreboard's:
+
+| Run | Engine | 128 | 512 |
+|---|---|---:|---:|
+| 1 | plasma | 1206 / 106 | 975 / 525 |
+| 1 | webllm | 1951 / 66 | 1807 / 283 |
+| 2 | plasma | 1047 / 122 | 921 / 556 |
+| 2 | webllm | 1706 / 75 | 1920 / 267 |
+
+Against round 1's final (635 and 570 tok/s), Pulse reads 1.8x as fast at 128 tokens and 1.5x to 1.6x at 512. Cold load was higher than round 1's 1716 ms in both runs; interleaved A/B loads of the old and new engine were equal (about 1.8 s), so these changes are not the cause. The larger batch adds about 7 MB of GPU buffers (computed); peak footprint did not move beyond noise.
+
+| Change (interleaved A/B, fresh browsers) | 128 | 512 |
+|---|---:|---:|
+| Unrolled f32 loop | 708 → 740 | 599 → 618 |
+| f16 integer codes | 740 → 1088 | 618 → 806 |
+| 128-token submissions | 1069 → 1339 | 785 → 973 |
+
+The alternating benchmark's Plasma prefill (1138–1164 at 128) is below the A/B figure (about 1340). The cause was not isolated.
+
+Verification on the final kernels and engine:
+
+```
+correctness=PASS dev=13/13 heldout=7/7 logits=7/7 behaviour=3/3 near_ties=0/8  (subgroups on/off x f16 on/off, and the default engine)
+tests/unit/vein: PASS, matmul_q4_prefill 12 cases max 3.7e-6, matmul_q4_prefill_f16 12 cases max 2.0e-6
+tests/unit/pulse --full [--no-f16] [--subgroups] [--split]: chat-translate 12/12, max logits error 2.0e-5 (f16), 4.0e-5 (f32)
+tests/unit/pulse --demo: Cached reload passed
+blood check: ok; blood lint: 0 findings; blood test: passed=45 failed=0
+```
+
+### Where the remaining time goes
+
+The matmul alone reaches about 1.0 TFLOP/s in the microbenchmark, up from about 0.6, against an f32 peak of roughly 4 TFLOP/s by hardware arithmetic. Neither barrier count nor host round trips are the limit. A helper function or a plain loop in the inner step costs much of the speed, which suggests that code generation and register use bound the kernel more than memory does; this is an inference, not a measurement. f16 activations would add 7 to 20% and fail the unit tolerance. At 512 tokens, attention (a separate wish) takes a growing share.
+
+---
+
+## Round 1
 
 Pulse cleared the 2× provisional-baseline prefill rung at both prompt lengths. It missed the prefill and TTFT targets against WebLLM. Tuning stopped when the wider attention tile and the wider matmul register tile both failed to deliver a useful gain.
 
