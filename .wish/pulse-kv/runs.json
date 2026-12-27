@@ -25,7 +25,17 @@
       "value": 14
     }
   ],
-  "tries": [],
+  "tries": [
+    {
+      "n": 1,
+      "idea": "Resume f32 prefixes, IndexedDB Blobs (15/17, both corruption checks failed)",
+      "kind": "rethink",
+      "before": 1405,
+      "after": 36.8,
+      "equivalence": "PASS",
+      "kept": false
+    }
+  ],
   "extra": [
     {
       "name": "repeat 512",
