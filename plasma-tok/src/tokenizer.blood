@@ -85,16 +85,24 @@ pub fn compile_pattern(pat: str) -> regex.Scanner fails { LoadError } {
     }
 }
 
+/// The pre-tokenizer pattern of a .tiktoken file, chosen from its (base) name; names that match none of gpt2 / cl100k / o200k are rejected.
+/// Shared by the parser and by the compiled-image loader, so both accept and reject the same names.
+pub fn tiktoken_pattern(name: str) -> str fails { LoadError } {
+    if name.contains("o200k") { PAT_O200K_BASE.clone() }
+    else if name.contains("cl100k") { PAT_CL100K_BASE.clone() }
+    else if name.contains("gpt2") { PAT_GPT2.clone() }
+    else { fail load_error("plasma-tok: cannot infer the pre-tokenizer for tiktoken file '$name': name it gpt2*, cl100k_base* or o200k_base*") }
+}
+
 /// Builds a tokenizer from a .tiktoken file's bytes. The pre-tokenizer pattern and special tokens are chosen from `name`
 /// (gpt2 / cl100k_base / o200k_base); other names are rejected.
 pub fn Tokenizer.from_tiktoken(data: [u8], name: str) -> Tokenizer fails { LoadError } {
-    let pat: str = ""
+    let pat: str = tiktoken_pattern(name)?
     let spn: Vec<str> = []
     let spi: Vec<u32> = []
-    if name.contains("o200k") { pat = PAT_O200K_BASE; spn = special_names_o200k_base(); spi = special_ids_o200k_base() }
-    else if name.contains("cl100k") { pat = PAT_CL100K_BASE; spn = special_names_cl100k_base(); spi = special_ids_cl100k_base() }
-    else if name.contains("gpt2") { pat = PAT_GPT2; spn = special_names_gpt2(); spi = special_ids_gpt2() }
-    else { fail load_error("plasma-tok: cannot infer the pre-tokenizer for tiktoken file '$name': name it gpt2*, cl100k_base* or o200k_base*") }
+    if pat == PAT_O200K_BASE { spn = special_names_o200k_base(); spi = special_ids_o200k_base() }
+    else if pat == PAT_CL100K_BASE { spn = special_names_cl100k_base(); spi = special_ids_cl100k_base() }
+    else { spn = special_names_gpt2(); spi = special_ids_gpt2() }
     let v: Vocab = load_tiktoken(data)?
     let all: Vec<u32> = []
     for i in 0..spn.len() {
@@ -213,9 +221,13 @@ fn scalar_end(t: Tok, d: [u8], p: u64, mut s: Scratch) -> u64 {
 }
 
 /// The regular-expression fallback of a tokenizer built with `Tok.from_parts_with(.., lazy: true)`: the pattern is compiled once per `Scratch`, on first use.
+/// A pattern that does not compile (only possible for a corrupt packed tokenizer: every loader compiles its pattern once) is recorded in `s.err` and the rest of
+/// the text is taken as one piece so the scan ends; `Tok.encode_into` then fails with the compiler's message instead of returning ids from an empty scanner.
 fn regex_end_lazy(t: Tok, d: [u8], p: u64, mut s: Scratch) -> u64 {
+    if s.err.len() > 0 { return d.len() }
     if s.sc.len() == 0 {
-        s.sc.push(try { compile_pattern(t.pat)? } catch { LoadError { msg } => { regex.Scanner.empty() } })
+        let sc: Option<regex.Scanner> = try { .Some(compile_pattern(t.pat)?) } catch { LoadError { msg } => { s.err.push(msg); .None } }
+        if sc is .Some(x) { s.sc.push(x) } else { return d.len() }
     }
     regex.end(s.sc[0], d, p)
 }
@@ -298,6 +310,11 @@ pub fn Tok.encode_into(t: Tok, d: [u8], o: Options, mut out: Vec<u32>, mut s: Sc
         if ok >= rest.len() { break () }
         out.push(t.vocab.byte_id[rest[ok].to_u64()])
         at += ok + 1
+    }
+    if s.err.len() > 0 {
+        let msg: str = s.err[0].clone()
+        s.err.clear()
+        fail load_error(msg)
     }
 }
 

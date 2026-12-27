@@ -113,8 +113,15 @@ pub struct Packed {
     pub b64: Vec<u64>
 }
 
-/// Bump whenever the packed layout or what the flags / tables mean changes: compiled images (.pcv) of another version are ignored (the vocabulary is then parsed as usual).
-pub const PACK_VERSION: u64 = 3
+/// Bump whenever the packed layout (or the .pcv header around it) changes: compiled images (.pcv) of another version are ignored (the vocabulary is then parsed as usual).
+pub const PACK_VERSION: u64 = 4
+
+/// Bump whenever the CONTENT of a compiled image can change for the same vocabulary file and the same whole-word table file: the vocabulary / merge-table
+/// construction (loaders, `Vocab`, presets), the NFC tables, the merge path the table's ids come from (`bpe_piece`, `encode_piece_merge`), the whole-word table's
+/// layout or hashing, or the meaning of any packed field or flag. An image records the value it was built with and is not used when it differs from this one.
+/// `tests/unit/test_image.py` builds a small image and compares its hash with `tests/unit/image_golden.json`: any change that alters image bytes fails that test
+/// until this constant is bumped and the golden is updated together with it.
+pub const ENGINE_FORMAT_VERSION: u64 = 1
 const HDR_FIXED: u64 = 5
 // section numbers (each occupies two header words: start, length, in its own array)
 const S_ARENA: u64 = 0
@@ -205,6 +212,14 @@ pub fn Tokenizer.pack(t: Tokenizer) -> Packed {
     put32(mut p, t.wt_disp.view_of())
     put64(mut p, t.wt_ents.view_of())
     p
+}
+
+/// The pre-tokenizer pattern stored in a packed tokenizer; fails when the section is malformed.
+pub fn Packed.pattern(p: Packed) -> str fails { LoadError } {
+    let st: u64 = p.hdr[HDR_FIXED + 2 * S_PATTERN]
+    let ln: u64 = p.hdr[HDR_FIXED + 1 + 2 * S_PATTERN]
+    if st + ln > p.b8.len() { fail load_error("plasma-tok: corrupt packed tokenizer pattern") }
+    try { std.text.from_utf8_slice(p.b8.view_of()[st..st + ln])? } catch { _ => { fail load_error("plasma-tok: corrupt packed tokenizer pattern") } }
 }
 
 /// Rebuilds a `Tok` that borrows the given arrays. Compiles the pre-tokenizer pattern (about a millisecond).

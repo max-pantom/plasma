@@ -27,7 +27,7 @@ pub fn plasma_pack(src: [u8], name: [u8], table: [u8], mut hdr: [u64], mut b8: [
             let h: [u8; 32] = std.crypto.sha256(src)
             let sha: Vec<u8> = []
             for i in 0..32 { sha.push(h[i]) }
-            let b: plasma_tok.WtBuilt = plasma_tok.wt_parse(table, sha.view_of())?
+            let b: plasma_tok.WtBuilt = plasma_tok.wt_parse(table, sha.view_of(), t.vocab)?
             t.wt_ents = b.ents
             t.wt_disp = b.disp
             t.wt_nb = b.nb

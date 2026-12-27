@@ -27,27 +27,56 @@ pub fn read_vocab(path: str) -> Loaded needs { std.sys.Fs } fails { std.sys.IoEr
     Loaded { t: load_tokenizer(data.view_of(), path)?, sha }
 }
 
+/// Which whole-word table file was attached: its length (0 = none) and, when asked for, its SHA-256 (32 zero bytes otherwise).
+pub struct TableMeta {
+    pub len: u64
+    pub sha: Vec<u8>
+}
+
+/// Directory of tables and compiled images: $PLASMA_TABLES, else data/tables.
+pub fn tables_dir() -> str needs { std.sys.Env } {
+    (std.sys.Env.var_non_empty("PLASMA_TABLES")) ?? "data/tables"
+}
+
 /// Attaches `<dir>/<sha256 of the vocabulary file>.wwt` when it exists (dir: $PLASMA_TABLES or data/tables). A missing file means "no table";
-/// a present but corrupt or mismatching file is an error.
-pub fn attach_table(mut t: Tokenizer, sha: [u8]) needs { std.sys.Fs, std.sys.Env } fails { LoadError } {
-    let dir: str = (std.sys.Env.var_non_empty("PLASMA_TABLES")) ?? "data/tables"
-    let path: str = "$dir/${hex_of(sha)}.wwt"
-    let bytes: Vec<u8> = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { path: missing, kind } => { return } }
-    let b: WtBuilt = wt_parse(bytes.view_of(), sha)?
+/// a present but corrupt or mismatching file is an error (see `wt_parse`). `hash` also computes the SHA-256 of the table file (a compiled image records it).
+pub fn attach_table(mut t: Tokenizer, sha: [u8], hash: bool) -> TableMeta needs { std.sys.Fs, std.sys.Env } fails { LoadError } {
+    let path: str = "${tables_dir()}/${hex_of(sha)}.wwt"
+    let none: TableMeta = TableMeta { len: 0, sha: Vec.filled<u8>(32, 0) }
+    let bytes: Vec<u8> = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { path: missing, kind } => { return none } }
+    let b: WtBuilt = wt_parse(bytes.view_of(), sha, t.vocab)?
     t.wt_ents = b.ents
     t.wt_disp = b.disp
     t.wt_nb = b.nb
     t.wt_m = b.m
+    let hsh: Vec<u8> = Vec.filled<u8>(32, 0)
+    if hash {
+        let h: [u8; 32] = std.crypto.sha256(bytes.view_of())
+        for i in 0..32 { hsh[i] = h[i] }
+    }
+    TableMeta { len: bytes.len(), sha: hsh }
 }
 
 // ---- compiled vocabulary image (.pcv): the packed flat arrays of a tokenizer (vocabulary tables, merge-pair table, token hash, special tokens,
 // NFC tables, whole-word table) exactly as `Tok.from_parts` wants them, so loading is a read plus array conversion: no JSON / base64 parsing,
 // no hash-table construction, no whole-word table parse. Matched by the SHA-256 of the full vocabulary file; the header repeats it.
-// Layout (little endian): u64 magic "PCV1", sha256 (32 bytes), u64 counts for hdr, b8, b32, b64, then hdr (u64s), b8 (padded to 8), b32 (padded to 8), b64.
+// Layout (little endian): u64 magic "PCV1" + PACK_VERSION << 32, sha256 of the vocabulary file (32 bytes), u64 ENGINE_FORMAT_VERSION, sha256 of the
+// whole-word table file the image was built with (32 bytes, zeros when it was built without one), u64 length of that file (0 = none), u64 counts for
+// hdr, b8, b32, b64, then hdr (u64s), b8 (padded to 8), b32 (padded to 8), b64.
+// An image is used only when the pack version, the engine format version, the vocabulary hash, and (when a table file sits next to it) the table file's
+// length and age agree with it; otherwise it is ignored with a one-line notice on stderr and the vocabulary is parsed (slower, same ids).
+// `plasma-tok check-image --vocab V` is the full check: it rebuilds the image from the vocabulary and the table file and compares every byte.
 
-pub fn pcv_serialize(p: Packed, vocab_sha: [u8], mut out: Vec<u8>) {
-    out.push_u64_le(827081552 + PACK_VERSION * 4294967296)
+const PCV_FIXED: u64 = 120
+
+fn pcv_magic() -> u64 { 827081552 + PACK_VERSION * 4294967296 }
+
+pub fn pcv_serialize(p: Packed, vocab_sha: [u8], wwt: TableMeta, mut out: Vec<u8>) {
+    out.push_u64_le(pcv_magic())
     for i in 0..32 { out.push(vocab_sha[i]) }
+    out.push_u64_le(ENGINE_FORMAT_VERSION)
+    for i in 0..32 { out.push(wwt.sha[i]) }
+    out.push_u64_le(wwt.len)
     out.push_u64_le(p.hdr.len())
     out.push_u64_le(p.b8.len())
     out.push_u64_le(p.b32.len())
@@ -61,18 +90,20 @@ pub fn pcv_serialize(p: Packed, vocab_sha: [u8], mut out: Vec<u8>) {
 }
 
 pub fn pcv_parse(d: [u8], vocab_sha: [u8]) -> Packed fails { LoadError } {
-    if d.len() < 72 || std.bytes.load_u64_le(d, 0) != 827081552 + PACK_VERSION * 4294967296 { fail load_error("plasma-tok: not a compiled vocabulary image of this version") }
+    if d.len() < PCV_FIXED || std.bytes.load_u64_le(d, 0) != pcv_magic() { fail load_error("plasma-tok: not a compiled vocabulary image of this version") }
     for i in 0..32 { if d[8 + i] != vocab_sha[i] { fail load_error("plasma-tok: compiled vocabulary image was built for a different vocabulary file") } }
-    let nh: u64 = std.bytes.load_u64_le(d, 40)
-    let n8: u64 = std.bytes.load_u64_le(d, 48)
-    let n32: u64 = std.bytes.load_u64_le(d, 56)
-    let n64: u64 = std.bytes.load_u64_le(d, 64)
-    let o8: u64 = 72 + nh * 8
+    let engine: u64 = std.bytes.load_u64_le(d, 40)
+    if engine != ENGINE_FORMAT_VERSION { fail load_error("plasma-tok: compiled vocabulary image was built by another version of the engine (format $engine, this is ${ENGINE_FORMAT_VERSION})") }
+    let nh: u64 = std.bytes.load_u64_le(d, 88)
+    let n8: u64 = std.bytes.load_u64_le(d, 96)
+    let n32: u64 = std.bytes.load_u64_le(d, 104)
+    let n64: u64 = std.bytes.load_u64_le(d, 112)
+    let o8: u64 = PCV_FIXED + nh * 8
     let o32: u64 = (o8 + n8 + 7) / 8 * 8
     let o64: u64 = (o32 + n32 * 4 + 7) / 8 * 8
     if nh > 1000 || o64 + n64 * 8 != d.len() { fail load_error("plasma-tok: compiled vocabulary image has the wrong size") }
     let hdr: Vec<u64> = Vec.with_capacity<u64>(nh)
-    for i in 0..nh { hdr.push(std.bytes.load_u64_le(d, 72 + 8 * i)) }
+    for i in 0..nh { hdr.push(std.bytes.load_u64_le(d, PCV_FIXED + 8 * i)) }
     let b8: Vec<u8> = Vec.filled<u8>(n8, 0)
     b8.copy_from_slice(0, d, o8, n8)
     let b32: Vec<u32> = Vec.with_capacity<u32>(n32)
@@ -82,38 +113,87 @@ pub fn pcv_parse(d: [u8], vocab_sha: [u8]) -> Packed fails { LoadError } {
     Packed { hdr, b8, b32, b64 }
 }
 
+/// Why a well-formed image (right pack version, full header) must not be used, or "" when it may be. Cheap: no table file is read or hashed, only its
+/// length and modification time are looked at (two `stat` calls).
+fn pcv_stale(d: [u8], img_path: str, wwt_path: str) -> str needs { std.sys.Fs } {
+    let engine: u64 = std.bytes.load_u64_le(d, 40)
+    if engine != ENGINE_FORMAT_VERSION { return "it was built by another version of the engine (format $engine, this is ${ENGINE_FORMAT_VERSION})" }
+    let built_len: u64 = std.bytes.load_u64_le(d, 80)
+    let w: Option<std.sys.Stat> = try { .Some(std.sys.Fs.stat(wwt_path)?) } catch { std.sys.IoError { path: missing, kind } => { .None } }
+    if w is .Some(ws) {
+        if built_len == 0 { return "a whole-word table file exists that it was built without" }
+        if ws.len != built_len { return "the whole-word table file has another length (${ws.len} bytes) than the one it was built with ($built_len bytes)" }
+        let i: Option<std.sys.Stat> = try { .Some(std.sys.Fs.stat(img_path)?) } catch { std.sys.IoError { path: missing, kind } => { .None } }
+        if i is .Some(is) { if ws.modified.ns > is.modified.ns { return "the whole-word table file is newer than it" } }
+    }
+    ""
+}
+
 /// A loaded vocabulary ready to encode: its packed arrays and where they came from.
 pub struct Image {
     pub p: Packed
     pub compiled: bool
 }
 
-/// Loads a vocabulary file for encoding. When `<dir>/<sha256 of the file>.pcv` exists the compiled image is used (the file is still read and hashed in full, so
-/// the image is only chosen for a byte-identical vocabulary); otherwise the file is parsed and the whole-word table, if any, is attached.
-pub fn load_image(path: str) -> Image needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError, LoadError } {
+/// Loads a vocabulary file for encoding. When `<dir>/<sha256 of the file>.pcv` exists and is current (see the layout notes above) the compiled image is used
+/// (the vocabulary file is still read and hashed in full, so the image is only chosen for a byte-identical vocabulary); otherwise the file is parsed and the
+/// whole-word table, if any, is attached. The two paths agree on names: a .tiktoken file gets the pre-tokenizer its own name selects, or the same error the
+/// parser gives for a name that selects none, and an image built under another name than the one that is loading now is ignored.
+pub fn load_image(path: str) -> Image needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, LoadError } {
     let data: Vec<u8> = std.sys.Fs.read(path)?
     let h: [u8; 32] = std.crypto.sha256(data.view_of())
     let sha: Vec<u8> = []
     for i in 0..32 { sha.push(h[i]) }
-    let dir: str = (std.sys.Env.var_non_empty("PLASMA_TABLES")) ?? "data/tables"
-    let img: str = "$dir/${hex_of(sha.view_of())}.pcv"
+    let dir: str = tables_dir()
+    let hex: str = hex_of(sha.view_of())
+    let img: str = "$dir/$hex.pcv"
     let hit: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(img)?) } catch { std.sys.IoError { path: missing, kind } => { .None } }
     if hit is .Some(b) {
-        // an image written by another pack version is not an error: it is ignored and the vocabulary is parsed
-        if b.len() >= 8 && std.bytes.load_u64_le(b.view_of(), 0) == 827081552 + PACK_VERSION * 4294967296 { return Image { p: pcv_parse(b.view_of(), sha.view_of())?, compiled: true } }
+        let d: [u8] = b.view_of()
+        // an image written by another pack version is not an error: it is ignored (with a notice) and the vocabulary is parsed
+        if d.len() >= 8 && std.bytes.load_u64_le(d, 0) != pcv_magic() && (std.bytes.load_u64_le(d, 0) & 4294967295) == 827081552 {
+            std.sys.Stdio.eprintln("plasma-tok: ignoring compiled vocabulary image $img: it has another pack version (${std.bytes.load_u64_le(d, 0) >> 32}, this is $PACK_VERSION); parsing the vocabulary file instead (rebuild images with scripts/wordtable/build_tables.sh)")
+        }
+        if d.len() >= 8 && std.bytes.load_u64_le(d, 0) == pcv_magic() {
+            if d.len() < PCV_FIXED { fail load_error("plasma-tok: compiled vocabulary image is truncated") }
+            let why: str = pcv_stale(d, img, "$dir/$hex.wwt")
+            let hf: bool = is_hf_file(data.view_of(), path)
+            // the parser picks a .tiktoken pre-tokenizer (and special tokens) from the name, or rejects the name before it reads anything: so does this path
+            let want: str = if hf { "" } else { tiktoken_pattern(base_name(path))? }
+            if why == "" {
+                let p: Packed = pcv_parse(d, sha.view_of())?
+                if hf || p.pattern()? == want { return Image { p, compiled: true } }
+                why = "it was built for a different pre-tokenizer than the file name '${base_name(path)}' selects"
+            }
+            std.sys.Stdio.eprintln("plasma-tok: ignoring compiled vocabulary image $img: $why; parsing the vocabulary file instead (rebuild images with scripts/wordtable/build_tables.sh)")
+        }
     }
     let t: Tokenizer = load_tokenizer(data.view_of(), path)?
-    attach_table(mut t, sha.view_of())?
+    attach_table(mut t, sha.view_of(), false)?
     Image { p: t.pack(), compiled: false }
 }
 
 pub fn run_compile(mut l: Loaded, out_path: str) -> str needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError, LoadError } {
-    attach_table(mut l.t, l.sha.view_of())?
+    let meta: TableMeta = attach_table(mut l.t, l.sha.view_of(), true)?
     let p: Packed = l.t.pack()
     let bytes: Vec<u8> = []
-    pcv_serialize(p, l.sha.view_of(), mut bytes)
+    pcv_serialize(p, l.sha.view_of(), meta, mut bytes)
     std.sys.Fs.write_atomic(out_path, bytes.view_of())?
-    "{\"image_bytes\": ${bytes.len()}, \"whole_word_table\": ${l.t.wt_m != 0}, \"vocab_sha256\": \"${hex_of(l.sha.view_of())}\"}"
+    "{\"image_bytes\": ${bytes.len()}, \"whole_word_table\": ${l.t.wt_m != 0}, \"vocab_sha256\": \"${hex_of(l.sha.view_of())}\", \"engine_format_version\": $ENGINE_FORMAT_VERSION}"
+}
+
+/// Rebuilds the image of `l` from its vocabulary file and its whole-word table file with this engine and compares it, byte for byte, with the image file at
+/// `<dir>/<sha>.pcv`. Returns the JSON report (`"identical": true` when they match; a missing image is a mismatch). Hashes the table file, so it is a build/test step, not a load step.
+pub fn run_check_image(mut l: Loaded) -> str needs { std.sys.Fs, std.sys.Env } fails { LoadError } {
+    let meta: TableMeta = attach_table(mut l.t, l.sha.view_of(), true)?
+    let bytes: Vec<u8> = []
+    pcv_serialize(l.t.pack(), l.sha.view_of(), meta, mut bytes)
+    let img: str = "${tables_dir()}/${hex_of(l.sha.view_of())}.pcv"
+    let have: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(img)?) } catch { std.sys.IoError { path: missing, kind } => { .None } }
+    let same: bool = false
+    let present: bool = false
+    if have is .Some(hb) { present = true; same = hb.view_of().eq(bytes.view_of()) }
+    "{\"image\": \"$img\", \"present\": $present, \"identical\": $same, \"image_bytes\": ${bytes.len()}, \"engine_format_version\": $ENGINE_FORMAT_VERSION}"
 }
 
 pub fn run_mktable(l: Loaded, pieces_path: str, out_path: str, top: u64, load_pct: u64, lam10: u64) -> str needs { std.sys.Fs } fails { std.sys.IoError, LoadError } {

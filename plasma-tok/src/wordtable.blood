@@ -218,8 +218,10 @@ pub fn wt_serialize(b: WtBuilt, vocab_sha: [u8], mut out: Vec<u8>) {
     for i in 0..b.ents.len() { out.push_u64_le(b.ents[i]) }
 }
 
-/// Parses a .wwt file. Fails (never guesses) when the magic, the sizes or the vocabulary hash do not match.
-pub fn wt_parse(d: [u8], vocab_sha: [u8]) -> WtBuilt fails { LoadError } {
+/// Parses a .wwt file. Fails (never guesses) when the magic, the sizes or the vocabulary hash do not match, or when an entry is malformed: a key length
+/// outside 1..15, an id count outside 1..4, an id that is not a token of `vocab`, bytes set that the key or the id count do not use, or an entry count that
+/// is not the header's. (Whether an entry's ids are what the merge path gives is `plasma-tok verify-table`'s job: it is too slow for a load.)
+pub fn wt_parse(d: [u8], vocab_sha: [u8], vocab: Vocab) -> WtBuilt fails { LoadError } {
     if d.len() < 64 + 24 || std.bytes.load_u64_le(d, 0) != 1414878033 { fail load_error("plasma-tok: not a whole-word table file") }
     for i in 0..32 { if d[8 + i] != vocab_sha[i] { fail load_error("plasma-tok: whole-word table was built for a different vocabulary file") } }
     let n: u64 = std.bytes.load_u64_le(d, 40)
@@ -232,5 +234,29 @@ pub fn wt_parse(d: [u8], vocab_sha: [u8]) -> WtBuilt fails { LoadError } {
     let base: u64 = 64 + nb * 4
     let ents: Vec<u64> = Vec.with_capacity<u64>(m * 4)
     for i in 0..m * 4 { ents.push(std.bytes.load_u64_le(d, base + 8 * i)) }
+    let occupied: u64 = 0
+    for s in 0..m {
+        let e: u64 = s * 4
+        let w1: u64 = ents[e + 1]
+        if w1 == 0 { continue }
+        occupied += 1
+        let len: u64 = (w1 >> 56) & 15
+        let cnt: u64 = (w1 >> 60) & 7
+        if len == 0 || cnt == 0 || cnt > WT_MAX_IDS || (w1 >> 63) != 0 { fail load_error("plasma-tok: corrupt whole-word table: slot $s has a key length outside 1..15 or an id count outside 1..4") }
+        // key bytes beyond the length are zero (the lookup compares whole words)
+        let spare0: u64 = if len >= 8 { 0 } else { ents[e] >> (8 * len) }
+        let spare1: u64 = if len <= 8 { w1 & 72057594037927935 } else { (w1 & 72057594037927935) >> (8 * (len - 8)) }
+        if spare0 != 0 || spare1 != 0 { fail load_error("plasma-tok: corrupt whole-word table: slot $s has key bytes beyond its length") }
+        let a: u64 = ents[e + 2]
+        let b: u64 = ents[e + 3]
+        for j in 0..WT_MAX_IDS {
+            let word: u64 = if j < 2 { a } else { b }
+            let id: u64 = (word >> (32 * (j % 2))) & 4294967295
+            if j < cnt {
+                if !vocab.has(id) { fail load_error("plasma-tok: corrupt whole-word table: slot $s names token id $id, which is not in the vocabulary") }
+            } else if id != 0 { fail load_error("plasma-tok: corrupt whole-word table: slot $s has ids beyond its id count") }
+        }
+    }
+    if occupied != n { fail load_error("plasma-tok: corrupt whole-word table: the header says $n entries, the slots hold $occupied") }
     WtBuilt { ents, disp, nb, m, n }
 }

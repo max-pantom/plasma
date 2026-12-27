@@ -50,7 +50,7 @@ fn encode_options(t: Tok, args: Vec<str>) -> Options fails { LoadError } {
 
 fn load_vocab(path: str) -> Tokenizer needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError, LoadError } {
     let l: Loaded = read_vocab(path)?
-    attach_table(mut l.t, l.sha.view_of())?
+    attach_table(mut l.t, l.sha.view_of(), false)?
     l.t
 }
 
@@ -277,16 +277,18 @@ fn run_bench(t: Tok, vocab_path: str, args: Vec<str>) needs { std.sys.Fs, std.sy
         out = "{\"calls\": $m, \"p50_us\": ${lat[m / 2].to_f64() / 1000.0}, \"p99_us\": ${lat[m * 99 / 100].to_f64() / 1000.0}, \"mean_us\": ${sum.to_f64() / m.to_f64() / 1000.0}}"
     } else if mode == "load" {
         let runs: Vec<u64> = []
+        let compiled: bool = false
         for r in 0..repeat + warmup {
             let t0: u64 = std.perf.now_ns()
             let im: Image = load_image(vocab_path)?
+            compiled = im.compiled
             let _tk: Tok = Tok.from_packed(im.p)?
             let dt: u64 = std.perf.now_ns() - t0
             if r >= warmup { runs.push(dt) }
         }
         let rs: str = ""
         for k in 0..runs.len() { if k > 0 { rs.push(",") }; rs.push("${secs(runs[k])}") }
-        out = "{\"seconds\": ${secs(median(runs))}, \"runs\": [$rs]}"
+        out = "{\"seconds\": ${secs(median(runs))}, \"runs\": [$rs], \"compiled_image\": $compiled}"
     } else if mode == "allocs" {
         let all: Vec<u8> = std.sys.Fs.read(path)?
         let d: [u8] = all.view_of()
@@ -319,7 +321,7 @@ pub fn run() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tas
         std.sys.Stdio.write_out(std.bytes.of_str("$VERSION\n").view_of())?
         return 0
     }
-    let known: bool = cmd == "mktable" || cmd == "splitcheck" || cmd == "compile" || cmd == "verify-table" || cmd == "tablestats" || cmd == "encode" || cmd == "decode" || cmd == "count" || cmd == "bench" || cmd == "inspect" || cmd == "batch"
+    let known: bool = cmd == "mktable" || cmd == "splitcheck" || cmd == "compile" || cmd == "check-image" || cmd == "verify-table" || cmd == "tablestats" || cmd == "encode" || cmd == "decode" || cmd == "count" || cmd == "bench" || cmd == "inspect" || cmd == "batch"
     if !known { fail load_error("plasma-tok: unknown command '$cmd'\n$USAGE") }
     let vp: str = flag_value(args, "--vocab") ?? ""
     if vp == "" { fail load_error("plasma-tok: --vocab FILE is required (a tokenizer.json or a .tiktoken file)") }
@@ -338,6 +340,12 @@ pub fn run() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tas
         let rep: str = run_compile(mut l, flag_value(args, "--out") ?? "")?
         std.sys.Stdio.write_out(std.bytes.of_str("$rep\n").view_of())?
         return 0
+    }
+    if cmd == "check-image" {
+        let l: Loaded = read_vocab(vp)?
+        let rep: str = run_check_image(mut l)?
+        std.sys.Stdio.write_out(std.bytes.of_str("$rep\n").view_of())?
+        return if rep.contains("\"identical\": true") { 0 } else { 1 }
     }
     if cmd == "inspect" { run_inspect(load_vocab(vp)?, vp)?; return 0 }
     let im: Image = load_image(vp)?

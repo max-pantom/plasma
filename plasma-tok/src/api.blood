@@ -10,6 +10,12 @@ pub fn base_name(p: str) -> str {
 /// Loads a tokenizer from file bytes. A name ending in .json, or content starting with '{', is a Hugging Face
 /// tokenizer.json; anything else is a .tiktoken file (the pre-tokenizer is chosen from the name).
 pub fn load_tokenizer(data: [u8], name: str) -> Tokenizer fails { LoadError } {
+    let b: str = base_name(name)
+    if is_hf_file(data, name) { Tokenizer.from_hf_json(data, b)? } else { Tokenizer.from_tiktoken(data, b)? }
+}
+
+/// True when the file is a Hugging Face tokenizer.json: its name ends in .json, or its first non-blank byte is '{'.
+pub fn is_hf_file(data: [u8], name: str) -> bool {
     let hf: bool = name.ends_with(".json")
     if !hf {
         for i in 0..data.len() {
@@ -19,8 +25,7 @@ pub fn load_tokenizer(data: [u8], name: str) -> Tokenizer fails { LoadError } {
             break
         }
     }
-    let b: str = base_name(name)
-    if hf { Tokenizer.from_hf_json(data, b)? } else { Tokenizer.from_tiktoken(data, b)? }
+    hf
 }
 
 pub fn load_bytes(data: [u8], name: str) -> Packed fails { LoadError } {

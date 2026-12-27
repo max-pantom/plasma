@@ -17,10 +17,12 @@ pub struct Scratch {
     pub cmeta: Vec<u64>
     pub cids: Vec<u32>
     pub cmask: u64
+    /// Set (one message) when the lazily compiled pre-tokenizer pattern failed to compile; `Tok.encode_into` turns it into an error.
+    pub err: Vec<str>
 }
 
 pub fn Scratch.new() -> Scratch {
-    Scratch { ids: Vec.with_capacity<u32>(256), nxt: Vec.with_capacity<u32>(256), prv: Vec.with_capacity<u32>(256), heap: Vec.with_capacity<u64>(256), norm: Vec.with_capacity<u8>(256), cp1: [], cp2: [], sc: [], rk: Vec.with_capacity<u64>(256), ck0: [], ck1: [], cmeta: [], cids: [], cmask: 0 }
+    Scratch { ids: Vec.with_capacity<u32>(256), nxt: Vec.with_capacity<u32>(256), prv: Vec.with_capacity<u32>(256), heap: Vec.with_capacity<u64>(256), norm: Vec.with_capacity<u8>(256), cp1: [], cp2: [], sc: [], rk: Vec.with_capacity<u64>(256), ck0: [], ck1: [], cmeta: [], cids: [], cmask: 0, err: [] }
 }
 
 /// A scratch with the piece cache enabled: direct-mapped, exact (keys are the piece bytes), pieces up to 16 bytes and 4 tokens.
