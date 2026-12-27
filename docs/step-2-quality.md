@@ -16,7 +16,7 @@ A uses Qwen's unquantized Instruct model in the official FP16 GGUF. B starts wit
 
 B and C were independently expanded with `llama-quantize --allow-requantize … F32`. The verifier compares the shared quantized tensors, checks every F32 tensor against an independent dequantization, and checks that all 290 shared F32 tensors are bit-identical. The original B file hash was checked before slicing. A and B tokenizations agree on the entire evaluation input, and C retains B's tokenizer metadata.
 
-Inference used Homebrew llama.cpp 1.1.1, build 12977 (`1579b0254)), on Apple M4 Metal with an F32 KV cache and flash attention disabled. Both B and C use F32 weights during inference, which avoids the Q4_0 CPU kernel's 8-bit activation quantization. No Pulse inference ran. The optional WebLLM comparison was skipped, so this run cannot place C relative to that rival.
+Inference used Homebrew llama.cpp 1.1.1, build 12977 (`1579b0254)), on Apple M4 Metal with an F32 KV cache and flash attention disabled. Both B and C use F32 weights during inference, which avoids the Q4_0 CPU kernel's 8-bit activation quantization. No Pulse inference ran. The optional WebLLM comparison was skipped, so this run cannot place C relative to that rival. A later run added it: [WebLLM comparison](step-2-quality-webllm.md).
 
 The [protocol](../tools/quality/protocol.md) and all [chat prompts](../tools/quality/prompts.json) were committed before inference. A tokenizer preflight found that a bare answer letter merged with the colon. The committed correction uses a single space-prefixed answer token. The text blocks, question IDs, chat prompts, and metrics stayed fixed after scoring began. The JSON records the exact input manifest hash and model and dataset checksums.
 
