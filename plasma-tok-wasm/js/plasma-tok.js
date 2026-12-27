@@ -4,9 +4,16 @@
 //   tok.setOptions({ special: "allow" | "text" | "deny", addSpecial: true });
 //   tok.encodeBytes(Uint8Array) -> Uint32Array VIEW;  tok.encode("text") -> Uint32Array VIEW;  tok.decode(ids) -> string;  tok.decodeBytes(ids) -> Uint8Array
 //
-// Result views. encode/encodeBytes return a Uint32Array that is a VIEW of the module's linear memory (no copy). It stays valid until the next call of
-// encode, encodeBytes, decode, decodeBytes, loadVocab or free on the same tokenizer (any of them may overwrite the buffer or grow the memory, which
-// detaches every view); read or copy it (`.slice()`, or pass { copy: true }) before then. Other tokenizers have their own buffers.
+// Results. encode/encodeBytes return a Uint32Array COPY that you own (default), so nothing you hold can be invalidated by a later call.
+// Pass { view: true } to get a no-copy Uint32Array VIEW of the module's linear memory instead (it saves one copy: about 0.3 us on a 1 KB prompt, nothing
+// measurable at 64 KB). A view is valid only until the next call of encode, encodeBytes, decode, decodeBytes, loadVocab or free on the same tokenizer:
+// any of them may overwrite the buffer, and any of them may grow the memory, which detaches the view (it then reads as length 0). Read or `.slice()` it
+// before then. { copy: true } is accepted (same as the default); { copy: false } means { view: true } (the round-2 spelling).
+// Passing ids back. Every method that takes ids (decode, decodeBytes) copies a view of the module's memory before it allocates, so decode(encode(text, { view: true }))
+// is safe. A view this wrapper issued that is no longer valid (an earlier call ran since, even one that only overwrote the buffer) is detected and throws.
+// What cannot be detected: a view you made yourself over the module's memory or a subarray() of an issued view (the wrapper does not know their age: they are
+// copied before use, so they never detach mid-call, but their contents may be stale); and an already-detached array that does not come from this wrapper reads as
+// an empty array (length 0) on engines without ArrayBuffer.prototype.detached.
 // Input. encodeBytes reads UTF-8 bytes. encode(text) writes the string straight into the module's input buffer with TextEncoder.encodeInto (no
 // intermediate byte array, no string is created on the way back). Lone surrogates become U+FFFD, as with TextEncoder.
 // Whole-word table. `table` is the optional <sha256-of-vocabulary-file>.wwt file, kept apart from the module (the module is the same for every
@@ -18,7 +25,7 @@ const SPECIAL = { allow: 0, text: 1, deny: 2 };
 const FAILED = 0xFFFFFFFFFFFFFFFFn; // the exports return u64; wasm i64 results arrive as signed BigInts, so they are normalised first
 
 // Token ids are u32. `Uint32Array.from` would silently wrap -1 to 4294967295, truncate 1.5 to 1 and turn "65" or NaN into a valid id,
-// so arrays are checked element by element instead.
+// so arrays are checked element by element instead. A Uint32Array is returned as it is (the caller makes the copy of a view of module memory).
 function toIds(ids) {
   if (ids instanceof Uint32Array) return ids;
   if (ids == null || typeof ids[Symbol.iterator] !== "function") throw new TypeError("plasma-tok: decode needs an array of token ids");
@@ -49,12 +56,27 @@ export async function load(source) {
   const u8 = (p, n) => new Uint8Array(e.memory.buffer, p, n);
   const u32 = (p, n) => new Uint32Array(e.memory.buffer, p, n);
   const u64 = (p, n) => new BigUint64Array(e.memory.buffer, p, n);
+  const wantView = ({ view, copy } = {}) => view !== undefined ? !!view : copy === false;
   const dec = new TextDecoder("utf-8");
   const enc = new TextEncoder();
 
   const ERR_CAP = 1024;
-  const errp = alloc(ERR_CAP);
-  const infop = alloc(16);
+  let errp = 0, infop = 0; // control blocks: allocated by loadVocab (again after free())
+  const ensureCtl = () => { if (!errp) { errp = alloc(ERR_CAP); infop = alloc(16); } };
+  // Views handed out with { view: true } -> the epoch they were made in. The epoch moves on every call that may overwrite the buffers or grow the memory.
+  let epoch = 0;
+  const issued = new WeakMap();
+  const STALE = "plasma-tok: this Uint32Array is a view of the tokenizer's memory from an earlier call and is no longer valid (the memory was overwritten or grown since). Use encode(text) without { view: true } for a copy you can keep, or .slice() the view before the next call";
+  // Ids for a decode: checks an issued view for age, and copies anything that lives in this module's memory *before* the caller allocates (an alloc may grow the memory).
+  const idsIn = (ids) => {
+    if (ArrayBuffer.isView(ids)) {
+      const born = issued.get(ids);
+      if (born !== undefined && born !== epoch) throw new Error(STALE);
+      if (ids.buffer.detached === true) throw new Error("plasma-tok: the array of ids is detached (its memory was transferred or the WebAssembly memory grew)");
+      if (ids instanceof Uint32Array && ids.buffer === e.memory.buffer) return ids.slice();
+    }
+    return toIds(ids);
+  };
   let v = null; // { hdr:[p,n], b8, b32, b64 }
   let defaultSpecial = "allow";
   let opts = { special: null, addSpecial: true };
@@ -70,19 +92,22 @@ export async function load(source) {
     v = null;
   }
 
-  // Encodes the n UTF-8 bytes already in the input buffer; returns a view of the output buffer (or a copy).
-  function run(n, copy) {
+  // Encodes the n UTF-8 bytes already in the input buffer; returns a copy of the output buffer, or a registered view of it.
+  function run(n, view) {
     ensureOut(n + v.prefix + 16); // at most one id per byte, plus the ids every encoding starts with
     const mode = SPECIAL[opts.special ?? defaultSpecial] | ((opts.addSpecial ? 1 : 0) << 8);
     const r = BigInt.asUintN(64, e.plasma_encode(v.hdr, v.hn, v.b8, v.n8, v.b32, v.n32, v.b64, v.n64, inBuf, n, mode, outBuf, outCap, errp, ERR_CAP, infop, 2));
     if (r === FAILED) throw new Error(errText(u64(infop, 2)[0]));
     const ids = u32(outBuf, Number(r));
-    return copy ? ids.slice() : ids;
+    if (!view) return ids.slice();
+    issued.set(ids, epoch);
+    return ids;
   }
 
   const api = {
     wasmBytes: bytes.byteLength,
     loadVocab(vocabBytes, { name = "vocab", table = null } = {}) {
+      epoch++; ensureCtl();
       vocabBytes = vocabBytes instanceof Uint8Array ? vocabBytes : new Uint8Array(vocabBytes);
       const tableBytes = table == null ? new Uint8Array(0) : table instanceof Uint8Array ? table : new Uint8Array(table);
       const nameBytes = enc.encode(name);
@@ -107,22 +132,25 @@ export async function load(source) {
       if (addSpecial !== undefined) opts.addSpecial = !!addSpecial;
       return api;
     },
-    encodeBytes(data, { copy = false } = {}) {
+    encodeBytes(data, o) {
       if (!v) throw new Error("plasma-tok: no vocabulary loaded");
+      epoch++;
       const n = data.length;
       ensureIn(n);
       u8(inBuf, n).set(data);
-      return run(n, copy);
+      return run(n, wantView(o));
     },
-    encode(text, { copy = false } = {}) {
+    encode(text, o) {
       if (!v) throw new Error("plasma-tok: no vocabulary loaded");
+      epoch++;
       ensureIn(text.length * 3); // UTF-8 needs at most 3 bytes per UTF-16 code unit
       const n = enc.encodeInto(text, u8(inBuf, inCap)).written;
-      return run(n, copy);
+      return run(n, wantView(o));
     },
     decodeBytes(ids) {
       if (!v) throw new Error("plasma-tok: no vocabulary loaded");
-      ids = toIds(ids);
+      ids = idsIn(ids); // before anything is allocated, and before the epoch moves
+      epoch++;
       const ip = alloc(ids.length * 4); u32(ip, ids.length).set(ids);
       let cap = ids.length * 8 + 64, op = alloc(cap);
       try {
@@ -136,7 +164,7 @@ export async function load(source) {
       } finally { free(ip, ids.length * 4); free(op, cap); }
     },
     decode(ids) { return dec.decode(api.decodeBytes(ids)); },
-    free() { release(); free(inBuf, inCap); free(outBuf, outCap * 4); inBuf = inCap = outBuf = outCap = 0; },
+    free() { epoch++; release(); free(inBuf, inCap); free(outBuf, outCap * 4); free(errp, ERR_CAP); free(infop, 16); inBuf = inCap = outBuf = outCap = errp = infop = 0; },
   };
   return api;
 }

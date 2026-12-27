@@ -57,11 +57,11 @@ function render() {
   let ids, ms;
   try {
     tok.setOptions({ special: $("special").value, addSpecial: false });
-    const t0 = performance.now(); ids = tok.encodeBytes(data, { copy: true }); ms = performance.now() - t0;
+    const t0 = performance.now(); ids = tok.encodeBytes(data); ms = performance.now() - t0;
   } catch (e) { showError(String(e.message || e)); return; }
   // timing for tiny inputs is dominated by call overhead and timer resolution: repeat to get a stable number
   let reps = 1, total = ms;
-  if (ms < 5) { reps = Math.max(2, Math.min(200, Math.ceil(20 / Math.max(ms, 0.05)))); const t0 = performance.now(); for (let i = 0; i < reps; i++) tok.encodeBytes(data); total = (performance.now() - t0) / reps; }
+  if (ms < 5) { reps = Math.max(2, Math.min(200, Math.ceil(20 / Math.max(ms, 0.05)))); const t0 = performance.now(); for (let i = 0; i < reps; i++) tok.encodeBytes(data, { view: true }); total = (performance.now() - t0) / reps; }
   $("s-tokens").textContent = fmt(ids.length);
   $("s-chars").textContent = fmt([...text].length);
   $("s-bytes").textContent = fmt(data.length);
@@ -103,10 +103,10 @@ $("bench").addEventListener("click", async () => {
   const size = 256 * 1024; const buf = new Uint8Array(size); let off = 0;
   while (off < size) { const n = Math.min(base.length, size - off); buf.set(base.subarray(0, n), off); off += n; }
   tok.setOptions({ special: "text", addSpecial: false });
-  tok.encodeBytes(buf); // warm-up
+  tok.encodeBytes(buf, { view: true }); // warm-up
   const runs = []; let toks = 0;
   const end = performance.now() + 1500;
-  while (performance.now() < end || runs.length < 3) { const t0 = performance.now(); toks = tok.encodeBytes(buf).length; runs.push(performance.now() - t0); }
+  while (performance.now() < end || runs.length < 3) { const t0 = performance.now(); toks = tok.encodeBytes(buf, { view: true }).length; runs.push(performance.now() - t0); }
   runs.sort((a, b) => a - b); const med = runs[runs.length >> 1];
   $("s-mbps").textContent = (size / 1e6 / (med / 1000)).toFixed(1) + " MB/s";
   $("s-time").textContent = med.toFixed(1) + " ms / 256 KiB";

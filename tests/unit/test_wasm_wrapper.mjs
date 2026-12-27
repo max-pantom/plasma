@@ -92,5 +92,64 @@ throws("not json", () => tok.loadVocab(new TextEncoder().encode("{this is not js
 throws("not a tokenizer at all", () => tok.loadVocab(new Uint8Array([1, 2, 3, 255, 254]), { name: "x.bin" }), "plasma-tok");
 check("previous vocabulary still usable after failed loads", tok.encode("hi").length === 2);
 
+
+// ---- result views, copies and ids that live in the module's memory (a decode allocates; an allocation may grow the memory and detach every view)
+{
+  const mk = async () => { const t = await load(fs.readFileSync(wasm)); t.loadVocab(tiny(), { name: "t.json" }); t.setOptions({ special: "allow", addSpecial: true }); return t; };
+  const eqIds = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+  const bytesOf = (t) => Uint8Array.from(Buffer.from(t, "latin1"));
+  for (const [label, text] of [["16 bytes", "a b c d a b c d "], ["64 KB", "a b c d ".repeat(8192)], ["8 MB (the memory grows)", "a b c d ".repeat(1000000)]]) {
+    const t = await mk();
+    // 1) view -> decode: the original failure (decode allocates, the memory grows, the view detaches, the text comes back empty)
+    const view = t.encode(text, { view: true });
+    check(`${label}: { view: true } returns a view of the module memory`, view instanceof Uint32Array && view.buffer.byteLength > view.byteLength && view.length === text.length);
+    check(`${label}: decode(encode(text, { view: true })) round-trips`, t.decode(view) === text);
+    const v2 = t.encodeBytes(bytesOf(text), { view: true });
+    check(`${label}: decodeBytes(encodeBytes(bytes, { view: true })) round-trips`, Buffer.from(t.decodeBytes(v2)).toString("latin1") === text);
+    // 2) the default is a copy that stays valid however much memory later calls use
+    const c = t.encode(text);
+    const other = t.encode("x".repeat(text.length * 3 + 100000)); // allocates more: grows the memory when the first one was big
+    check(`${label}: the default result is a copy that survives later calls`, c.length === text.length && c[0] === 97 && c.buffer.byteLength === c.byteLength && t.decode(c) === text && other.length === text.length * 3 + 100000);
+    check(`${label}: { copy: true } is the default`, eqIds(t.encode(text.slice(0, 16), { copy: true }), t.encode(text.slice(0, 16))));
+  }
+  const t = await mk();
+  const small = "hello ";
+  // 3) stale views are detected: overwritten (same buffer) ...
+  const a = t.encode(small, { view: true });
+  const aCopy = a.slice();
+  const b = t.encode("zzzzzz", { view: true });
+  check("an earlier view was overwritten by the next call (the hazard being guarded)", a.buffer === b.buffer && !eqIds(a, aCopy));
+  throws("decode of an overwritten view throws instead of returning the wrong text", () => t.decode(a), "no longer valid");
+  throws("decodeBytes of an overwritten view throws", () => t.decodeBytes(a), "no longer valid");
+  check("the newest view is still accepted", t.decode(b) === "zzzzzz");
+  // ... and detached by memory growth
+  const d = t.encode(small, { view: true });
+  t.encode("q".repeat(20_000_000));
+  check("memory growth detaches an old view (length 0)", d.length === 0);
+  throws("decode of a detached view throws instead of returning an empty string", () => t.decode(d), "no longer valid");
+  // a view is stale after decode / loadVocab / free as well
+  const e1 = t.encode(small, { view: true }); t.decode([104]);
+  throws("a view is stale after decode", () => t.decode(e1), "no longer valid");
+  const e2 = t.encode(small, { view: true }); t.loadVocab(tiny(), { name: "t.json" });
+  throws("a view is stale after loadVocab", () => t.decode(e2), "no longer valid");
+  // 4) what is not detected is still safe: a subarray or a self-made view over the module memory is copied before the allocation
+  const f = t.encode("hello world", { view: true });
+  check("a subarray of a fresh view decodes (copied first)", t.decode(f.subarray(0, 5)) === "hello");
+  // 5) the round-2 spelling, and ids that are the caller's own
+  const g = t.encode(small, { copy: false });
+  check("{ copy: false } still gives a view", g.buffer.byteLength > g.byteLength && eqIds(g, [104, 101, 108, 108, 111, 32]));
+  check("a caller-owned Uint32Array decodes as before", t.decode(Uint32Array.of(104, 105)) === "hi");
+  if ("detached" in ArrayBuffer.prototype) {
+    const u = Uint32Array.of(104, 105); structuredClone(u.buffer, { transfer: [u.buffer] });
+    throws("a detached caller-owned array throws instead of decoding as empty", () => t.decode(u), "detached");
+  }
+  // 6) free() releases the control blocks too: a later load must still report its error text correctly and encode must work
+  t.free();
+  throws("encode after free reports no vocabulary", () => t.encode("a"), "no vocabulary");
+  throws("a failing load after free() reports the real error", () => t.loadVocab(tiny({ extra: { zz: 7 } }), { name: "t.json" }), "duplicate token id 7");
+  t.loadVocab(tiny(), { name: "t.json" });
+  check("load, encode and decode work again after free()", t.decode(t.encode("again", { view: true })) === "again");
+}
+
 console.log(`wasm wrapper tests: ${total} cases, ${fails} failures`);
 process.exit(fails ? 1 : 0);
