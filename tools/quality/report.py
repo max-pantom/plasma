@@ -2,6 +2,7 @@
 import argparse
 import html
 import json
+import re
 from pathlib import Path
 
 CORPORA = {"wiki": "WikiText-2", "python": "Python (MBPP)",
@@ -60,6 +61,11 @@ def metrics(result):
     ])
 
 
+def escape_answer(text):
+    return re.sub(r"[ \t]+(?=\n|$)",
+                  lambda m: m[0].replace(" ", "&#32;").replace("\t", "&#9;"), html.escape(text))
+
+
 def chats(answers, judgments):
     assert len(answers) == len(judgments)
     print("## All 20 greedy chat answers\n")
@@ -72,8 +78,10 @@ def chats(answers, judgments):
         for model in "ABC":
             answer = item[model]
             cap = "<p><em>96-token cap reached</em></p>" if answer["stop"] == "length" else ""
-            print(f"<td><pre>{html.escape(answer['text'])}</pre>{cap}</td>")
-        print("</tr></tbody></table>\n")
+            print(f"<td><pre>{escape_answer(answer['text'])}</pre>{cap}</td>")
+        print("</tr></tbody></table>")
+        if i < len(answers):
+            print()
 
 
 if __name__ == "__main__":
