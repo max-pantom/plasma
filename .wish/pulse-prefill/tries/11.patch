@@ -1,0 +1,56 @@
+--- a/vein/kernels/matmul_q4_prefill.wgsl
++++ b/vein/kernels/matmul_q4_prefill.wgsl
+@@ -1,3 +1,4 @@
++enable f16;
+ // A 32-token by 32-row tile, with a 32-column shared reduction tile.
+ struct Params {
+     width: u32,
+@@ -18,7 +19,8 @@
+ 
+ // Each lane reads a pair of activations and reuses its weight vector for both.
+ var<workgroup> activations: array<vec2<f32>, 16 * 33>;
+-var<workgroup> weights: array<f32, 32 * 32>;
++var<workgroup> factors: array<f32, 32>;
++var<workgroup> weights: array<f16, 32 * 32>;
+ 
+ fn load_activation(token: u32, column: u32) -> f32 {
+     if (token < p.tokens && column < p.width) {
+@@ -57,25 +59,31 @@
+         if (row_start + load_row < p.rows) {
+             let index = (row_start + load_row) * blocks + block;
+             let scale = unpack2x16float(scales[index / 2u])[index % 2u];
++            if (word == 0u) { factors[load_row] = scale; }
+             let packed = vec4<u32>(quants[index * 4u + word]);
+-            low = (vec4<f32>((packed >> shifts) & vec4<u32>(15u)) - 8.0) * scale;
+-            high = (vec4<f32>((packed >> (shifts + 4u)) & vec4<u32>(15u)) - 8.0) * scale;
++            low = (vec4<f32>((packed >> shifts) & vec4<u32>(15u)) - 8.0);
++            high = (vec4<f32>((packed >> (shifts + 4u)) & vec4<u32>(15u)) - 8.0);
+         }
+         for (var j = 0u; j < 4u; j++) {
+-            weights[(packed_column + j) * 32u + load_row] = low[j];
+-            weights[(packed_column + j + 16u) * 32u + load_row] = high[j];
++            weights[(packed_column + j) * 32u + load_row] = f16(low[j]);
++            weights[(packed_column + j + 16u) * 32u + load_row] = f16(high[j]);
+             let column = block * 32u + local.x * 4u + j;
+             activations[local.y * 33u + local.x * 4u + j] =
+                 vec2<f32>(load_activation(token, column), load_activation(token + 16u, column));
+         }
+         workgroupBarrier();
++        let factor = vec4f(factors[output_row], factors[output_row+1u], factors[output_row+2u], factors[output_row+3u]);
++        var partial: vec4f;
++        var next_partial: vec4f;
+         for (var k = 0u; k < 32u; k++) {
+             let w = k * 32u + output_row;
+-            let panel = vec4<f32>(weights[w], weights[w + 1u], weights[w + 2u], weights[w + 3u]);
++            let panel = vec4<f32>(vec4<f16>(weights[w], weights[w + 1u], weights[w + 2u], weights[w + 3u]));
+             let pair = activations[local.y * 33u + k];
+-            sum = fma(vec4<f32>(pair.x), panel, sum);
+-            next_sum = fma(vec4<f32>(pair.y), panel, next_sum);
++            partial = fma(vec4<f32>(pair.x), panel, partial);
++            next_partial = fma(vec4<f32>(pair.y), panel, next_partial);
+         }
++        sum = fma(partial, factor, sum);
++        next_sum = fma(next_partial, factor, next_sum);
+         workgroupBarrier();
+     }
+ 
