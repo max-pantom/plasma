@@ -241,7 +241,7 @@ fn run_bench(t: Tok, vocab_path: str, args: Vec<str>) needs { std.sys.Fs, std.sy
             if r >= warmup { runs.push(ns) }
         }
         let sec: f64 = secs(median(runs))
-        let used: u64 = if threads == 0 { std.tasks.Tasks.width() } else { threads }
+        let used: u64 = if threads == 0 || threads > std.tasks.Tasks.width() { std.tasks.Tasks.width() } else { threads }
         let rs: str = ""
         for k in 0..runs.len() { if k > 0 { rs.push(",") }; rs.push("${secs(runs[k])}") }
         out = "{\"tokens\": $tokens, \"bytes\": $len, \"docs\": $ndocs, \"seconds\": $sec, \"runs\": [$rs], \"mb_per_s\": ${len.to_f64() / 1000000.0 / sec}, \"tokens_per_s\": ${tokens.to_f64() / sec}, \"threads_used\": $used}"

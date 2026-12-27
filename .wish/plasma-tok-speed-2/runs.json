@@ -72,6 +72,74 @@
    },
    "equivalence": "PASS",
    "kept": true
+  },
+  {
+   "n": 3,
+   "idea": "SIMD block pre-tokenizer per pattern family (64-byte NEON masks; risk bits fall back to scalar/regex)",
+   "kind": "rethink",
+   "before": {
+    "cl100k": 101.7,
+    "o200k": 115.4,
+    "gpt2-json": 124.0,
+    "qwen2.5": 95.9
+   },
+   "after": {
+    "cl100k": 110.0,
+    "o200k": 126.1,
+    "gpt2-json": 135.7,
+    "qwen2.5": 101.9
+   },
+   "unit": "MB/s, 1 thread, 30 MB wikitext prefix, interleaved, median of 3 (load 4-5)",
+   "equivalence": "PASS (splitcheck 0 mismatching docs, 5 families; locked run.sh; unit)",
+   "kept": true
+  },
+  {
+   "n": 4,
+   "idea": "linear-time backtracking BPE (trie + canonical-split validity) for table misses",
+   "kind": "rethink",
+   "before": {
+    "cl100k_ns_per_miss": "335-358 (array BPE)"
+   },
+   "after": {
+    "cl100k_ns_per_miss": "567-598 (backtracking)"
+   },
+   "unit": "ns per short miss, 252,908 real misses, median of 7",
+   "equivalence": "PASS (identical ids on all misses and 1 MB cases)",
+   "kept": false
+  },
+  {
+   "n": 5,
+   "idea": "short prompts and threading: dynamic 128 KB chunk queue, serial under 64 KB, threads capped at hardware width, block-copy join, piece cache sized to the call, NFC code-point buffers reused, splitter loads each vector once",
+   "kind": "polish+rethink",
+   "before": {
+    "1t_cl100k": 114.7,
+    "1t_qwen2.5": 87.6,
+    "1t_o200k": 106.6,
+    "1t_gpt2-json": 121.4,
+    "all_cl100k": 813.9,
+    "all_qwen2.5": 691.2,
+    "all_o200k": 837.4,
+    "all_gpt2-json": 790.8,
+    "cores_busy_cl100k": 6.22,
+    "qwen_allocs_per_call": 0.005,
+    "batch_2KB_call_us": 23.2
+   },
+   "after": {
+    "1t_cl100k": 127.4,
+    "1t_qwen2.5": 98.3,
+    "1t_o200k": 118.5,
+    "1t_gpt2-json": 132.2,
+    "all_cl100k": 1182.1,
+    "all_qwen2.5": 847.4,
+    "all_o200k": 1168.7,
+    "all_gpt2-json": 1256.0,
+    "cores_busy_cl100k": 7.67,
+    "qwen_allocs_per_call": 0.0,
+    "batch_2KB_call_us": 9.2
+   },
+   "unit": "MB/s (1T 30 MB, interleaved median of 3; all-core 120 MB, median of 3), load 4.4-8.4",
+   "equivalence": "PASS",
+   "kept": true
   }
  ],
  "extra": []

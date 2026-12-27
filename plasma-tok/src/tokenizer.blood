@@ -143,9 +143,10 @@ pub fn valid_prefix(d: [u8]) -> u64 {
 fn encode_plain(t: Tok, d0: [u8], mut out: Vec<u32>, mut s: Scratch) {
     if t.nfc && t.nfc_tab.needs_work(d0) {
         s.norm.clear()
-        t.nfc_tab.normalize(d0, mut s.norm)
-        let tmp: Vec<u8> = s.norm.clone()
+        t.nfc_tab.normalize_with(d0, mut s.norm, mut s.cp1, mut s.cp2)
+        let tmp: Vec<u8> = std.mem.take(mut s.norm)
         encode_pieces(t, tmp.view_of(), mut out, mut s)
+        s.norm = tmp
     } else {
         encode_pieces(t, d0, mut out, mut s)
     }

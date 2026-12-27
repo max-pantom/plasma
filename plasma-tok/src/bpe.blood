@@ -8,6 +8,8 @@ pub struct Scratch {
     pub prv: Vec<u32>
     pub heap: Vec<u64>
     pub norm: Vec<u8>
+    pub cp1: Vec<u32>
+    pub cp2: Vec<u32>
     pub rk: Vec<u64>
     pub ck0: Vec<u64>
     pub ck1: Vec<u64>
@@ -17,18 +19,30 @@ pub struct Scratch {
 }
 
 pub fn Scratch.new() -> Scratch {
-    Scratch { ids: Vec.with_capacity<u32>(256), nxt: Vec.with_capacity<u32>(256), prv: Vec.with_capacity<u32>(256), heap: Vec.with_capacity<u64>(256), norm: Vec.with_capacity<u8>(256), rk: Vec.with_capacity<u64>(256), ck0: [], ck1: [], cmeta: [], cids: [], cmask: 0 }
+    Scratch { ids: Vec.with_capacity<u32>(256), nxt: Vec.with_capacity<u32>(256), prv: Vec.with_capacity<u32>(256), heap: Vec.with_capacity<u64>(256), norm: Vec.with_capacity<u8>(256), cp1: [], cp2: [], rk: Vec.with_capacity<u64>(256), ck0: [], ck1: [], cmeta: [], cids: [], cmask: 0 }
 }
 
 /// A scratch with the piece cache enabled: direct-mapped, exact (keys are the piece bytes), pieces up to 16 bytes and 4 tokens.
 pub fn Scratch.with_cache() -> Scratch {
+    Scratch.with_cache_entries(32768)
+}
+
+/// Piece cache with `entries` slots (a power of two, 1024..32768). Short inputs use a small cache so that a call does not zero 1.3 MB first.
+pub fn Scratch.with_cache_entries(entries: u64) -> Scratch {
     let s: Scratch = Scratch.new()
-    s.ck0 = Vec.filled<u64>(32768, 0)
-    s.ck1 = Vec.filled<u64>(32768, 0)
-    s.cmeta = Vec.filled<u64>(32768, 0)
-    s.cids = Vec.filled<u32>(131072, 0)
-    s.cmask = 32767
+    s.ck0 = Vec.filled<u64>(entries, 0)
+    s.ck1 = Vec.filled<u64>(entries, 0)
+    s.cmeta = Vec.filled<u64>(entries, 0)
+    s.cids = Vec.filled<u32>(entries * 4, 0)
+    s.cmask = entries - 1
     s
+}
+
+/// A cache sized for an input of `bytes` bytes (about one slot per 4 bytes, 1024 to 32768 slots).
+pub fn Scratch.with_cache_for(bytes: u64) -> Scratch {
+    let e: u64 = 1024
+    while e < 32768 && e * 4 < bytes { e *= 2 }
+    Scratch.with_cache_entries(e)
 }
 
 /// Pieces up to this many bytes use the simple array algorithm; longer ones use the linked list + heap algorithm.

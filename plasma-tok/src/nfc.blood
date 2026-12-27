@@ -117,9 +117,17 @@ fn push_cp(mut out: Vec<u8>, cp: u32) {
 
 /// Appends the NFC form of valid UTF-8 `d` to `out`.
 pub fn NfcV.normalize(t: NfcV, d: [u8], mut out: Vec<u8>) {
+    let cps: Vec<u32> = Vec.with_capacity<u32>(d.len())
+    let res: Vec<u32> = Vec.with_capacity<u32>(d.len())
+    t.normalize_with(d, mut out, mut cps, mut res)
+}
+
+/// Same as `normalize` with caller-provided code-point buffers (cleared here), so repeated calls do not allocate once the buffers have grown.
+pub fn NfcV.normalize_with(t: NfcV, d: [u8], mut out: Vec<u8>, mut cps: Vec<u32>, mut res: Vec<u32>) {
+    cps.clear()
+    res.clear()
     let i: u64 = 0
     let n: u64 = d.len()
-    let cps: Vec<u32> = Vec.with_capacity<u32>(n)
     while i < n {
         let b: u32 = d[i].to_u32()
         let cp: u32 = 0
@@ -157,7 +165,6 @@ pub fn NfcV.normalize(t: NfcV, d: [u8], mut out: Vec<u8>) {
         a = b
     }
     // composition
-    let res: Vec<u32> = Vec.with_capacity<u32>(m)
     let starter: u64 = 4294967295
     let last_ccc: u32 = 0
     for x in 0..m {
