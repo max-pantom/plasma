@@ -1,0 +1,8 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Vein GPU tests</title>
+<input id="gguf" type="file" aria-label="GGUF model">
+<script type="module">
+  import { run } from './suite.mjs';
+  globalThis.runVein = options => run(document.querySelector('#gguf').files[0], options);
+</script>
