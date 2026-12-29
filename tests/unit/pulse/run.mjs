@@ -64,11 +64,15 @@ if (process.argv.includes("--full")) {
 await verifyDist();
 await mkdir(build, { recursive: true });
 const profile = await mkdtemp(join(build, "pulse-chromium-"));
+const csp = /Content-Security-Policy: (.+)/.exec(await readFile(join(dist, "_headers"), "utf8"))?.[1];
+assert(csp, "demo-pulse/dist/_headers has no Content-Security-Policy");
+let modelRequests = 0;
 const server = createServer(async (request, response) => {
   const path = new URL(request.url, "http://localhost").pathname;
   const fixture = path.startsWith("/reference/") ? fixtures[0]
     : path.startsWith("/reference-tied/") ? fixtures[1] : undefined;
   const base = fixture ? join(build, fixture) : dist;
+  if (path === "/model.gguf") modelRequests++;
   const file = path === "/model.gguf" ? model : resolve(base, "." + path.replace(/^\/reference(-tied)?/, ""));
   if (file !== model && !file.startsWith(base + sep)) {
     response.writeHead(403).end();
@@ -76,8 +80,10 @@ const server = createServer(async (request, response) => {
   }
   try {
     const size = (await stat(file)).size;
-    const types = { ".html": "text/html", ".js": "text/javascript", ".json": "application/json", ".wasm": "application/wasm", ".css": "text/css" };
+    const types = { ".html": "text/html", ".js": "text/javascript", ".json": "application/json", ".wasm": "application/wasm", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2" };
     const headers = { "Content-Type": types[extname(file)] ?? "application/octet-stream" };
+    // Serve the page under the policy it is deployed with.
+    if (extname(file) === ".html" && csp) headers["Content-Security-Policy"] = csp;
     // The default (tied) load asks for byte ranges of the model.
     const range = /^bytes=(\d+)-(\d+)$/.exec(request.headers.range ?? "");
     const start = range ? Number(range[1]) : 0, end = range ? Math.min(size - 1, Number(range[2])) : size - 1;
@@ -162,6 +168,16 @@ try {
     await wait(100);
   }
   if (demo) {
+    // Nothing may be downloaded without a click.
+    for (let i = 0; i < 300; i++) {
+      if (await evaluate('!!document.getElementById("load-btn") && !document.getElementById("load-btn").hidden')) break;
+      await wait(100);
+    }
+    await wait(1500);
+    assert.equal(modelRequests, 0, "The page requested the model before anyone asked for it");
+    assert.equal(await evaluate('document.getElementById("send").disabled'), true);
+    assert.match(await evaluate('document.getElementById("load-btn").textContent'), /Download 284 MB/);
+    await evaluate('document.getElementById("load-btn").click()');
     for (let i = 0; i < 900; i++) {
       if (await evaluate('!document.getElementById("send").disabled')) break;
       const error = await evaluate('document.getElementById("error").textContent');
