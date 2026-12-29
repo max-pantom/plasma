@@ -1,9 +1,8 @@
 import { ICONS } from "./src/icons.js";
-import { MODELS, SOURCE_URL } from "./models.js";
-import { loadBench, fill, drawCharts } from "./bench.js";
-import { drawDiagrams, playStep } from "./diagrams.js";
+import { MODELS } from "./models.js";
+import "./site.js";
 import { renderMarkdown } from "./markdown.js";
-import { mountFigures, slab, stackSlab, fillStack, coreMark } from "./figures.js";
+import { slab, stackSlab, fillStack, coreMark } from "./figures.js";
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -18,11 +17,9 @@ const store = {
   set(key, value) { try { localStorage.setItem(key, value); } catch {} },
 };
 
-for (const node of document.querySelectorAll("[data-icon]")) node.innerHTML = ICONS[node.dataset.icon] || "";
-
-// Offered models. ?simulate=big (mock only) also offers the untested large ones, to show their warnings.
-let shownModels = null; // from data/benchmarks.json
-const offered = (m) => Boolean(m.modelUrl) && ((shownModels ? shownModels.has(m.id) : m.status === "ready") || (USE_MOCK && SIMULATE.has("big") && m.size === "7B"));
+// Offered models are the ones marked ready in models.js. ?simulate=big (mock only) also offers
+// the untested large ones, to show their warnings.
+const offered = (m) => Boolean(m.modelUrl) && (m.status === "ready" || (USE_MOCK && SIMULATE.has("big") && m.size === "7B"));
 
 const EXAMPLES = [
   "Explain how a GPU works, simply.",
@@ -538,9 +535,9 @@ function renderEmpty() {
   const empty = document.createElement("div");
   empty.className = "empty";
   const h = document.createElement("h2");
-  h.textContent = "Ready. Ask it something.";
+  h.textContent = "The model is loaded.";
   const p = document.createElement("p");
-  p.textContent = "It runs on this device, so it keeps working however many times you ask. It is a small model: check anything that matters.";
+  p.textContent = "It runs on this device. Small models make mistakes, so check anything that matters.";
   const art = document.createElement("div");
   art.className = "empty-art";
   art.setAttribute("aria-hidden", "true");
@@ -820,163 +817,29 @@ document.addEventListener("keydown", (e) => {
   else if ($("app").dataset.view === "models") setShelf(false);
 });
 
-// ------------------------------------------------------------------ display preferences
-const THEMES = { blood: "Blood", light: "Light", dark: "Dark", flame: "Flame" };
-const themeNow = () => (root.dataset.theme in THEMES ? root.dataset.theme : "blood");
-const nextTheme = () => { const names = Object.keys(THEMES); return names[(names.indexOf(themeNow()) + 1) % names.length]; };
-function paintTheme() {
-  const now = themeNow();
-  $("theme").querySelector(".label").textContent = THEMES[now];
-  $("theme").setAttribute("aria-label", `Theme: ${THEMES[now]}. Switch to ${THEMES[nextTheme()]}`);
-  for (const radio of document.querySelectorAll('[name="pref-theme"]')) radio.checked = radio.value === now;
-  document.querySelector('meta[name="theme-color"]').content = getComputedStyle(root).getPropertyValue("--p8-color-canvas").trim();
-}
-function setTheme(name) {
-  root.dataset.theme = name;
-  store.set("theme", name);
-  paintTheme();
-}
-$("theme").addEventListener("click", () => setTheme(nextTheme()));
-for (const radio of document.querySelectorAll('[name="pref-theme"]')) radio.addEventListener("change", () => setTheme(radio.value));
-paintTheme();
-
-const fit = mountFigures();
-function pref(input, attr, value, key) {
-  input.checked = root.dataset[attr] === value;
-  input.addEventListener("change", () => {
-    if (input.checked) root.dataset[attr] = value;
-    else delete root.dataset[attr];
-    store.set(key, input.checked ? value : "");
-    fit();
-  });
-}
-pref($("pref-motion"), "motion", "off", "pulse-motion");
-pref($("pref-font"), "font", "mono", "pulse-font");
-for (const radio of document.querySelectorAll('[name="pref-text"]')) {
-  radio.checked = radio.value === (root.dataset.text || "0");
-  radio.addEventListener("change", () => {
-    root.dataset.text = radio.value;
-    store.set("pulse-text", radio.value);
-    fit();
-  });
-}
-for (const a of document.querySelectorAll("#sections a")) a.addEventListener("click", () => $("sections").hidePopover?.());
-
-// Contents rail: mark the section being read.
-const rail = [...document.querySelectorAll(".rail a")];
-const sections = rail.map((a) => document.querySelector(a.getAttribute("href")));
-let queued = 0;
-addEventListener("scroll", () => {
-  if (queued) return;
-  queued = requestAnimationFrame(() => {
-    queued = 0;
-    const end = innerHeight + scrollY >= document.body.scrollHeight - 4;
-    let current = 0;
-    sections.forEach((s, i) => { if (i && s.getBoundingClientRect().top < innerHeight * 0.4) current = i; });
-    if (end) current = sections.length - 1;
-    rail.forEach((a, i) => a.toggleAttribute("aria-current", i === current));
-    document.querySelector(".rail").classList.toggle("on", current > 0);
-  });
-}, { passive: true });
-
-// Licences table, from the catalogue.
-const licences = () => $("licence-table").querySelector("tbody").replaceChildren(...MODELS.filter(offered).map((m) => {
+// ------------------------------------------------------------------ the models section: the catalogue and its licences
+$("licence-table")?.querySelector("tbody").replaceChildren(...MODELS.filter(offered).map((m) => {
   const tr = document.createElement("tr");
   const name = document.createElement("th");
   const a = document.createElement("a");
-  a.href = m.modelUrl ? m.modelUrl.replace("/resolve/", "/tree/").replace(/\/[^/]+$/, "") : "https://huggingface.co/Qwen";
+  a.href = m.modelUrl.replace("/resolve/", "/tree/").replace(/\/[^/]+$/, "");
   a.textContent = m.name;
   name.append(a);
-  const status = document.createElement("td");
-  status.textContent = m.status === "ready" ? "Available" : "Coming soon";
+  const size = document.createElement("td");
+  size.textContent = fmtShort(m.downloadBytes);
   const licence = document.createElement("td");
   const l = document.createElement("a");
   l.href = m.licenceUrl;
   l.textContent = m.licence;
   licence.append(l);
-  tr.append(name, status, licence);
+  tr.append(name, size, licence);
   return tr;
 }));
-licences();
-
-// Links into the repository stay hidden until it is public.
-for (const node of document.querySelectorAll("[data-source]")) {
-  node.hidden = !SOURCE_URL;
-  if (SOURCE_URL && node.tagName === "A") node.href = SOURCE_URL + node.dataset.source;
-}
-for (const node of document.querySelectorAll("[data-no-source]")) node.hidden = Boolean(SOURCE_URL);
-
-$("copy-snippet").addEventListener("click", (e) => copyText($("snippet").textContent, e.currentTarget));
-$("copy-agents").addEventListener("click", async (e) => {
-  const button = e.currentTarget;
-  try { await copyText(await (await fetch("llms.txt")).text(), button); }
-  catch { showError("Could not read llms.txt."); }
-});
-
-// ------------------------------------------------------------------ the explainer: numbers, charts, diagrams
-const small = matchMedia("(max-width: 40rem)");
-function drawExplainer() {
-  drawDiagrams(small.matches);
-  drawCharts(small.matches);
-  fill();
-}
-const KERNELS = {
-  embedding: "looks up the vectors for the input tokens", rmsnorm: "normalises each row",
-  rope: "adds position to Q and K, and writes K and V to the cache", attention: "attention over the KV-cache",
-  bias: "adds a bias", swiglu: "the activation between the two halves of the MLP", residual: "adds the layer's input back",
-  select: "picks the best tokens on the GPU",
-};
-function kernelRow(k) {
-  const [family] = k.name.split("_");
-  let what = KERNELS[family] || "";
-  if (family === "matmul") {
-    what = `${/q(\d)/.exec(k.name)?.[1]}-bit matrix multiply` +
-      (k.name.includes("prefill") ? ", reading a prompt" : k.name.includes("decode") ? ", writing a token" : "") +
-      (k.name.includes("swiglu") ? ", with SwiGLU" : "");
-  }
-  const tr = document.createElement("tr");
-  for (const text of [k.id, k.name, what, (k.requires || k.features || []).join(", ") || "–"]) tr.append(Object.assign(document.createElement("td"), { textContent: text }));
-  return tr;
-}
-async function explainer() {
-  try {
-    const data = await loadBench();
-    shownModels = new Set(data.models.filter((m) => m.show).map((m) => m.id));
-    drawExplainer();
-    licences();
-    render();
-    // A link straight to a section was followed before there was anything in it.
-    if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
-  } catch (error) {
-    console.warn("data/benchmarks.json could not be read", error);
-  }
-  try {
-    const kernels = await (await fetch("vein/kernels/manifest.json")).json();
-    $("kernels").querySelector("tbody").replaceChildren(...kernels.map(kernelRow));
-  } catch { /* the list ships with the built site */ }
-}
-small.addEventListener("change", drawExplainer);
-$("play-step").addEventListener("click", () => playStep(document.querySelector('[data-dia="d2"]')));
-
-// Plain highlighting for the code samples: comments, strings, keywords and numbers.
-const TOKENS = /(\/\/.*|(?<=\s|^)#\s.*)|("(?:[^"\\\n]|\\.)*"|`[^`\n]*`)|(@\w+|\b(?:pub|fn|let|mut|if|else|for|in|return|try|catch|true|false|struct|var|const|await|import|from)\b)|\b(\d[\d._]*u?)\b/gm;
-for (const code of document.querySelectorAll("code[data-lang]")) {
-  const source = code.textContent, parts = [];
-  let last = 0;
-  for (const m of source.matchAll(TOKENS)) {
-    const kind = m[1] ? "c" : m[2] ? "s" : m[3] ? "k" : "n";
-    parts.push(source.slice(last, m.index), Object.assign(document.createElement("span"), { className: "t-" + kind, textContent: m[0] }));
-    last = m.index + m[0].length;
-  }
-  parts.push(source.slice(last));
-  code.replaceChildren(...parts);
-}
 
 // ------------------------------------------------------------------ start
 async function start() {
   if (USE_MOCK) $("mock-banner").hidden = false;
   render();
-  await explainer();
   state.gpu = await checkWebGpu();
   try {
     await engineApi();

@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Vein: the Plasma GPU kernels</title>
+<meta name="description" content="What a GPU kernel is, how Vein runs a model's arithmetic on your graphics chip, and the code.">
+<meta name="theme-color" content="#d61c3a">
+<link rel="canonical" href="https://pulse.primitive8.cc/vein">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Pulse by Primitive 8">
+<meta property="og:title" content="Vein: the Plasma GPU kernels">
+<meta property="og:description" content="What a GPU kernel is, how Vein runs a model's arithmetic on your graphics chip, and the code.">
+<meta property="og:url" content="https://pulse.primitive8.cc/vein">
+<meta property="og:image" content="https://pulse.primitive8.cc/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Plasma: isometric blocks for Cell, Pulse, Capillary and Vein beside measured results.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="fonts/geist-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/geist-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/commit-mono-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="boot.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="menubar">
+  <a class="brand" href="./"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 14.5 5v6L8 14.5 1.5 11V5ZM1.5 5 8 8.5 14.5 5M8 8.5v6" fill="none" stroke="currentColor" stroke-width="1.25"/></svg><b>Pulse</b><span class="by">by Primitive 8</span></a>
+  <nav class="menu" aria-label="Pages"><a href="./">Overview</a><a href="cell.html">Cell</a><a href="pulse.html">Pulse</a><a href="vein.html" aria-current=page>Vein</a><a href="capillary.html">Capillary</a><a href="index.html#developers">Install</a><a data-source="" hidden>Source</a></nav>
+  <div class="tools">
+    <button class="menu-btn sections-btn" type="button" popovertarget="sections">Contents</button>
+    <button id="theme" class="menu-btn" type="button"><i class="swatch" aria-hidden="true"></i><span class="label">Blood</span></button>
+    <button class="menu-btn" type="button" popovertarget="display" aria-label="Display and accessibility"><span class="ico" data-icon="accessibility"></span><span class="label">Display</span></button>
+  </div>
+</header>
+
+<div id="display" popover class="win panel" aria-label="Display and accessibility">
+  <div class="win-bar"><span class="win-title">Display</span></div>
+  <div class="panel-body">
+    <fieldset class="themes">
+      <legend>Theme</legend>
+      <label style="--sw:#d61c3a"><input type="radio" name="pref-theme" value="blood"><i aria-hidden="true"></i>Blood</label>
+      <label style="--sw:#ffffff"><input type="radio" name="pref-theme" value="light"><i aria-hidden="true"></i>Light</label>
+      <label style="--sw:#151011"><input type="radio" name="pref-theme" value="dark"><i aria-hidden="true"></i>Dark</label>
+      <label style="--sw:#fb3b20"><input type="radio" name="pref-theme" value="flame"><i aria-hidden="true"></i>Flame</label>
+    </fieldset>
+    <label class="chk"><input type="checkbox" id="pref-motion"> Reduce motion</label>
+    <label class="chk"><input type="checkbox" id="pref-font"> Monospace text</label>
+    <fieldset class="seg">
+      <legend>Text size</legend>
+      <label><input type="radio" name="pref-text" value="0" checked><span>Normal</span></label>
+      <label><input type="radio" name="pref-text" value="1"><span>Large</span></label>
+      <label><input type="radio" name="pref-text" value="2"><span>Larger</span></label>
+    </fieldset>
+  </div>
+</div>
+
+<div id="sections" popover class="win panel" aria-label="Contents">
+  <div class="win-bar"><span class="win-title">Contents</span></div>
+  <nav class="panel-body panel-nav"><a href="#top">Vein</a><a href="#what">What it is</a><a href="#how">How it works</a><a href="#benchmarks">Benchmarks</a><a href="#code">Code</a><a href="#use">How to use it</a><span class="pages"><a href="./">Overview</a><a href="cell.html">Cell</a><a href="pulse.html">Pulse</a><a href="vein.html" aria-current=page>Vein</a><a href="capillary.html">Capillary</a><a href="index.html#developers">Install</a></span></nav>
+</div>
+
+<nav class="rail" aria-label="Contents"><ol><li><a href="#top"><i></i><span>Vein</span></a></li><li><a href="#what"><i></i><span>What it is</span></a></li><li><a href="#how"><i></i><span>How it works</span></a></li><li><a href="#benchmarks"><i></i><span>Benchmarks</span></a></li><li><a href="#code"><i></i><span>Code</span></a></li><li><a href="#use"><i></i><span>How to use it</span></a></li></ol></nav>
+
+<main id="main" tabindex="-1">
+<div class="column page-body">
+<header class="page-head" id="top"><p class="kicker">Plasma · one of four parts</p><h1>Vein</h1><p>Vein is the set of GPU programs that do the model's arithmetic, written by hand in WGSL, the shading language of WebGPU.</p></header>
+<section id="what">
+<h2><span class="n">01</span>What it is</h2>
+<p>A language model is mostly large matrix multiplications. Vein has <span data-v="vein.kernels">—</span> programs (called kernels) for them and for the smaller steps around them. It also defines, in Blood, how a command to run one of them is written down.</p>
+</section>
+<section id="how">
+<h2><span class="n">02</span>How it works</h2>
+<ol class="steps"><li><b>A kernel</b> is one small program. A dispatch runs many copies of it at once on the GPU.</li><li><b>A workgroup</b> is a group of those copies that handles one tile of the work, for example 4 output rows of a matrix.</li><li><b>Weights stay 4-bit</b> in GPU memory and are unpacked inside the kernel as it multiplies.</li><li><b>Variants</b> that use optional GPU features (16-bit floats, subgroups) are chosen only when the browser supports them.</li></ol>
+<figure class="diagram"><div class="fig-host" data-fig="dispatch"></div><figcaption>Each tile on the GPU is one workgroup. Tiles run side by side.</figcaption></figure>
+</section>
+<section id="benchmarks">
+<h2><span class="n">03</span>Benchmarks</h2>
+<p>Vein has not been measured on its own against another library. Its speed is part of the <a href="pulse.html#benchmarks">Pulse and WebLLM results</a>. The measurement below is the reason commands are recorded as one list.</p>
+<div class="win chart" id="chart-dispatch" data-chart="dispatch"><div class="win-bar"><h3 class="win-title">1,000 small GPU dispatches</h3></div>
+<div class="chart-pad"><p>An early experiment on one machine, comparing two ways of sending the same work.</p><div class="chart-body"></div></div></div>
+</section>
+<section id="code">
+<h2><span class="n">04</span>Code</h2>
+<div class="win snippet"><div class="win-bar"><span class="win-title">vein/src/device.blood</span></div>
+<pre tabindex="0" aria-label="Blood code from vein/src/device.blood"><code data-lang="Blood">/// Uniform fields are raw u32 words in manifest order. False leaves the list unchanged.
+pub fn Device.dispatch(mut device: Device, mut words: [u32], kernel: u32, bindings: [Binding], params: [u32], x: u32, y: u32, z: u32) -&gt; bool {
+    let n = 6 + bindings.len() * 3 + params.len()
+    if device.used &gt; words.len() || n &gt; words.len() - device.used { return false }
+    let p = device.used
+    words[p] = kernel
+    words[p + 1] = x
+    words[p + 2] = y
+    words[p + 3] = z
+    words[p + 4] = bindings.len().to_u32()
+    words[p + 5] = params.len().to_u32()
+    p += 6
+    for b in bindings {
+        words[p] = b.handle
+        words[p + 1] = b.offset
+        words[p + 2] = b.size
+        p += 3
+    }
+    for v in params {
+        words[p] = v
+        p += 1
+    }
+    device.used = p
+    true
+}</code></pre></div>
+<div class="win snippet"><div class="win-bar"><span class="win-title">vein/kernels/rmsnorm.wgsl</span></div>
+<pre tabindex="0" aria-label="WGSL code from vein/kernels/rmsnorm.wgsl"><code data-lang="WGSL">struct Params {
+    width: u32,
+    input_token: u32,
+    epsilon: f32,
+}
+
+@group(0) @binding(0) var&lt;storage, read&gt; input: array&lt;f32&gt;;
+@group(0) @binding(1) var&lt;storage, read&gt; weight: array&lt;f32&gt;;
+@group(0) @binding(2) var&lt;storage, read_write&gt; output: array&lt;f32&gt;;
+@group(0) @binding(3) var&lt;uniform&gt; p: Params;
+
+var&lt;workgroup&gt; sums: array&lt;f32, 128&gt;;
+
+@compute @workgroup_size(128)
+fn main(@builtin(workgroup_id) group: vec3&lt;u32&gt;, @builtin(local_invocation_index) lane: u32) {
+    let base = (p.input_token + group.x) * p.width;
+    var sum = 0.0;
+    for (var i = lane; i &lt; p.width; i += 128u) {
+        let x = input[base + i];
+        sum = fma(x, x, sum);
+    }
+    sums[lane] = sum;
+    workgroupBarrier();
+    for (var step = 64u; step &gt; 0u; step /= 2u) {
+        if (lane &lt; step) { sums[lane] += sums[lane + step]; }
+        workgroupBarrier();
+    }
+    let inv = inverseSqrt(sums[0] / f32(p.width) + p.epsilon);
+    for (var i = lane; i &lt; p.width; i += 128u) {
+        output[group.x * p.width + i] = input[base + i] * inv * weight[i];
+    }
+}</code></pre></div>
+<div class="win snippet"><div class="win-bar"><span class="win-title">vein/kernels/matmul_q4_decode.wgsl</span></div>
+<pre tabindex="0" aria-label="WGSL code from vein/kernels/matmul_q4_decode.wgsl"><code data-lang="WGSL">// Four independent output rows, 32 lanes per row. Four lanes share one block.
+// A prefill group reuses each unpacked weight word across four tokens.
+struct Params {
+    width: u32,
+    rows: u32,
+    tokens: u32,
+    input_token: u32,
+    output_width: u32,
+    row_base: u32,
+    epilogue: u32,
+}
+
+@group(0) @binding(0) var&lt;storage, read&gt; scales: array&lt;u32&gt;;
+@group(0) @binding(1) var&lt;storage, read&gt; quants: array&lt;u32&gt;;</code></pre></div>
+</section>
+<section id="use">
+<h2><span class="n">05</span>How to use it</h2>
+<p>You use Vein through Pulse; there is no separate package. Each kernel is described in <code>vein/kernels/manifest.json</code> with its buffers, settings and any GPU feature it needs.</p>
+<details class="more"><summary>All kernels</summary><div class="table-scroll" tabindex="0" role="region" aria-label="Kernels"><table id="kernels"><thead><tr><th>ID</th><th>Name</th><th>What it does</th><th>Needs</th></tr></thead><tbody><tr><td colspan="4">The list ships with the built site.</td></tr></tbody></table></div></details>
+</section><nav class="next" aria-label="The other parts"><a class="btn" href="./">Overview</a><a class="btn" href="cell.html">Cell</a><a class="btn" href="pulse.html">Pulse</a><a class="btn" href="capillary.html">Capillary</a></nav>
+</div>
+</main>
+
+<footer>
+  <p><span>Pulse is made by <a href="https://primitive8.cc">Primitive 8</a>.</span> <span>Written in <a href="https://blood-lang.org">Blood</a>.</span></p>
+  <p><a href="https://primitive8.cc">primitive8.cc</a><a href="https://icons.primitive8.cc">Icons</a><a href="https://wish.primitive8.cc">Wish</a><a href="https://pass.primitive8.cc">Pass</a><a href="https://yap.primitive8.cc">Yap</a><a href="llms.txt">llms.txt</a></p>
+</footer>
+<p id="sr" class="sr-only" role="status" aria-live="polite"></p>
+<script type="module" src="vein.js"></script>
+</body>
+</html>

@@ -1,32 +1,38 @@
 # Pulse, by Primitive 8
 
-Pulse runs language models inside the browser, on the visitor's own GPU (WebGPU).
+https://pulse.primitive8.cc
+
+Plasma runs a language model in the browser on the visitor's own GPU (WebGPU).
 Prompts and answers stay on the device. The model file comes from Hugging Face after the
 visitor presses download, and the browser keeps it.
 
 ## Parts
-- Cell: tokenizer (text to tokens).
-- Pulse: inference engine, written in Blood, compiled to WebAssembly.
-- Capillary: thin JavaScript bridge to WebGPU.
-- Vein: hand-written WGSL GPU kernels.
+- Cell (https://pulse.primitive8.cc/cell): byte-level BPE tokenizer written in Blood. Text to token numbers and back.
+- Pulse (https://pulse.primitive8.cc/pulse): inference engine written in Blood, compiled to WebAssembly.
+- Vein (https://pulse.primitive8.cc/vein): hand-written WGSL GPU kernels.
+- Capillary (https://pulse.primitive8.cc/capillary): JavaScript that carries commands from WebAssembly to WebGPU.
 
 ## Models
-Offered and checked: Qwen2.5-0.5B-Instruct Q4_0 (284 MB download, Apache-2.0).
-Coming soon, not downloadable yet: Qwen2.5 1.5B, Coder 1.5B, 7B, Coder 7B.
+Pulse loads 4-bit (Q4_0) GGUF files of the qwen2 architecture with the Qwen2.5 vocabulary.
+Offered and checked: Qwen2.5 0.5B Instruct (284 MB download, Apache-2.0).
 
-## Measured (one Apple M4, Chromium 158, 27 December 2026, provisional)
-Against WebLLM 0.2.89, same model in 4-bit:
-- Writing: 1.68 to 1.89 times as fast.
-- Reading prompts: not faster (0.87 to 1.02 times, lower when run alone).
+## Measured (one Apple M4; provisional)
+Cell in WebAssembly, Node 22: 4.4 to 22.41 times the speed of the next best JavaScript tokenizer.
+Cell native on one core: 0.66 to 0.84 times the Hugging Face tokenizers engine (target missed).
+Pulse against WebLLM 0.2.89, same 4-bit model, Chromium 158:
+- Generation speed: 1.64 to 1.74 times (measured with a separate 8-bit output layer).
+- Prompt reading: 0.87 to 1.02 times (not faster).
+- Time to first token, 128 tokens: 83 to 93 ms against 80 to 81 ms (not quicker).
 - Peak memory: 725 MB against 1258 MB.
-- Engine code: 0.30 MB gzipped against 3.05 MB.
-Pulse answers in Safari on the same Mac, but speeds were measured only in Chromium.
-No other GPU has been tried.
+- Model download: 284.2 MB against 278.0 MB.
+- Engine code, gzip: 0.30 MB against 3.05 MB.
 
-## Use it
-    import { load } from "./pulse-wasm/js/pulse.js";
-    const engine = await load({ wasmUrl: "pulse.wasm", tokenizerUrl: "vocab/qwen2.5.tokenizer.json",
-      kernelsUrl: "vein/kernels/manifest.json", modelUrl });
-    const result = await engine.generate({ messages: [{ role: "user", content: "Hello" }],
-      maxTokens: 64, onToken: ({ text }) => console.log(text) });
-    engine.unload();
+## Packages (not published yet)
+@primitive8/pulse
+    import { Pulse } from "@primitive8/pulse";
+    const ai = await Pulse.load("qwen2.5-0.5b", { onProgress });
+    for await (const word of ai.stream("Hello")) { /* ... */ }
+@primitive8/cell
+    import { Cell } from "@primitive8/cell";
+    const cell = await Cell.load(name);
+    cell.count("text");

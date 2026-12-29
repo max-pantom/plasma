@@ -24,8 +24,9 @@ rm -rf "$DIST"
 mkdir -p "$DIST/src" "$DIST/fonts" "$DIST/vocab"
 
 # Static page assets and mock engine (?mock=1)
-for asset in index.html style.css boot.js app.js models.js markdown.js figures.js bench.js diagrams.js cache.js mock-engine.js \
-  favicon.svg apple-touch-icon.png og.png llms.txt; do
+for asset in index.html cell.html pulse.html vein.html capillary.html style.css boot.js app.js site.js vein.js \
+  models.js markdown.js figures.js figs.js charts.js cache.js mock-engine.js \
+  favicon.svg apple-touch-icon.png og.png llms.txt robots.txt sitemap.xml; do
   cp "demo-pulse/$asset" "$DIST/"
 done
 cp demo-pulse/src/icons.js "$DIST/src/"

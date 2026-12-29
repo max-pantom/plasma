@@ -13,7 +13,7 @@ const APACHE = { licence: "Apache-2.0", licenceUrl: "https://www.apache.org/lice
 export const MODELS = [
   {
     id: "qwen2.5-0.5b", name: "Qwen2.5 0.5B Instruct", size: "0.5B", layers: 24,
-    use: "Short answers, rewrites and drafts. Small and quick, and it gets facts wrong.",
+    use: "A small model for short answers and drafts. It often gets facts wrong.",
     modelUrl: DEFAULT_MODEL_URL, tiedOutput: true,
     downloadBytes: 284_200_000, gpuBytes: 420_000_000, contextLength: 4096, status: "ready", ...APACHE,
   },
