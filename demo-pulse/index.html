@@ -2,136 +2,335 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>plasma-pulse · local LLM inference in Blood, WebAssembly and WebGPU</title>
-<meta name="description" content="Plasma Pulse demo: Qwen2.5-0.5B-Instruct (4-bit GGUF) running in your browser with Blood compiled to WebAssembly and hand-written WebGPU kernels.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Pulse by Primitive 8: language models that run in your browser</title>
+<meta name="description" content="Chat with a language model that runs on your own GPU, inside the browser. Your prompts and answers never leave your device. No account, no server.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1d1d1d">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Pulse by Primitive 8">
+<meta property="og:title" content="A language model, running on your own GPU">
+<meta property="og:description" content="Pulse runs language models inside the browser. What you type stays on your device.">
+<meta property="og:url" content="https://plasma-pulse-demo.pages.dev/">
+<meta property="og:image" content="https://plasma-pulse-demo.pages.dev/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Pulse by Primitive 8: an isometric block, a model file, beside the words A language model, running on your own GPU.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="fonts/geist-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/geist-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/commit-mono-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
+<script src="boot.js"></script>
 </head>
 <body>
-<header class="top">
-  <div class="brand">
-    <span class="mark" aria-hidden="true"></span>
-    <span class="name">plasma-pulse</span>
-    <span class="tag">Blood → WebAssembly · WebGPU</span>
+<a class="skip" href="#app">Skip to the chat</a>
+
+<header class="menubar">
+  <a class="brand" href="#top">
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><polyline points="1,9 4.5,9 6,3.5 9.5,13 11,6.5 12,9 15,9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/></svg>
+    <b>Pulse</b><span class="by">by Primitive 8</span>
+  </a>
+  <nav class="menu" aria-label="Page">
+    <a href="#how">How it works</a>
+    <a href="#private">Privacy</a>
+    <a href="#measured">Measured</a>
+    <a href="#use">Use it</a>
+    <a href="https://github.com/max-pantom/plasma">Source</a>
+  </nav>
+  <div class="tools">
+    <button id="theme" class="menu-btn" type="button" aria-label="Switch colour theme"><span class="ico"></span></button>
+    <button class="menu-btn" type="button" popovertarget="display" aria-label="Display and accessibility"><span class="ico" data-icon="accessibility"></span><span class="label">Display</span></button>
   </div>
-  <button id="theme" class="btn ghost icon" type="button" aria-label="Toggle dark mode"></button>
 </header>
 
-<main>
-  <section class="intro">
-    <h1>Run a language model in your browser.</h1>
-    <p>Qwen2.5-0.5B-Instruct (Q4_0) driven by Blood compiled to WebAssembly and hand-written WGSL shaders on WebGPU. Everything runs locally on your device.</p>
-  </section>
-
-  <div id="mock-banner" class="notice info" role="status" hidden>
-    <span class="ico" data-icon="gpu"></span>
-    <span>Mock engine active (<code>?mock=1</code>). Output and timings are simulated to exercise the engine interface.</span>
+<div id="display" popover class="win panel" aria-label="Display and accessibility">
+  <div class="win-bar"><span class="win-title">Display</span></div>
+  <div class="panel-body">
+    <label class="chk"><input type="checkbox" id="pref-motion"> Reduce motion</label>
+    <label class="chk"><input type="checkbox" id="pref-font"> Monospace text</label>
+    <fieldset class="seg">
+      <legend>Text size</legend>
+      <label><input type="radio" name="pref-text" value="0" checked><span>Normal</span></label>
+      <label><input type="radio" name="pref-text" value="1"><span>Large</span></label>
+      <label><input type="radio" name="pref-text" value="2"><span>Larger</span></label>
+    </fieldset>
+    <nav class="panel-nav" aria-label="Jump to">
+      <a href="#how">How it works</a><a href="#private">Privacy</a><a href="#measured">Measured</a><a href="#use">Use it</a><a href="https://github.com/max-pantom/plasma">Source</a>
+    </nav>
   </div>
+</div>
 
-  <div id="no-webgpu" class="notice err" role="alert" hidden>
-    <span class="ico" data-icon="warning"></span>
-    <div class="notice-body">
-      <strong>WebGPU is not available in this browser.</strong>
-      <p id="no-webgpu-detail">Pulse requires WebGPU to run model weights on your GPU. Try a current version of Chrome, Edge, or Safari with WebGPU enabled, or open <a href="?mock=1"><code>?mock=1</code></a> to preview the interface.</p>
+<nav class="rail" aria-label="Contents">
+  <ol>
+    <li><a href="#top"><i></i><span>Chat</span></a></li>
+    <li><a href="#how"><i></i><span>How it works</span></a></li>
+    <li><a href="#private"><i></i><span>Privacy</span></a></li>
+    <li><a href="#measured"><i></i><span>Measured</span></a></li>
+    <li><a href="#use"><i></i><span>Use it</span></a></li>
+    <li><a href="#models"><i></i><span>Models</span></a></li>
+  </ol>
+</nav>
+
+<main id="top">
+  <section class="hero">
+    <h1>A language model, running on your own GPU.</h1>
+    <p>Download it once, then chat. <span>Your prompts and answers never leave this device.</span></p>
+  </section>
+
+  <section class="win app" id="app" data-view="chat" aria-label="Chat with a model on your device">
+    <div class="win-bar">
+      <span class="win-title">Pulse</span>
+      <span id="mock-banner" class="win-flag" hidden>Mock engine, no model</span>
     </div>
+
+    <div class="app-body">
+      <div class="shelf" id="shelf">
+        <div class="shelf-head">
+          <h2 id="shelf-title">Models</h2>
+          <button id="shelf-close" class="btn sm icon" type="button" aria-label="Back to the chat"><span class="ico" data-icon="close"></span></button>
+        </div>
+        <ul id="model-list" aria-labelledby="shelf-title"></ul>
+        <p id="storage-line" class="storage-line"></p>
+      </div>
+
+      <div class="chat">
+        <h2 class="sr-only">Chat</h2>
+        <div class="toolbar">
+          <button id="model-button" class="btn sm model-button" type="button" aria-controls="shelf" aria-expanded="false">
+            <span id="model-button-name">Models</span><span class="ico" data-icon="chevron-down"></span>
+          </button>
+          <span id="run-note" class="run-note"></span>
+          <span class="grow"></span>
+          <button id="clear" class="btn sm" type="button" disabled><span class="ico" data-icon="edit"></span><span class="label">New chat</span></button>
+          <button id="settings-button" class="btn sm" type="button" aria-expanded="false" aria-controls="settings"><span class="ico" data-icon="settings"></span><span class="label">Settings</span></button>
+        </div>
+
+        <form id="settings" class="settings" hidden>
+          <label class="field wide"><span>Instructions for the model</span>
+            <textarea id="p-system" rows="2" placeholder="Optional. For example: Answer in one short paragraph."></textarea></label>
+          <label class="field"><span>Temperature</span><input id="p-temp" type="number" inputmode="decimal" min="0" max="2" step="0.1" value="0.7"></label>
+          <label class="field"><span>Top-p</span><input id="p-topp" type="number" inputmode="decimal" min="0" max="1" step="0.05" value="0.8"></label>
+          <label class="field"><span>Max tokens</span><input id="p-max" type="number" inputmode="numeric" min="1" max="2048" step="1" value="512"></label>
+          <label class="field"><span>Seed</span><input id="p-seed" type="number" inputmode="numeric" min="0" step="1" placeholder="random"></label>
+          <p class="hint wide">Temperature 0 always picks the likeliest word. A fixed seed repeats an answer.</p>
+        </form>
+
+        <div class="alerts">
+          <div id="device-lost" class="alert" role="alert" hidden>
+            <span class="ico" data-icon="warning"></span>
+            <p><b>The GPU reset.</b> Browsers do this when graphics memory runs short or a driver restarts. Your chat is still here.</p>
+            <button id="reload-btn" class="btn sm" type="button"><span class="ico" data-icon="refresh"></span>Reload model</button>
+          </div>
+          <div id="error-box" class="alert" hidden>
+            <span class="ico" data-icon="warning"></span>
+            <p id="error" role="alert"></p>
+            <button id="error-close" class="btn sm icon" type="button" aria-label="Dismiss"><span class="ico" data-icon="close"></span></button>
+          </div>
+        </div>
+
+        <div class="view">
+          <div id="stage" class="stage">
+            <div class="stage-inner">
+              <div id="stage-art" class="stage-art" aria-hidden="true"></div>
+              <h2 id="stage-title">Checking this browser…</h2>
+              <p id="stage-text" class="stage-text"></p>
+              <dl id="stage-facts" class="facts"></dl>
+              <ul id="stage-notes" class="stage-notes"></ul>
+              <div id="meter" class="meter" hidden>
+                <div id="progress-bar" class="track" role="progressbar" aria-label="Model load progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="progress-fill"></div></div>
+                <p class="meter-line"><span id="load-stage"></span><span id="load-numbers"></span></p>
+              </div>
+              <div class="stage-actions">
+                <button id="load-btn" class="btn primary" type="button" hidden></button>
+                <button id="alt-btn" class="btn" type="button" hidden></button>
+                <button id="cancel-btn" class="btn" type="button" hidden><span class="ico" data-icon="close"></span>Cancel</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="transcript" class="transcript" tabindex="0" role="log" aria-live="off" aria-label="Conversation" hidden></div>
+          <button id="jump" class="btn sm jump" type="button" hidden>Latest</button>
+        </div>
+
+        <form id="composer" class="composer">
+          <label for="prompt" class="sr-only">Message</label>
+          <textarea id="prompt" rows="1" placeholder="Write a message" enterkeyhint="send"></textarea>
+          <button id="stop" class="btn primary" type="button" disabled hidden><span class="ico" data-icon="stop"></span><span class="label">Stop</span></button>
+          <button id="send" class="btn primary" type="submit" disabled><span class="ico" data-icon="send"></span><span class="label">Send</span></button>
+        </form>
+      </div>
+    </div>
+
+    <div class="statusbar" aria-label="Measured in this tab">
+      <span><b id="s-tps">–</b> tokens/s</span>
+      <span><b id="s-ttft">–</b> first token</span>
+      <span class="opt"><b id="s-load">–</b> load</span>
+      <span class="opt"><b id="s-size">–</b> weights</span>
+      <span class="opt" id="load-detail"></span>
+      <svg id="trace" viewBox="0 0 96 16" preserveAspectRatio="none" aria-hidden="true"><path d="M0 13H96"/></svg>
+    </div>
+  </section>
+
+  <noscript><p class="noscript">Pulse needs JavaScript and WebGPU to run a model.</p></noscript>
+
+  <div class="column">
+    <section id="how">
+      <h2><span class="n">01</span>How it works</h2>
+      <p>A model file is billions of numbers. Answering means multiplying them together, once for every word piece it writes. Your computer already has a chip built for that. Pulse puts the model on it, from an ordinary web page.</p>
+      <figure class="fig blue">
+        <div class="frame" data-fig="stack"></div>
+        <figcaption><span class="cap-no">FIG.001</span>Text goes down the stack and comes back up, one token at a time. Point at it, or tap, to pull it apart.</figcaption>
+      </figure>
+      <ul class="plain">
+        <li><b>Cell</b>, the tokenizer, cuts your text into the pieces the model reads.</li>
+        <li><b>Pulse</b>, the engine, loads the model and plans each step. It is written in Blood and compiled to WebAssembly.</li>
+        <li><b>Capillary</b>, a thin JavaScript bridge, carries those plans to WebGPU.</li>
+        <li><b>Vein</b>, the GPU layer, is hand-written WGSL that does the arithmetic on your graphics chip.</li>
+      </ul>
+    </section>
+
+    <section id="private">
+      <h2><span class="n">02</span>What stays on your device</h2>
+      <p>Everything you type and everything the model writes. There is no server to send it to: the model is here. This page has no analytics, no trackers and no third-party scripts or fonts.</p>
+      <figure class="fig green">
+        <div class="frame" data-fig="device"></div>
+        <figcaption><span class="cap-no">FIG.002</span>The only thing that comes in from outside is the model file.</figcaption>
+      </figure>
+      <ul class="plain">
+        <li>The model comes from Hugging Face, and only after you press download. Hugging Face sees that request, with your IP address, like any download.</li>
+        <li>The browser keeps the file for next time. When it loads a saved copy, it asks Hugging Face whether the file changed. Nothing you wrote goes with that.</li>
+        <li>Chats are not saved. Close the tab and they are gone.</li>
+      </ul>
+    </section>
+
+    <section id="measured">
+      <h2><span class="n">03</span>Measured, including the miss</h2>
+      <p>Pulse against <a href="https://github.com/mlc-ai/web-llm">WebLLM</a> 0.2.89, both running Qwen2.5 0.5B in 4-bit, on <b>one Apple M4 Mac in Chromium 158</b>, 27 December 2026. It writes answers faster and uses less memory. <b>It does not read prompts faster.</b></p>
+
+      <div class="win chart">
+        <div class="win-bar"><span class="win-title">Pulse and WebLLM, Apple M4</span></div>
+        <div class="chart-body">
+          <p class="legend"><span class="key pulse"></span>Pulse <span class="key other"></span>WebLLM</p>
+          <div class="measure">
+            <h3>Writing, 128-token prompt <span class="verdict">Pulse 1.68 to 1.82× faster</span></h3>
+            <div class="bar pulse" style="--w:.97"><span>136–140 tok/s</span></div>
+            <div class="bar other" style="--w:.55"><span>77–81</span></div>
+          </div>
+          <div class="measure">
+            <h3>Writing, 512-token prompt <span class="verdict">Pulse 1.86 to 1.89× faster</span></h3>
+            <div class="bar pulse" style="--w:.91"><span>128–129 tok/s</span></div>
+            <div class="bar other" style="--w:.49"><span>68–70</span></div>
+          </div>
+          <div class="measure miss">
+            <h3>Reading a 128-token prompt <span class="verdict">miss: 0.87 to 0.96×</span></h3>
+            <div class="bar pulse" style="--w:.86"><span>1376–1539 tok/s</span></div>
+            <div class="bar other" style="--w:.97"><span>1586–1608</span></div>
+          </div>
+          <div class="measure miss">
+            <h3>Reading a 512-token prompt <span class="verdict">miss: 0.97 to 1.02×</span></h3>
+            <div class="bar pulse" style="--w:.95"><span>1529–1587 tok/s</span></div>
+            <div class="bar other" style="--w:.96"><span>1557–1579</span></div>
+          </div>
+          <div class="measure">
+            <h3>Peak memory <span class="verdict">Pulse uses 0.58×</span></h3>
+            <div class="bar pulse" style="--w:.56"><span>725 MB</span></div>
+            <div class="bar other" style="--w:.97"><span>1258 MB</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="table-scroll" tabindex="0" role="region" aria-label="More measurements">
+        <table>
+          <thead><tr><th>Also measured</th><th>Pulse</th><th>WebLLM</th></tr></thead>
+          <tbody>
+            <tr><th>First token, 128-token prompt (miss)</th><td>83–93 ms</td><td>80–81 ms</td></tr>
+            <tr><th>Engine code, gzipped</th><td>0.30 MB</td><td>3.05 MB</td></tr>
+            <tr><th>Weights downloaded (miss, by 2%)</th><td>284.2 MB</td><td>278.0 MB</td></tr>
+            <tr><th>Load to ready, saved model</th><td>about 1.53 s</td><td>1.80–1.86 s</td></tr>
+            <tr><th>Raw load</th><td>1.44 s</td><td>1.17 s</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <ul class="plain">
+        <li>These are provisional: Low Power Mode was on and the Mac was doing other work. The speeds are the range of two runs, each the median of five alternating rounds.</li>
+        <li>Run alone instead of taking turns, WebLLM's lead in reading is larger: Pulse is at 0.76 to 0.90× of its speed.</li>
+        <li>Asking again about the same 2,000-token prompt is much quicker, because Pulse keeps what it has read: the first token took 14 ms in the latest run, against about 1.4 s before this was added. New prompts got no faster.</li>
+        <li>The small download skips the model's separate output layer. That makes its next-word prediction a little worse: perplexity is 1.9 to 6.1% higher on four text samples.</li>
+        <li>Tested with one model on one machine. Safari has not been tested by hand, and no other GPU has been tried.</li>
+      </ul>
+      <p class="note">Sources: <a href="https://github.com/max-pantom/plasma/blob/main/docs/step-2-report.md">step 2 report</a> and the prompt-reuse log in the repository.</p>
+    </section>
+
+    <section id="use">
+      <h2><span class="n">04</span>Use it in your app</h2>
+      <p>Pulse is plain files: a WebAssembly module, two small JavaScript files and the GPU kernels. Build them with <code>scripts/deploy-pulse-demo.sh --build-only</code>, serve the folder, and keep its layout.</p>
+      <div class="win snippet">
+        <div class="win-bar"><span class="win-title">app.js</span></div>
+        <pre tabindex="0" aria-label="Code sample"><code id="snippet">import { load } from "./pulse-wasm/js/pulse.js";
+
+const engine = await load({
+  wasmUrl: "pulse.wasm",
+  tokenizerUrl: "vocab/qwen2.5.tokenizer.json",
+  kernelsUrl: "vein/kernels/manifest.json",
+  modelUrl: "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_0.gguf",
+  onProgress: ({ stage, loaded, total }) =&gt; console.log(stage, loaded, total),
+  onDeviceLost: error =&gt; console.error(error.message),
+});
+
+const stop = new AbortController(); // stop.abort() ends the answer
+const result = await engine.generate({
+  messages: [{ role: "user", content: "What is the capital of France?" }],
+  maxTokens: 64,
+  temperature: 0,
+  signal: stop.signal,
+  onToken: ({ text }) =&gt; console.log(text),
+});
+console.log(result.text, result.finishReason, result.stats);
+engine.unload();</code></pre>
+      </div>
+      <p><button id="copy-snippet" class="btn sm" type="button"><span class="ico" data-icon="copy"></span><span class="label">Copy code</span></button>
+        <button id="copy-agents" class="btn sm" type="button"><span class="ico" data-icon="copy"></span><span class="label">Copy page for agents</span></button></p>
+      <p class="note">WebGPU needs HTTPS or localhost. <a href="https://github.com/max-pantom/plasma/blob/main/pulse-wasm/README.md">Engine guide</a>.</p>
+    </section>
+
+    <section id="models">
+      <h2><span class="n">05</span>Models and credits</h2>
+      <p>The models are the Qwen team's work at Alibaba Cloud, published under Apache-2.0 and fetched unchanged from their Hugging Face repositories, at a fixed revision. A model is offered only after it has been run and checked here.</p>
+      <div class="table-scroll" tabindex="0" role="region" aria-label="Models and licences">
+        <table id="licence-table">
+          <thead><tr><th>Model</th><th>Status</th><th>Licence</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <ul class="plain">
+        <li>Tokenizer vocabulary: Qwen 2.5, Apache-2.0 (Alibaba Cloud).</li>
+        <li>Fonts: <a href="fonts/LICENSE-geist-sans.txt">Geist</a> and <a href="fonts/LICENSE-commit-mono.txt">Commit Mono</a>, SIL Open Font License, served from this site.</li>
+        <li>Icons: <a href="https://factory.primitive8.cc/icons">Primitive8 Icon Factory</a>.</li>
+      </ul>
+    </section>
   </div>
-
-  <div id="device-lost" class="notice err" role="alert" hidden>
-    <span class="ico" data-icon="warning"></span>
-    <div class="notice-body">
-      <strong>WebGPU device was lost.</strong>
-      <p id="device-lost-detail">The browser reset the GPU context (for example due to GPU memory pressure or a driver reset). Reload the model to continue.</p>
-    </div>
-    <button id="reload-btn" class="btn" type="button"><span class="ico" data-icon="refresh"></span>Reload</button>
-  </div>
-
-  <div id="error" class="notice err" role="alert" hidden></div>
-
-  <section class="card load-card" aria-label="Model status">
-    <div class="head">
-      <div class="status-line">
-        <span class="ico" data-icon="download"></span>
-        <span id="load-stage" class="status-text">Checking WebGPU…</span>
-      </div>
-      <div class="row">
-        <span id="load-detail" class="muted mono"></span>
-        <button id="clear-cache" class="btn ghost sm" type="button" hidden><span class="ico" data-icon="trash"></span>Clear cache</button>
-      </div>
-    </div>
-    <div class="progress-track" role="progressbar" id="progress-bar" aria-label="Model load progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-      <div class="progress-fill" id="progress-fill"></div>
-    </div>
-    <div class="meta-line muted" id="adapter-line">Model: Qwen2.5-0.5B-Instruct (Q4_0, Apache-2.0) · about 284 MB of weights, fetched from Hugging Face and cached in your browser</div>
-  </section>
-
-  <section class="stats" aria-label="Metrics">
-    <div class="stat"><span class="k">Tokens / sec</span><span class="v" id="s-tps">–</span></div>
-    <div class="stat"><span class="k">Time to first token</span><span class="v" id="s-ttft">–</span></div>
-    <div class="stat"><span class="k">Load time</span><span class="v" id="s-load">–</span></div>
-    <div class="stat"><span class="k">Download size</span><span class="v" id="s-size">–</span></div>
-  </section>
-
-  <section class="card output-card" aria-label="Response">
-    <div class="head">
-      <h2>Output</h2>
-      <div class="row">
-        <span id="run-note" class="muted"></span>
-        <button id="copy" class="btn ghost sm" type="button" disabled><span class="ico" data-icon="copy"></span>Copy</button>
-        <button id="clear" class="btn ghost sm" type="button" disabled><span class="ico" data-icon="trash"></span>Clear</button>
-      </div>
-    </div>
-    <div id="transcript" class="transcript" aria-live="polite" tabindex="0">
-      <p class="placeholder">Ask a question below to start streaming tokens.</p>
-    </div>
-  </section>
-
-  <section class="card prompt-card" aria-label="Prompt">
-    <label class="field" for="prompt">
-      <span class="lbl">Prompt</span>
-      <textarea id="prompt" rows="3" placeholder="Ask Qwen2.5-0.5B-Instruct anything…" spellcheck="true"></textarea>
-    </label>
-
-    <div class="row samples-row">
-      <button class="btn sm" type="button" data-sample="webgpu">Explain WebGPU</button>
-      <button class="btn sm" type="button" data-sample="haiku">Write a haiku</button>
-      <button class="btn sm" type="button" data-sample="code">FizzBuzz in Blood</button>
-      <span class="grow"></span>
-      <span class="hint muted">Enter to send · Shift+Enter newline · Esc stop</span>
-    </div>
-
-    <details class="settings">
-      <summary><span class="ico" data-icon="settings"></span>Sampling parameters</summary>
-      <div class="controls">
-        <label class="field">
-          <span class="lbl">Temperature (0 = greedy)</span>
-          <input id="p-temp" type="number" min="0" max="2" step="0.1" value="0.7">
-        </label>
-        <label class="field">
-          <span class="lbl">Top-p</span>
-          <input id="p-topp" type="number" min="0" max="1" step="0.05" value="0.8">
-        </label>
-        <label class="field">
-          <span class="lbl">Max tokens</span>
-          <input id="p-max" type="number" min="1" max="2048" step="16" value="256">
-        </label>
-        <label class="field">
-          <span class="lbl">Seed</span>
-          <input id="p-seed" type="number" min="0" step="1" value="42">
-        </label>
-      </div>
-    </details>
-
-    <div class="row actions-row">
-      <span class="grow"></span>
-      <button id="stop" class="btn" type="button" disabled><span class="ico" data-icon="stop"></span>Stop</button>
-      <button id="send" class="btn primary" type="button" disabled><span class="ico" data-icon="send"></span>Generate</button>
-    </div>
-  </section>
-
-  <footer>
-    <p>Model: <a href="https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF">Qwen2.5-0.5B-Instruct Q4_0</a> (Apache-2.0, Alibaba Cloud), loaded directly from Hugging Face and cached in your browser. Icons: <a href="https://factory.primitive8.cc/icons">Primitive8 Icon Factory</a>. Source: <a href="https://github.com/max-pantom/plasma">plasma</a>. All metrics shown are measured in this browser tab on this device.</p>
-  </footer>
 </main>
+
+<footer>
+  <p><span>Pulse, by Primitive 8</span><a href="https://github.com/max-pantom/plasma">Source</a><a href="llms.txt">llms.txt</a></p>
+</footer>
+
+<dialog id="confirm" class="win" aria-labelledby="confirm-title">
+  <div class="win-bar"><span class="win-title" id="confirm-title"></span></div>
+  <form method="dialog" class="panel-body">
+    <div id="confirm-text"></div>
+    <div class="dialog-actions">
+      <button class="btn" value="no" autofocus>Not now</button>
+      <button class="btn primary" value="yes" id="confirm-yes"></button>
+    </div>
+  </form>
+</dialog>
+<p id="sr" class="sr-only" role="status" aria-live="polite"></p>
 
 <script type="module" src="app.js"></script>
 </body>
