@@ -3,20 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<title>Pulse by Primitive 8: language models that run in your browser</title>
-<meta name="description" content="Chat with a language model that runs on your own GPU, inside the browser. Your prompts and answers never leave your device. No account, no server.">
-<meta name="color-scheme" content="light dark">
-<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
-<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1d1d1d">
+<title>Plasma: run a language model in your browser</title>
+<meta name="description" content="Pulse runs language models in your browser with WebGPU. Learn how Cell, Pulse, Vein and Capillary work, with diagrams and benchmarks.">
+<meta name="theme-color" content="#d61c3a">
+<link rel="canonical" href="https://pulse.primitive8.cc/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Pulse by Primitive 8">
-<meta property="og:title" content="A language model, running on your own GPU">
-<meta property="og:description" content="Pulse runs language models inside the browser. What you type stays on your device.">
-<meta property="og:url" content="https://plasma-pulse-demo.pages.dev/">
-<meta property="og:image" content="https://plasma-pulse-demo.pages.dev/og.png">
+<meta property="og:title" content="Plasma: run a language model in your browser">
+<meta property="og:description" content="Pulse runs language models in your browser with WebGPU. Learn how Cell, Pulse, Vein and Capillary work, with diagrams and benchmarks.">
+<meta property="og:url" content="https://pulse.primitive8.cc/">
+<meta property="og:image" content="https://pulse.primitive8.cc/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Pulse by Primitive 8: an isometric block, a model file, beside the words A language model, running on your own GPU.">
+<meta property="og:image:alt" content="Plasma: isometric blocks for Cell, Pulse, Capillary and Vein beside measured results.">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -27,22 +26,14 @@
 <script src="boot.js"></script>
 </head>
 <body>
-<a class="skip" href="#app">Skip to the chat</a>
+<a class="skip" href="#main">Skip to content</a>
 
 <header class="menubar">
-  <a class="brand" href="#top">
-    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><polyline points="1,9 4.5,9 6,3.5 9.5,13 11,6.5 12,9 15,9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/></svg>
-    <b>Pulse</b><span class="by">by Primitive 8</span>
-  </a>
-  <nav class="menu" aria-label="Page">
-    <a href="#how">How it works</a>
-    <a href="#private">Privacy</a>
-    <a href="#measured">Measured</a>
-    <a href="#use">Use it</a>
-    <a data-source="" hidden>Source</a>
-  </nav>
+  <a class="brand" href="./"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 14.5 5v6L8 14.5 1.5 11V5ZM1.5 5 8 8.5 14.5 5M8 8.5v6" fill="none" stroke="currentColor" stroke-width="1.25"/></svg><b>Pulse</b><span class="by">by Primitive 8</span></a>
+  <nav class="menu" aria-label="Pages"><a href="./" aria-current=page>Overview</a><a href="cell.html">Cell</a><a href="pulse.html">Pulse</a><a href="vein.html">Vein</a><a href="capillary.html">Capillary</a><a href="#developers">Install</a><a data-source="" hidden>Source</a></nav>
   <div class="tools">
-    <button id="theme" class="menu-btn" type="button" aria-label="Switch colour theme"><span class="ico"></span></button>
+    <button class="menu-btn sections-btn" type="button" popovertarget="sections">Contents</button>
+    <button id="theme" class="menu-btn" type="button"><i class="swatch" aria-hidden="true"></i><span class="label">Blood</span></button>
     <button class="menu-btn" type="button" popovertarget="display" aria-label="Display and accessibility"><span class="ico" data-icon="accessibility"></span><span class="label">Display</span></button>
   </div>
 </header>
@@ -50,6 +41,13 @@
 <div id="display" popover class="win panel" aria-label="Display and accessibility">
   <div class="win-bar"><span class="win-title">Display</span></div>
   <div class="panel-body">
+    <fieldset class="themes">
+      <legend>Theme</legend>
+      <label style="--sw:#d61c3a"><input type="radio" name="pref-theme" value="blood"><i aria-hidden="true"></i>Blood</label>
+      <label style="--sw:#ffffff"><input type="radio" name="pref-theme" value="light"><i aria-hidden="true"></i>Light</label>
+      <label style="--sw:#151011"><input type="radio" name="pref-theme" value="dark"><i aria-hidden="true"></i>Dark</label>
+      <label style="--sw:#fb3b20"><input type="radio" name="pref-theme" value="flame"><i aria-hidden="true"></i>Flame</label>
+    </fieldset>
     <label class="chk"><input type="checkbox" id="pref-motion"> Reduce motion</label>
     <label class="chk"><input type="checkbox" id="pref-font"> Monospace text</label>
     <fieldset class="seg">
@@ -58,29 +56,26 @@
       <label><input type="radio" name="pref-text" value="1"><span>Large</span></label>
       <label><input type="radio" name="pref-text" value="2"><span>Larger</span></label>
     </fieldset>
-    <nav class="panel-nav" aria-label="Jump to">
-      <a href="#how">How it works</a><a href="#private">Privacy</a><a href="#measured">Measured</a><a href="#use">Use it</a><a data-source="" hidden>Source</a>
-    </nav>
   </div>
 </div>
 
-<nav class="rail" aria-label="Contents">
-  <ol>
-    <li><a href="#top"><i></i><span>Chat</span></a></li>
-    <li><a href="#how"><i></i><span>How it works</span></a></li>
-    <li><a href="#private"><i></i><span>Privacy</span></a></li>
-    <li><a href="#measured"><i></i><span>Measured</span></a></li>
-    <li><a href="#use"><i></i><span>Use it</span></a></li>
-    <li><a href="#models"><i></i><span>Models</span></a></li>
-  </ol>
-</nav>
+<div id="sections" popover class="win panel" aria-label="Contents">
+  <div class="win-bar"><span class="win-title">Contents</span></div>
+  <nav class="panel-body panel-nav"><a href="#top">Chat</a><a href="#parts">The four parts</a><a href="#cell">Cell</a><a href="#compare">Against WebLLM</a><a href="#token">One reply</a><a href="#kv">KV-cache</a><a href="#browser">In the browser</a><a href="#models">Models</a><a href="#developers">Install</a><span class="pages"><a href="./" aria-current=page>Overview</a><a href="cell.html">Cell</a><a href="pulse.html">Pulse</a><a href="vein.html">Vein</a><a href="capillary.html">Capillary</a><a href="#developers">Install</a></span></nav>
+</div>
 
-<main id="top">
-  <section class="hero">
-    <h1>A language model, running on your own GPU.</h1>
-    <p>Download it once, then chat. <span>Your prompts and answers never leave this device.</span></p>
+<nav class="rail" aria-label="Contents"><ol><li><a href="#top"><i></i><span>Chat</span></a></li><li><a href="#parts"><i></i><span>The four parts</span></a></li><li><a href="#cell"><i></i><span>Cell</span></a></li><li><a href="#compare"><i></i><span>Against WebLLM</span></a></li><li><a href="#token"><i></i><span>One reply</span></a></li><li><a href="#kv"><i></i><span>KV-cache</span></a></li><li><a href="#browser"><i></i><span>In the browser</span></a></li><li><a href="#models"><i></i><span>Models</span></a></li><li><a href="#developers"><i></i><span>Install</span></a></li></ol></nav>
+
+<main id="main" tabindex="-1">
+  <section class="hero" id="top">
+    <h1>Run a language model in your browser</h1>
+    <p>Pulse is an engine that loads a language model and runs it on your computer's graphics chip with WebGPU. Cell turns text into tokens, Vein holds the GPU programs and Capillary connects them to the browser. Your prompts and answers stay on this device.</p>
+    <ul class="badges" aria-label="Measured results, details below">
+      <li><a href="#cell"><b><span data-v="cell.speedup">—</span></b> Cell tokenizing speed against JavaScript tokenizers (WebAssembly, Node 22)</a></li>
+      <li><a href="#compare"><b><span data-v="pulse.speed">—</span></b> generation speed against WebLLM</a></li>
+      <li><a href="#compare"><b><span data-v="pulse.memory">—</span></b> peak memory against WebLLM</a></li>
+    </ul>
   </section>
-
   <section class="win app" id="app" data-view="chat" aria-label="Chat with a model on your device">
     <div class="win-bar">
       <span class="win-title">Pulse</span>
@@ -178,156 +173,82 @@
 
   <noscript><p class="noscript">Pulse needs JavaScript and WebGPU to run a model.</p></noscript>
 
-  <div class="column">
-    <section id="how">
-      <h2><span class="n">01</span>How it works</h2>
-      <p>A model file is billions of numbers. Answering means multiplying them together, once for every word piece it writes. Your computer already has a chip built for that. Pulse puts the model on it, from an ordinary web page.</p>
-      <figure class="fig blue">
-        <div class="frame" data-fig="stack"></div>
-        <figcaption><span class="cap-no">FIG.001</span>Text goes down the stack and comes back up, one token at a time. Point at it, or tap, to pull it apart.</figcaption>
-      </figure>
-      <ul class="plain">
-        <li><b>Cell</b>, the tokenizer, cuts your text into the pieces the model reads.</li>
-        <li><b>Pulse</b>, the engine, loads the model and plans each step. It is written in Blood and compiled to WebAssembly.</li>
-        <li><b>Capillary</b>, a thin JavaScript bridge, carries those plans to WebGPU.</li>
-        <li><b>Vein</b>, the GPU layer, is hand-written WGSL that does the arithmetic on your graphics chip.</li>
-      </ul>
-    </section>
+  <noscript><p class="noscript">This page needs JavaScript and WebGPU to run a model.</p></noscript>
+  <div class="column page-body">
+<section id="parts">
+<h2><span class="n">01</span>The four parts</h2>
+<p>Plasma is made of four parts. Your text passes down through them to the graphics chip, and the reply comes back up. Select a part to read how it works.</p>
+<figure class="diagram"><div class="fig-host" data-fig="stack"></div><figcaption>Arrows show the direction of your text on its way to the GPU.</figcaption></figure>
+</section><section id="cell">
+<h2><span class="n">02</span>Cell: tokenizing speed</h2>
+<p>A language model reads numbers, not text. A tokenizer turns one into the other. Cell is our tokenizer, and compiled to WebAssembly it is faster than the JavaScript tokenizers it was measured against.</p>
+<p class="big"><b><span data-v="cell.speedup">—</span></b> the speed of the next best JavaScript tokenizer, depending on the vocabulary</p>
+<div class="win chart" id="chart-cellWasm" data-chart="cellWasm"><div class="win-bar"><h3 class="win-title">Cell in WebAssembly, measured in Node 22</h3></div>
+<div class="chart-pad"><div class="chart-body"></div><p class="note">Measured in Node 22, not in a browser. Only one JavaScript tokenizer in the test supports the Qwen2.5 vocabulary.</p></div></div>
+<div class="win chart" id="chart-cellNative" data-chart="cellNative"><div class="win-bar"><h3 class="win-title">Native code on one CPU core: Cell is slower</h3></div>
+<div class="chart-pad"><p>Compiled to native code, Cell is slower than the Hugging Face tokenizers library (written in Rust) when that library skips building Python lists. The target was 1.5× faster.</p><div class="chart-body"></div></div></div>
+<p><a class="btn" href="cell.html">How Cell works</a></p>
+</section><section id="compare">
+<h2><span class="n">03</span>Pulse and WebLLM</h2>
+<p>WebLLM is another engine that runs language models in the browser. Pulse generates text faster and uses less memory. It does not read prompts faster, it is not quicker to the first token, and its download is slightly larger.</p>
+<div class="win chart" id="chart-pulse" data-chart="pulse"><div class="win-bar"><h3 class="win-title">Pulse and WebLLM 0.2.89</h3></div>
+<div class="chart-pad"><p>One Apple M4 Mac mini, Chromium 158, both engines running the same 4-bit Qwen2.5 0.5B model. The figures are provisional: Low Power Mode was on and the machine was shared. No other graphics chip has been measured.</p><div class="chart-body"></div><p class="note">Generation speed was measured at engine commit 0782706, which used a separate 8-bit output layer. The other figures were measured at commit 58c9823. Where two runs differ, the hatched part of a bar shows the spread.</p></div></div>
+</section><section id="token">
+<h2><span class="n">04</span>How a reply is generated</h2>
+<p>A model produces a reply one token at a time. A token is a word or a piece of a word. Steps 3 to 6 repeat until the model produces its end marker or reaches the length limit.</p>
+<figure class="diagram"><div class="fig-host" data-fig="loop"></div><figcaption>Follow the arrows from top to bottom, then round the loop on the right.</figcaption></figure>
+<p><a class="btn" href="pulse.html#how">The steps in detail</a></p>
+</section><section id="kv">
+<h2><span class="n">05</span>KV-cache</h2>
+<p>For every token the model processes, each layer computes two sets of numbers, called keys and values. Later tokens need them, so Pulse keeps them on the GPU in the KV-cache.</p>
+<p>When a new request begins with the same tokens as the last one, as a continuing chat does, the keys and values for that part are already there. Pulse computes only the new tokens.</p>
+<figure class="diagram"><div class="fig-host" data-fig="kv"></div><figcaption>Faded tokens are reused. Solid tokens are computed.</figcaption></figure>
+<p class="note">A request that shares nothing with the previous one is not faster.</p>
+</section><section id="browser">
+<h2><span class="n">06</span>Running in the browser</h2>
+<p>There is no server that runs the model. The page downloads the model file once from Hugging Face, saves it in the browser, and does all the computing on your GPU.</p>
+<figure class="diagram"><div class="fig-host" data-fig="browser"></div><figcaption>What is downloaded, and what runs where.</figcaption></figure>
+<ul class="plain"><li>No analytics or trackers. The only other site the page contacts is Hugging Face, for the model file.</li><li>Saving a KV-cache to disk is off unless a developer turns it on.</li><li>You can delete a saved model from the model list.</li><li>Speeds were measured in Chromium. Pulse also answered in Safari on the same Mac. Phones have not been measured.</li></ul>
+</section><section id="models">
+<h2><span class="n">07</span>Models</h2>
+<p>Pulse is an engine, and the model is a file it loads. Today it loads 4-bit (Q4_0) GGUF files of the <code>qwen2</code> architecture that use the Qwen2.5 vocabulary and chat format. Other architectures and formats are not supported.</p>
+<p>This page lists a model only after it has been run and checked with Pulse.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Models offered"><table id="licence-table"><thead><tr><th>Model</th><th>Download</th><th>Licence</th></tr></thead><tbody></tbody></table></div>
+<p class="note">The model and vocabulary are by the Qwen team at Alibaba Cloud, fetched unchanged from Hugging Face at a fixed revision. Fonts: <a href="fonts/LICENSE-geist-sans.txt">Geist</a> and <a href="fonts/LICENSE-commit-mono.txt">Commit Mono</a>, SIL Open Font License, served from this site.</p>
+</section><section id="developers">
+<h2><span class="n">08</span>Use it in your own page</h2>
+<h3 class="sub">Pulse</h3>
+<div data-install="pulse"></div>
+<div class="win snippet"><div class="win-bar"><span class="win-title">Pulse</span></div>
+<pre tabindex="0" aria-label="JavaScript example"><code data-lang="JavaScript">import { Pulse } from "@primitive8/pulse";
 
-    <section id="private">
-      <h2><span class="n">02</span>What stays on your device</h2>
-      <p>Everything you type and everything the model writes. There is no server to send it to: the model is here. This page has no analytics, no trackers and no third-party scripts or fonts.</p>
-      <figure class="fig green">
-        <div class="frame" data-fig="device"></div>
-        <figcaption><span class="cap-no">FIG.002</span>The only thing that comes in from outside is the model file.</figcaption>
-      </figure>
-      <ul class="plain">
-        <li>The model comes from Hugging Face, and only after you press download. Hugging Face sees that request, with your IP address, like any download.</li>
-        <li>The browser keeps the file for next time. When it loads a saved copy, it asks Hugging Face whether the file changed. Nothing you wrote goes with that.</li>
-        <li>Chats are not saved. Close the tab and they are gone.</li>
-      </ul>
-    </section>
+if (await Pulse.supported()) {
+  const ai = await Pulse.load("qwen2.5-0.5b", {
+    onProgress: (progress) =&gt; console.log(progress),
+  });
 
-    <section id="measured">
-      <h2><span class="n">03</span>Measured, including the miss</h2>
-      <p>Pulse writes answers faster than <a href="https://github.com/mlc-ai/web-llm">WebLLM</a> and uses less memory. <b>It does not read prompts faster.</b></p>
-      <div class="win chart">
-        <div class="win-bar"><span class="win-title">Pulse and WebLLM, Apple M4</span></div>
-        <div class="chart-body">
-          <p class="legend"><span class="key pulse"></span>Pulse <span class="key other"></span>WebLLM</p>
-          <div class="measure">
-            <h3>Writing, 128-token prompt <span class="verdict">Pulse 1.68 to 1.82× as fast</span></h3>
-            <div class="bar pulse" style="--w:.97"><span>136–140 tok/s</span></div>
-            <div class="bar other" style="--w:.55"><span>77–81</span></div>
-          </div>
-          <div class="measure">
-            <h3>Writing, 512-token prompt <span class="verdict">Pulse 1.86 to 1.89× as fast</span></h3>
-            <div class="bar pulse" style="--w:.91"><span>128–129 tok/s</span></div>
-            <div class="bar other" style="--w:.49"><span>68–70</span></div>
-          </div>
-          <div class="measure miss">
-            <h3>Reading a 128-token prompt <span class="verdict">miss: 0.87 to 0.96×</span></h3>
-            <div class="bar pulse" style="--w:.86"><span>1376–1539 tok/s</span></div>
-            <div class="bar other" style="--w:.97"><span>1586–1608</span></div>
-          </div>
-          <div class="measure miss">
-            <h3>Reading a 512-token prompt <span class="verdict">miss: 0.97 to 1.02×</span></h3>
-            <div class="bar pulse" style="--w:.95"><span>1529–1587 tok/s</span></div>
-            <div class="bar other" style="--w:.96"><span>1557–1579</span></div>
-          </div>
-          <div class="measure">
-            <h3>Peak memory <span class="verdict">Pulse uses 0.58×</span></h3>
-            <div class="bar pulse" style="--w:.56"><span>725 MB</span></div>
-            <div class="bar other" style="--w:.97"><span>1258 MB</span></div>
-          </div>
-        </div>
-      </div>
+  // Stream a reply piece by piece.
+  for await (const word of ai.stream("Explain how a GPU works.")) {
+    output.textContent += word;
+  }
 
-      <p class="note">WebLLM 0.2.89, both running Qwen2.5 0.5B in 4-bit, on <b>one Apple M4 Mac in Chromium 158</b>, 27 December 2026. Pulse answers in Safari on the same Mac, but speeds were measured only in Chromium; no other GPU has been tried.</p>
+  // Or keep a conversation, with a system prompt and a way to stop.
+  const controller = new AbortController();
+  const chat = ai.chat({ system: "Answer in one paragraph." });
+  await chat.send("What is a token?", { maxTokens: 128, signal: controller.signal });
+}</code></pre></div>
+<p class="note">This is the planned package interface. The packages are still being built.</p>
+<h3 class="sub">Cell only</h3>
+<div data-install="cell"></div>
+<div class="win snippet"><div class="win-bar"><span class="win-title">Cell</span></div>
+<pre tabindex="0" aria-label="JavaScript example"><code data-lang="JavaScript">import { Cell } from "@primitive8/cell";
 
-      <details class="more">
-        <summary>All measurements and caveats</summary>
-        <div class="table-scroll" tabindex="0" role="region" aria-label="More measurements">
-          <table>
-            <thead><tr><th>Also measured</th><th>Pulse</th><th>WebLLM</th></tr></thead>
-            <tbody>
-              <tr><th>First token, 128-token prompt (miss)</th><td>83–93 ms</td><td>80–81 ms</td></tr>
-              <tr><th>Engine code, gzipped</th><td>0.30 MB</td><td>3.05 MB</td></tr>
-              <tr><th>Weights downloaded (miss, by 2%)</th><td>284.2 MB</td><td>278.0 MB</td></tr>
-              <tr><th>Load to ready, saved model</th><td>about 1.53 s</td><td>1.80–1.86 s</td></tr>
-              <tr><th>Raw load</th><td>1.44 s</td><td>1.17 s</td></tr>
-            </tbody>
-          </table>
-        </div>
-
-        <ul class="plain">
-          <li>These are provisional: Low Power Mode was on and the Mac was doing other work. The speeds are the range of two runs, each the median of five alternating rounds.</li>
-          <li>Run alone instead of taking turns, WebLLM's lead in reading is larger: Pulse is at 0.76 to 0.90× of its speed.</li>
-          <li>Asking again about the same 2,000-token prompt is much quicker, because Pulse keeps what it has read: the first token took 14 ms in the latest run, against about 1.4 s before this was added. New prompts got no faster.</li>
-          <li>The small download skips the model's separate output layer. That makes its next-word prediction a little worse: perplexity is 1.9 to 6.1% higher on four text samples.</li>
-                </ul>
-        <p class="note" data-source="" hidden>Sources: <a data-source="/blob/main/docs/step-2-report.md" hidden>step 2 report</a> and the prompt-reuse log in the repository.</p>
-      </details>
-    </section>
-
-    <section id="use">
-      <h2><span class="n">04</span>Use it in your app</h2>
-      <p>Pulse is plain files: a WebAssembly module, two small JavaScript files and the GPU kernels. Serve them from your own site and keep the folder layout. <span data-source="" hidden>Build them with <code>scripts/deploy-pulse-demo.sh --build-only</code>.</span> <span data-no-source>The source is not published yet.</span></p>
-      <div class="win snippet">
-        <div class="win-bar"><span class="win-title">app.js</span></div>
-        <pre tabindex="0" aria-label="Code sample"><code id="snippet">import { load } from "./pulse-wasm/js/pulse.js";
-
-const repo = "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF";
-const revision = "9217f5db79a29953eb74d5343926648285ec7e67";
-const file = "qwen2.5-0.5b-instruct-q4_0.gguf";
-
-const engine = await load({
-  wasmUrl: "pulse.wasm",
-  tokenizerUrl: "vocab/qwen2.5.tokenizer.json",
-  kernelsUrl: "vein/kernels/manifest.json",
-  modelUrl: `${repo}/resolve/${revision}/${file}`,
-  onProgress: ({ stage, loaded, total }) =&gt; console.log(stage, loaded, total),
-  onDeviceLost: error =&gt; console.error(error.message),
-});
-
-const stop = new AbortController(); // stop.abort() ends the answer
-const result = await engine.generate({
-  messages: [{ role: "user", content: "What is the capital of France?" }],
-  maxTokens: 64,
-  temperature: 0,
-  signal: stop.signal,
-  onToken: ({ text }) =&gt; console.log(text),
-});
-console.log(result.text, result.finishReason, result.stats);
-engine.unload();</code></pre>
-      </div>
-      <p><button id="copy-snippet" class="btn sm" type="button"><span class="ico" data-icon="copy"></span><span class="label">Copy code</span></button>
-        <button id="copy-agents" class="btn sm" type="button"><span class="ico" data-icon="copy"></span><span class="label">Copy page for agents</span></button></p>
-      <p class="note">WebGPU needs HTTPS or localhost. <a data-source="/blob/main/pulse-wasm/README.md" hidden>Engine guide</a></p>
-    </section>
-
-    <section id="models">
-      <h2><span class="n">05</span>Models and credits</h2>
-      <p>The models are the Qwen team's work at Alibaba Cloud, published under Apache-2.0 and fetched unchanged from their Hugging Face repositories, at a fixed revision. A model is offered only after it has been tested with Pulse.</p>
-      <div class="table-scroll" tabindex="0" role="region" aria-label="Models and licences">
-        <table id="licence-table">
-          <thead><tr><th>Model</th><th>Status</th><th>Licence</th></tr></thead>
-          <tbody></tbody>
-        </table>
-      </div>
-      <ul class="plain">
-        <li>Tokenizer vocabulary: Qwen 2.5, Apache-2.0 (Alibaba Cloud).</li>
-        <li>Fonts: <a href="fonts/LICENSE-geist-sans.txt">Geist</a> and <a href="fonts/LICENSE-commit-mono.txt">Commit Mono</a>, SIL Open Font License, served from this site.</li>
-        <li>Icons: <a href="https://factory.primitive8.cc/icons">Primitive8 Icon Factory</a>.</li>
-      </ul>
-    </section>
+const cell = await Cell.load(name);   // name: the vocabulary to load
+const tokens = cell.count("How many tokens is this sentence?");</code></pre></div>
+<p class="note">This is the planned package interface. The packages are still being built.</p>
+<p>You need a browser with WebGPU. <a href="pulse.html#use">The Pulse page</a> shows how to call the engine from the source today.</p>
+</section>
   </div>
-</main>
-
-<footer>
-  <p><span>Pulse, by Primitive 8</span><a data-source="" hidden>Source</a><a href="llms.txt">llms.txt</a></p>
-</footer>
-
 <dialog id="confirm" class="win" aria-labelledby="confirm-title">
   <div class="win-bar"><span class="win-title" id="confirm-title"></span></div>
   <form method="dialog" class="panel-body">
@@ -338,8 +259,14 @@ engine.unload();</code></pre>
     </div>
   </form>
 </dialog>
-<p id="sr" class="sr-only" role="status" aria-live="polite"></p>
 
+</main>
+
+<footer>
+  <p><span>Pulse is made by <a href="https://primitive8.cc">Primitive 8</a>.</span> <span>Written in <a href="https://blood-lang.org">Blood</a>.</span></p>
+  <p><a href="https://primitive8.cc">primitive8.cc</a><a href="https://icons.primitive8.cc">Icons</a><a href="https://wish.primitive8.cc">Wish</a><a href="https://pass.primitive8.cc">Pass</a><a href="https://yap.primitive8.cc">Yap</a><a href="llms.txt">llms.txt</a></p>
+</footer>
+<p id="sr" class="sr-only" role="status" aria-live="polite"></p>
 <script type="module" src="app.js"></script>
 </body>
 </html>

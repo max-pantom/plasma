@@ -1,0 +1,984 @@
+{
+ "schemaVersion": 1,
+ "updated": "2026-12-29",
+ "about": "Plasma / Pulse launch site benchmark data. Every number shown on the site is read from this file. Sources are paths in max-pantom/plasma at main 2071bb3 unless noted.",
+ "hardware": {
+  "machine": "base Mac mini, Apple M4",
+  "memoryGB": 16,
+  "os": "macOS 27.0.1",
+  "browser": "Chromium (Playwright's Chromium 158 for step 2)"
+ },
+ "groups": {
+  "pulse": {
+   "title": "Pulse vs WebLLM",
+   "rival": "WebLLM 0.2.89 (Qwen2.5-0.5B-Instruct-q4f16_1-MLC)",
+   "model": "Qwen2.5-0.5B-Instruct, tied 4-bit qwen2.5-0.5b-instruct-q4_0",
+   "commit": "58c9823",
+   "date": "2026-12-27",
+   "provisional": true,
+   "provisionalReason": "Low Power Mode on, shared machine",
+   "metrics": [
+    {
+     "id": "pulse.decode.p128",
+     "label": "Generation speed, 128-token prompt",
+     "unit": "tok/s",
+     "ratio": {
+      "value": 1.64
+     },
+     "lowerIsBetter": false,
+     "goal": ">= 1.2x",
+     "result": "met",
+     "display": {
+      "ratio": "1.64×"
+     },
+     "sources": [
+      "docs/step-2-decode.md"
+     ],
+     "plasma": 132.8,
+     "rivalValue": 81.2,
+     "commit": "0782706",
+     "outputHead": "separate 8-bit (Q8_0)"
+    },
+    {
+     "id": "pulse.decode.p512",
+     "label": "Generation speed, 512-token prompt",
+     "unit": "tok/s",
+     "ratio": {
+      "value": 1.74
+     },
+     "lowerIsBetter": false,
+     "goal": ">= 1.2x",
+     "result": "met",
+     "display": {
+      "ratio": "1.74×"
+     },
+     "sources": [
+      "docs/step-2-decode.md"
+     ],
+     "plasma": 122.8,
+     "rivalValue": 70.4,
+     "commit": "0782706",
+     "outputHead": "separate 8-bit (Q8_0)"
+    },
+    {
+     "id": "pulse.decode.live",
+     "label": "Live generation speed on M4 Mac mini",
+     "unit": "tok/s",
+     "result": "todo",
+     "display": {
+      "plasma": "TODO"
+     },
+     "notes": "Brief says 88–125 tok/s live; not found in the repo. Locked decode figures are 128.1–139.5 tok/s. Do not display until sourced.",
+     "sources": []
+    },
+    {
+     "id": "pulse.prefill.p128",
+     "label": "Prompt reading (prefill), 128 tokens",
+     "unit": "tok/s",
+     "runs": [
+      {
+       "plasma": 1376,
+       "rival": 1586,
+       "ratio": 0.87
+      },
+      {
+       "plasma": 1539,
+       "rival": 1608,
+       "ratio": 0.96
+      }
+     ],
+     "ratio": {
+      "min": 0.87,
+      "max": 0.96
+     },
+     "lowerIsBetter": false,
+     "goal": ">= 1.2x",
+     "result": "missed",
+     "display": {
+      "ratio": "0.87–0.96×"
+     },
+     "sources": [
+      "docs/step-2-report.md"
+     ]
+    },
+    {
+     "id": "pulse.prefill.p512",
+     "label": "Prompt reading (prefill), 512 tokens",
+     "unit": "tok/s",
+     "runs": [
+      {
+       "plasma": 1529,
+       "rival": 1579,
+       "ratio": 0.97
+      },
+      {
+       "plasma": 1587,
+       "rival": 1557,
+       "ratio": 1.02
+      }
+     ],
+     "ratio": {
+      "min": 0.97,
+      "max": 1.02
+     },
+     "lowerIsBetter": false,
+     "goal": ">= 1.2x",
+     "result": "missed",
+     "display": {
+      "ratio": "0.97–1.02×"
+     },
+     "sources": [
+      "docs/step-2-report.md"
+     ]
+    },
+    {
+     "id": "pulse.prefill.overall",
+     "label": "Prompt reading (prefill), both lengths",
+     "unit": "x",
+     "ratio": {
+      "min": 0.87,
+      "max": 1.02
+     },
+     "result": "missed",
+     "display": {
+      "ratio": "0.87–1.02×"
+     },
+     "notes": "About 94% of prefill GPU time is 4-bit matmul with f32 activations; WebLLM uses f16. Alone instead of alternating: 0.82–0.89x at 128, 0.76–0.90x at 512.",
+     "sources": [
+      "docs/step-2-report.md",
+      "README.md"
+     ]
+    },
+    {
+     "id": "pulse.ttft.p128",
+     "label": "Time to first token, 128 tokens",
+     "unit": "ms",
+     "runs": [
+      {
+       "plasma": 93,
+       "rival": 81,
+       "ratio": 1.15
+      },
+      {
+       "plasma": 83,
+       "rival": 80,
+       "ratio": 1.05
+      }
+     ],
+     "ratio": {
+      "min": 1.05,
+      "max": 1.15
+     },
+     "lowerIsBetter": true,
+     "goal": "<= 0.8x",
+     "result": "missed",
+     "display": {
+      "ratio": "1.05–1.15×"
+     },
+     "sources": [
+      "docs/step-2-report.md"
+     ]
+    },
+    {
+     "id": "pulse.memory",
+     "label": "Peak memory",
+     "unit": "MB",
+     "runs": [
+      {
+       "plasma": 725,
+       "rival": 1258
+      },
+      {
+       "plasma": 723,
+       "rival": 1257
+      }
+     ],
+     "plasma": 725.1,
+     "rivalValue": 1258.4,
+     "ratio": {
+      "value": 0.58
+     },
+     "lowerIsBetter": true,
+     "goal": "<= 0.8x",
+     "result": "met",
+     "display": {
+      "plasma": "725 MB",
+      "rival": "1,258 MB",
+      "ratio": "0.58×"
+     },
+     "notes": "run1.json memory.peakMB 725.1 vs 1258.4. Brief rounds to about 720 vs 1,257.",
+     "sources": [
+      "docs/step-2-report.md",
+      "docs/step-2-results/run1.json"
+     ]
+    },
+    {
+     "id": "pulse.engine",
+     "label": "Engine size, gzip",
+     "unit": "MB",
+     "plasmaBytes": 303830,
+     "rivalBytes": 3053129,
+     "plasma": 0.3,
+     "rivalValue": 3.05,
+     "lowerIsBetter": true,
+     "goal": "<= 1 MB",
+     "result": "met",
+     "display": {
+      "plasma": "0.30 MB",
+      "rival": "3.05 MB"
+     },
+     "sources": [
+      "docs/step-2-results/run1.json",
+      "docs/step-2-report.md"
+     ]
+    },
+    {
+     "id": "pulse.download",
+     "label": "Model download",
+     "unit": "MB",
+     "plasma": 284.2,
+     "plasmaBytes": 284168704,
+     "rivalValue": 278,
+     "weightsBytes": 278139392,
+     "lowerIsBetter": true,
+     "goal": "no larger",
+     "result": "missed by 2%",
+     "display": {
+      "plasma": "284.2 MB",
+      "rival": "278.0 MB",
+      "weights": "278.1 MB"
+     },
+     "notes": "Extra is mostly the 5,947,744-byte GGUF header (tokenizer tables Pulse does not use).",
+     "sources": [
+      "docs/step-2-tied-model.md",
+      "docs/step-2-report.md"
+     ]
+    },
+    {
+     "id": "pulse.loadReady",
+     "label": "Load to ready",
+     "unit": "s",
+     "runs": [
+      {
+       "plasma": 1.53,
+       "rival": 1.8
+      },
+      {
+       "plasma": 1.53,
+       "rival": 1.86
+      }
+     ],
+     "lowerIsBetter": true,
+     "result": "info",
+     "sources": [
+      "docs/step-2-report.md"
+     ]
+    },
+    {
+     "id": "pulse.tied",
+     "label": "Tied 4-bit output",
+     "savedMB": 144.64,
+     "savedBytes": 144643072,
+     "fullFileBytes": 428730208,
+     "downloadTiedBytes": 284168704,
+     "pplCost": "1.9% to 6.1%",
+     "display": {
+      "saved_mb": "144.64 MB",
+      "ppl_cost": "1.9% to 6.1%"
+     },
+     "notes": "Tied output raises perplexity vs the separate 8-bit output on all four samples.",
+     "sources": [
+      "docs/step-2-tied-model.md",
+      "docs/step-2-quality.md",
+      "docs/step-2-report.md"
+     ],
+     "headerBytes": 5947744
+    },
+    {
+     "id": "pulse.weights.gpu",
+     "label": "Weights on GPU (tied)",
+     "unit": "bytes",
+     "plasma": 278139392,
+     "allGpuBuffersContext4096": 390480896,
+     "sources": [
+      "docs/step-2-tied-model.md"
+     ]
+    }
+   ]
+  },
+  "quality": {
+   "title": "Quality vs WebLLM",
+   "rival": "WebLLM 0.2.89",
+   "metrics": [
+    {
+     "id": "pulse.quality.ppl.wikitext2",
+     "label": "English perplexity (WikiText-2)",
+     "unit": "ppl",
+     "plasma": 21.49,
+     "rivalValue": 22.17,
+     "fp16Reference": 18.27,
+     "eightBitOutput": 20.6,
+     "lowerIsBetter": true,
+     "result": "info",
+     "display": {
+      "plasma": "21.49",
+      "rival": "22.17"
+     },
+     "sources": [
+      "docs/step-2-quality-webllm.md"
+     ]
+    },
+    {
+     "id": "pulse.quality.ppl.python",
+     "label": "Python perplexity (MBPP)",
+     "unit": "ppl",
+     "plasma": 3.63,
+     "rivalValue": 3.62,
+     "fp16Reference": 3.34,
+     "lowerIsBetter": true,
+     "result": "info",
+     "notes": "No difference (-0.4%, interval -6.4% to +5.0%).",
+     "sources": [
+      "docs/step-2-quality-webllm.md"
+     ]
+    },
+    {
+     "id": "pulse.quality.ppl.spanish",
+     "label": "Spanish perplexity (FLORES)",
+     "unit": "ppl",
+     "plasma": 17.43,
+     "rivalValue": 19.28,
+     "fp16Reference": 14.22,
+     "lowerIsBetter": true,
+     "result": "info",
+     "sources": [
+      "docs/step-2-quality-webllm.md"
+     ]
+    },
+    {
+     "id": "pulse.quality.ppl.chinese",
+     "label": "Chinese perplexity (FLORES)",
+     "unit": "ppl",
+     "plasma": 34.4,
+     "rivalValue": 37.67,
+     "fp16Reference": 28.85,
+     "lowerIsBetter": true,
+     "result": "info",
+     "sources": [
+      "docs/step-2-quality-webllm.md"
+     ]
+    },
+    {
+     "id": "pulse.quality.top1.wikitext2",
+     "label": "Next-word match with FP16 (WikiText-2)",
+     "unit": "%",
+     "plasma": 78.2,
+     "rivalValue": 72.6,
+     "eightBitOutput": 82.5,
+     "lowerIsBetter": false,
+     "result": "info",
+     "display": {
+      "plasma": "78.2%",
+      "rival": "72.6%"
+     },
+     "sources": [
+      "docs/step-2-quality-webllm.md"
+     ]
+    },
+    {
+     "id": "pulse.quality.top1.python",
+     "label": "Next-word match with FP16 (Python)",
+     "unit": "%",
+     "plasma": 89,
+     "rivalValue": 84.3,
+     "sources": [
+      "docs/step-2-quality-webllm.md"
+     ]
+    },
+    {
+     "id": "pulse.quality.top1.spanish",
+     "label": "Next-word match with FP16 (Spanish)",
+     "unit": "%",
+     "plasma": 72.5,
+     "rivalValue": 64.3,
+     "sources": [
+      "docs/step-2-quality-webllm.md"
+     ]
+    },
+    {
+     "id": "pulse.quality.top1.chinese",
+     "label": "Next-word match with FP16 (Chinese)",
+     "unit": "%",
+     "plasma": 73.1,
+     "rivalValue": 68.8,
+     "sources": [
+      "docs/step-2-quality-webllm.md"
+     ]
+    },
+    {
+     "id": "pulse.quality.arcEasy",
+     "label": "ARC-Easy",
+     "unit": "correct / 300",
+     "plasma": 193,
+     "rivalValue": 202,
+     "fp16Reference": 221,
+     "result": "info",
+     "notes": "No clear difference.",
+     "sources": [
+      "docs/step-2-quality-webllm.md"
+     ]
+    },
+    {
+     "id": "pulse.quality.chat20",
+     "label": "20 chat answers",
+     "result": "info",
+     "notes": "No win for Pulse: clearly better on 4, clearly worse on 7, no clear direction on 9. One unblinded review, weak evidence.",
+     "sources": [
+      "docs/step-2-quality-webllm.md"
+     ]
+    }
+   ]
+  },
+  "kv": {
+   "title": "Pulse KV-cache reuse",
+   "rival": "Pulse before reuse (baseline at lock 0374ac0)",
+   "status": "merged into main as 2071bb3 on 2026-12-29 06:39 WAT",
+   "provisional": true,
+   "provisionalReason": "Low Power Mode on; machine slower than at baseline",
+   "metrics": [
+    {
+     "id": "kv.repeat2000",
+     "label": "Same 2,000-token prompt again",
+     "unit": "ms",
+     "before": 1405,
+     "after": 14,
+     "lowerIsBetter": true,
+     "display": {
+      "before": "1,405 ms",
+      "after": "14 ms",
+      "speedup": "100.4×"
+     },
+     "otherRuns": {
+      "wishFinalRuns": [
+       10.2,
+       10.8
+      ],
+      "reviewFollowUp": 12
+     },
+     "sources": [
+      ".wish/pulse-kv/wish.md",
+      ".wish/pulse-kv/log.md"
+     ],
+     "speedup": 100.4
+    },
+    {
+     "id": "kv.repeat3900",
+     "label": "Same 3,900-token prompt again",
+     "unit": "ms",
+     "before": 3124,
+     "after": 25,
+     "lowerIsBetter": true,
+     "display": {
+      "before": "3,124 ms",
+      "after": "25 ms",
+      "speedup": "125×"
+     },
+     "sources": [
+      ".wish/pulse-kv/wish.md",
+      ".wish/pulse-kv/log.md"
+     ],
+     "speedup": 125
+    },
+    {
+     "id": "kv.chat",
+     "label": "Continuing a long chat",
+     "unit": "ms",
+     "before": 1631,
+     "after": 65,
+     "lowerIsBetter": true,
+     "display": {
+      "before": "1,631 ms",
+      "after": "65 ms",
+      "speedup": "25.1×"
+     },
+     "sources": [
+      ".wish/pulse-kv/wish.md",
+      ".wish/pulse-kv/log.md"
+     ],
+     "speedup": 25.1
+    },
+    {
+     "id": "kv.disk2000",
+     "label": "Same prompt after reopening the page, disk save on",
+     "unit": "ms",
+     "before": 1280,
+     "after": 122,
+     "lowerIsBetter": true,
+     "display": {
+      "before": "1,280 ms",
+      "after": "122 ms",
+      "speedup": "10.5×"
+     },
+     "sources": [
+      ".wish/pulse-kv/wish.md",
+      ".wish/pulse-kv/log.md"
+     ],
+     "speedup": 10.5
+    },
+    {
+     "id": "kv.new2000",
+     "label": "Brand-new 2,000-token prompt",
+     "unit": "ms",
+     "after": 2164,
+     "lowerIsBetter": true,
+     "result": "not faster",
+     "notes": "Side by side with main: 1,699 vs 1,678 ms. New prompts do not get faster.",
+     "sources": [
+      ".wish/pulse-kv/log.md",
+      "README.md"
+     ]
+    },
+    {
+     "id": "kv.decodeVsMain",
+     "label": "Generation speed vs main",
+     "unit": "tok/s",
+     "main": 101.8,
+     "kv": 101.7,
+     "result": "unchanged",
+     "sources": [
+      ".wish/pulse-kv/log.md"
+     ]
+    },
+    {
+     "id": "kv.equivalence",
+     "label": "Reuse vs computing from scratch",
+     "cases": "21/21",
+     "heldout": "7/7",
+     "display": {
+      "cases": "21/21",
+      "heldout": "7/7"
+     },
+     "sources": [
+      ".wish/pulse-kv/log.md"
+     ]
+    },
+    {
+     "id": "kv.bytesPerToken",
+     "label": "KV-cache bytes per token (f32)",
+     "unit": "bytes",
+     "value": 24576,
+     "notes": "24 layers x 2 (K, V) x 2 KV heads x 64 x 4 bytes.",
+     "sources": [
+      ".wish/pulse-kv/wish.md",
+      "vein/kernels/README.md"
+     ]
+    },
+    {
+     "id": "kv.saved2000",
+     "label": "Saved 2,000-token cache size",
+     "unit": "MB",
+     "value": 49,
+     "sources": [
+      ".wish/pulse-kv/wish.md"
+     ]
+    }
+   ]
+  },
+  "cell": {
+   "title": "Cell tokenizer",
+   "rivals": [
+    "@huggingface/tokenizers (hf-js)",
+    "js-tiktoken",
+    "tiktoken wasm",
+    "Hugging Face tokenizers 1.0.1",
+    "tiktoken 0.14.0"
+   ],
+   "demo": "https://plasma-tok-demo.pages.dev",
+   "metrics": [
+    {
+     "id": "cell.wasmGzip",
+     "label": "Cell WASM size, gzip",
+     "unit": "KB",
+     "value": 224.3,
+     "bytes": 229651,
+     "goal": "<= 300 KB",
+     "result": "met",
+     "display": {
+      "value": "224.3 KB"
+     },
+     "notes": "README says the current build is 226 KB gzip.",
+     "sources": [
+      "bench/results/report-fair.md",
+      "README.md"
+     ]
+    },
+    {
+     "id": "cell.wasmSpeed",
+     "label": "Cell WASM vs JS/WASM tokenizers, Node 22",
+     "unit": "x",
+     "ratio": {
+      "min": 4.4,
+      "max": 22.41
+     },
+     "goal": ">= 2x",
+     "result": "met",
+     "display": {
+      "ratio": "4.40–22.41×"
+     },
+     "perVocab": {
+      "gpt2-json": {
+       "plasmaMBs": 29,
+       "ratio": 4.4,
+       "rivalsMBs": {
+        "hf-js": 1.3,
+        "js-tiktoken": 3.4,
+        "tiktoken-wasm": 6.6
+       }
+      },
+      "cl100k": {
+       "plasmaMBs": 34.7,
+       "ratio": 7.78,
+       "rivalsMBs": {
+        "hf-js": 1.2,
+        "js-tiktoken": 3.2,
+        "tiktoken-wasm": 4.5
+       }
+      },
+      "o200k": {
+       "plasmaMBs": 24,
+       "ratio": 5.99,
+       "rivalsMBs": {
+        "hf-js": 1.2,
+        "js-tiktoken": 2.6,
+        "tiktoken-wasm": 4
+       }
+      },
+      "qwen2.5": {
+       "plasmaMBs": 27.2,
+       "ratio": 22.41,
+       "rivalsMBs": {
+        "hf-js": 1.2
+       }
+      }
+     },
+     "notes": "Measured in Node v22.23.3, not in browsers.",
+     "sources": [
+      "bench/results/report-fair.md"
+     ]
+    },
+    {
+     "id": "cell.memory",
+     "label": "Peak RAM vs lowest-memory rival, 1 thread",
+     "unit": "x",
+     "ratio": {
+      "min": 0.42,
+      "max": 0.47
+     },
+     "goal": "<= 0.8x",
+     "result": "met",
+     "display": {
+      "ratio": "0.42–0.47×"
+     },
+     "perVocab": {
+      "gpt2-json": {
+       "plasmaMB": 316,
+       "ratio": 0.47
+      },
+      "gpt2-tt": {
+       "plasmaMB": 291,
+       "ratio": 0.43
+      },
+      "cl100k": {
+       "plasmaMB": 303,
+       "ratio": 0.42
+      },
+      "o200k": {
+       "plasmaMB": 328,
+       "ratio": 0.43
+      },
+      "llama3": {
+       "plasmaMB": 331,
+       "ratio": 0.42
+      },
+      "qwen2.5": {
+       "plasmaMB": 331,
+       "ratio": 0.44
+      }
+     },
+     "sources": [
+      "bench/results/report-fair.md"
+     ]
+    },
+    {
+     "id": "cell.allocs",
+     "label": "Hot-path allocations per call",
+     "unit": "allocs",
+     "value": 0,
+     "result": "met",
+     "display": {
+      "value": "0.0"
+     },
+     "sources": [
+      "bench/results/report-fair.md"
+     ]
+    },
+    {
+     "id": "cell.load",
+     "label": "Vocabulary load time vs rival",
+     "unit": "x",
+     "ratio": {
+      "min": 0.04,
+      "max": 0.23
+     },
+     "result": "met",
+     "sources": [
+      "bench/results/report-fair.md",
+      "README.md"
+     ]
+    },
+    {
+     "id": "cell.native1T",
+     "label": "Native one core vs HF tokenizers engine-only",
+     "unit": "x",
+     "ratio": {
+      "min": 0.66,
+      "max": 0.84
+     },
+     "goal": "1.5x",
+     "result": "missed",
+     "sources": [
+      "bench/results/report-fair.md",
+      "README.md"
+     ]
+    },
+    {
+     "id": "cell.nativeAll",
+     "label": "Native all cores vs HF tokenizers engine-only",
+     "unit": "x",
+     "ratio": {
+      "min": 0.6,
+      "max": 1.22
+     },
+     "goal": "1.5x",
+     "result": "missed",
+     "sources": [
+      "bench/results/report-fair.md",
+      "README.md"
+     ]
+    },
+    {
+     "id": "cell.wasmVsNative",
+     "label": "WASM vs native",
+     "unit": "x",
+     "ratio": {
+      "min": 0.17,
+      "max": 0.33
+     },
+     "goal": ">= 0.8x",
+     "result": "missed",
+     "sources": [
+      "bench/results/report-fair.md"
+     ]
+    },
+    {
+     "id": "cell.targets",
+     "label": "Target checks met",
+     "value": "23 of 51",
+     "sources": [
+      "README.md"
+     ]
+    },
+    {
+     "id": "cell.native1T.mbs",
+     "label": "Native code, one CPU core",
+     "unit": "MB/s",
+     "rival": "Hugging Face tokenizers 1.0.1, engine only",
+     "result": "missed",
+     "goal": "1.5x",
+     "perVocab": {
+      "GPT-2": {
+       "plasma": 158,
+       "rival": 215
+      },
+      "GPT-2 .tiktoken": {
+       "plasma": 151,
+       "rival": 231
+      },
+      "cl100k": {
+       "plasma": 147,
+       "rival": 180
+      },
+      "o200k": {
+       "plasma": 121,
+       "rival": 145
+      },
+      "Llama 3": {
+       "plasma": 130,
+       "rival": 170
+      },
+      "Qwen 2.5": {
+       "plasma": 124,
+       "rival": 153
+      }
+     },
+     "sources": [
+      "README.md",
+      "bench/results/report-fair.md"
+     ]
+    },
+    {
+     "id": "cell.nativeAll.mbs",
+     "label": "Native code, all CPU cores (10)",
+     "unit": "MB/s",
+     "rival": "Hugging Face tokenizers 1.0.1, engine only",
+     "result": "missed",
+     "goal": "1.5x",
+     "perVocab": {
+      "GPT-2": {
+       "plasma": 1646,
+       "rival": 1597
+      },
+      "GPT-2 .tiktoken": {
+       "plasma": 1098,
+       "rival": 1844
+      },
+      "cl100k": {
+       "plasma": 1356,
+       "rival": 1109
+      },
+      "o200k": {
+       "plasma": 1144,
+       "rival": 1244
+      },
+      "Llama 3": {
+       "plasma": 1196,
+       "rival": 1200
+      },
+      "Qwen 2.5": {
+       "plasma": 1189,
+       "rival": 1011
+      }
+     },
+     "sources": [
+      "README.md",
+      "bench/results/report-fair.md"
+     ]
+    }
+   ]
+  },
+  "vein": {
+   "title": "Vein",
+   "metrics": [
+    {
+     "id": "vein.kernelCount",
+     "label": "WGSL kernels in manifest",
+     "value": 28,
+     "sources": [
+      "vein/kernels/manifest.json"
+     ],
+     "notes": "The spec said 26; the manifest on launch lists 28."
+    },
+    {
+     "id": "vein.spike",
+     "label": "1,000 dispatches (spike 2a)",
+     "unit": "ms",
+     "perCallSubmissions": 62.1,
+     "oneList": 2.1,
+     "display": {
+      "per_call_ms": "62.1",
+      "list_ms": "2.1"
+     },
+     "sources": [
+      "docs/spike-2a.md"
+     ]
+    },
+    {
+     "id": "vein.capillary",
+     "label": "Capillary size",
+     "unit": "bytes",
+     "raw": 14135,
+     "gzip": 4418,
+     "notes": "gzip measured on the box with gzip -c; not a locked figure.",
+     "sources": [
+      "vein/js/capillary.js"
+     ]
+    }
+   ]
+  }
+ },
+ "models": [
+  {
+   "id": "qwen2.5-0.5b",
+   "name": "Qwen2.5 0.5B",
+   "downloadGB": 0.28,
+   "status": "works",
+   "show": true,
+   "licence": "Apache-2.0",
+   "commercialUse": true,
+   "note": "quick demo"
+  },
+  {
+   "id": "qwen2.5-1.5b",
+   "name": "Qwen2.5 1.5B",
+   "downloadGB": 1,
+   "downloadApprox": true,
+   "status": "untested",
+   "show": false,
+   "commercialUse": true,
+   "note": "show only after testing on Max's Mac"
+  },
+  {
+   "id": "qwen2.5-coder-1.5b",
+   "name": "Qwen2.5 Coder 1.5B",
+   "downloadGB": 1,
+   "downloadApprox": true,
+   "status": "untested",
+   "show": false,
+   "commercialUse": true,
+   "note": "deferred"
+  },
+  {
+   "id": "qwen2.5-7b",
+   "name": "Qwen2.5 7B",
+   "downloadGB": 4.4,
+   "status": "untested",
+   "show": false,
+   "licence": "Apache-2.0",
+   "commercialUse": true,
+   "note": "single-file bartowski copy; not yet proven on 16 GB"
+  },
+  {
+   "id": "qwen2.5-coder-7b",
+   "name": "Qwen2.5 Coder 7B",
+   "downloadGB": 4.4,
+   "status": "untested",
+   "show": false,
+   "commercialUse": true,
+   "note": "deferred"
+  },
+  {
+   "id": "qwen2.5-3b",
+   "name": "Qwen2.5 3B",
+   "status": "excluded",
+   "show": false,
+   "note": "research-only licence"
+  }
+ ],
+ "site": {
+  "repoPublic": false,
+  "sourceUrl": "https://github.com/max-pantom/plasma",
+  "licenceProposed": "Apache-2.0",
+  "url": "https://pulse.primitive8.cc",
+  "packagesPublished": false,
+  "packages": {
+   "pulse": "@primitive8/pulse",
+   "cell": "@primitive8/cell"
+  }
+ },
+ "todo": [
+  "Live 88–125 tok/s figure from the brief: no source in the repo.",
+  "Phone support: not measured in the repo.",
+  "Rerun KV speed test with Low Power Mode off before publishing final KV numbers.",
+  "WebLLM engine composition for diagram D6, if internals are to be labelled."
+ ]
+}

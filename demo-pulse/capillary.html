@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Capillary: the Plasma WebGPU bridge</title>
+<meta name="description" content="How Capillary carries GPU commands from WebAssembly to WebGPU, with diagrams and code.">
+<meta name="theme-color" content="#d61c3a">
+<link rel="canonical" href="https://pulse.primitive8.cc/capillary">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Pulse by Primitive 8">
+<meta property="og:title" content="Capillary: the Plasma WebGPU bridge">
+<meta property="og:description" content="How Capillary carries GPU commands from WebAssembly to WebGPU, with diagrams and code.">
+<meta property="og:url" content="https://pulse.primitive8.cc/capillary">
+<meta property="og:image" content="https://pulse.primitive8.cc/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Plasma: isometric blocks for Cell, Pulse, Capillary and Vein beside measured results.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="fonts/geist-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/geist-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/commit-mono-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="boot.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="menubar">
+  <a class="brand" href="./"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 14.5 5v6L8 14.5 1.5 11V5ZM1.5 5 8 8.5 14.5 5M8 8.5v6" fill="none" stroke="currentColor" stroke-width="1.25"/></svg><b>Pulse</b><span class="by">by Primitive 8</span></a>
+  <nav class="menu" aria-label="Pages"><a href="./">Overview</a><a href="cell.html">Cell</a><a href="pulse.html">Pulse</a><a href="vein.html">Vein</a><a href="capillary.html" aria-current=page>Capillary</a><a href="index.html#developers">Install</a><a data-source="" hidden>Source</a></nav>
+  <div class="tools">
+    <button class="menu-btn sections-btn" type="button" popovertarget="sections">Contents</button>
+    <button id="theme" class="menu-btn" type="button"><i class="swatch" aria-hidden="true"></i><span class="label">Blood</span></button>
+    <button class="menu-btn" type="button" popovertarget="display" aria-label="Display and accessibility"><span class="ico" data-icon="accessibility"></span><span class="label">Display</span></button>
+  </div>
+</header>
+
+<div id="display" popover class="win panel" aria-label="Display and accessibility">
+  <div class="win-bar"><span class="win-title">Display</span></div>
+  <div class="panel-body">
+    <fieldset class="themes">
+      <legend>Theme</legend>
+      <label style="--sw:#d61c3a"><input type="radio" name="pref-theme" value="blood"><i aria-hidden="true"></i>Blood</label>
+      <label style="--sw:#ffffff"><input type="radio" name="pref-theme" value="light"><i aria-hidden="true"></i>Light</label>
+      <label style="--sw:#151011"><input type="radio" name="pref-theme" value="dark"><i aria-hidden="true"></i>Dark</label>
+      <label style="--sw:#fb3b20"><input type="radio" name="pref-theme" value="flame"><i aria-hidden="true"></i>Flame</label>
+    </fieldset>
+    <label class="chk"><input type="checkbox" id="pref-motion"> Reduce motion</label>
+    <label class="chk"><input type="checkbox" id="pref-font"> Monospace text</label>
+    <fieldset class="seg">
+      <legend>Text size</legend>
+      <label><input type="radio" name="pref-text" value="0" checked><span>Normal</span></label>
+      <label><input type="radio" name="pref-text" value="1"><span>Large</span></label>
+      <label><input type="radio" name="pref-text" value="2"><span>Larger</span></label>
+    </fieldset>
+  </div>
+</div>
+
+<div id="sections" popover class="win panel" aria-label="Contents">
+  <div class="win-bar"><span class="win-title">Contents</span></div>
+  <nav class="panel-body panel-nav"><a href="#top">Capillary</a><a href="#what">What it is</a><a href="#how">How it works</a><a href="#benchmarks">Benchmarks</a><a href="#code">Code</a><a href="#use">How to use it</a><span class="pages"><a href="./">Overview</a><a href="cell.html">Cell</a><a href="pulse.html">Pulse</a><a href="vein.html">Vein</a><a href="capillary.html" aria-current=page>Capillary</a><a href="index.html#developers">Install</a></span></nav>
+</div>
+
+<nav class="rail" aria-label="Contents"><ol><li><a href="#top"><i></i><span>Capillary</span></a></li><li><a href="#what"><i></i><span>What it is</span></a></li><li><a href="#how"><i></i><span>How it works</span></a></li><li><a href="#benchmarks"><i></i><span>Benchmarks</span></a></li><li><a href="#code"><i></i><span>Code</span></a></li><li><a href="#use"><i></i><span>How to use it</span></a></li></ol></nav>
+
+<main id="main" tabindex="-1">
+<div class="column page-body">
+<header class="page-head" id="top"><p class="kicker">Plasma · one of four parts</p><h1>Capillary</h1><p>Capillary is a thin JavaScript file that carries commands from WebAssembly to WebGPU.</p></header>
+<section id="what">
+<h2><span class="n">01</span>What it is</h2>
+<p>WebAssembly cannot call WebGPU by itself; JavaScript has to make the calls. Capillary is that JavaScript, <span data-v="capillary.gzip">—</span> gzipped, with no dependencies. It creates buffers, loads the Vein kernels and submits work. It makes no decisions about the model.</p>
+</section>
+<section id="how">
+<h2><span class="n">02</span>How it works</h2>
+<ol class="steps"><li><b>Record.</b> Pulse writes each command into WebAssembly memory as a short run of 32-bit numbers.</li><li><b>Read.</b> Capillary reads the list and, for each command, sets the program, the buffers and the settings.</li><li><b>Submit.</b> The whole list goes to the GPU in one submission. Buffer groups are cached and reused.</li><li><b>Return.</b> Only the result Pulse needs, such as the chosen token, is copied back.</li></ol>
+<figure class="diagram"><div class="fig-host" data-fig="capillary"></div><figcaption>The example is one 4-bit matrix multiplication.</figcaption></figure>
+<figure class="diagram"><div class="fig-host" data-fig="browser"></div><figcaption>Where Capillary sits in the browser.</figcaption></figure>
+</section>
+<section id="benchmarks">
+<h2><span class="n">03</span>Benchmarks</h2>
+<p>Capillary has not been measured against another library. Its size is <span data-v="capillary.gzip">—</span> gzipped (measured with <code>gzip -c</code>, not a locked figure). Recording a list and submitting it once is much faster than one submission per command:</p>
+<div class="win chart" id="chart-dispatch" data-chart="dispatch"><div class="win-bar"><h3 class="win-title">1,000 small GPU dispatches</h3></div>
+<div class="chart-pad"><div class="chart-body"></div></div></div>
+</section>
+<section id="code">
+<h2><span class="n">04</span>Code</h2>
+<div class="win snippet"><div class="win-bar"><span class="win-title">vein/js/capillary.js</span></div>
+<pre tabindex="0" aria-label="JavaScript code from vein/js/capillary.js"><code data-lang="JavaScript">  replay(ptr, length) {
+    this.submit(this.encode(ptr, length))
+  }
+
+  submit(encoder) {
+    this.submission[0] = encoder.finish()
+    this.device.queue.submit(this.submission)
+    this.submission[0] = null
+  }</code></pre></div>
+<div class="win snippet"><div class="win-bar"><span class="win-title">vein/js/capillary.js · inside encode()</span></div>
+<pre tabindex="0" aria-label="JavaScript code from vein/js/capillary.js · inside encode()"><code data-lang="JavaScript">      pass.setPipeline(k.pipeline)
+      pass.setBindGroup(0, this.group(slot, k, p, params))
+      p = params
+      if (k.fields) {
+        used = (slot * this.stride) / 4
+        for (let j = 0; j &lt; k.fields; j++) this.params[used++] = w[p++]
+      }
+      pass.dispatchWorkgroups(x, y, z)
+      slot++</code></pre></div>
+</section>
+<section id="use">
+<h2><span class="n">05</span>How to use it</h2>
+<p>Capillary is used by Pulse; there is no separate package. The pattern below is from its README, where the two WebAssembly function names are placeholders.</p>
+<div class="win snippet"><div class="win-bar"><span class="win-title">vein/js/README.md</span></div>
+<pre tabindex="0" aria-label="JavaScript code from vein/js/README.md"><code data-lang="JavaScript">const gpu = await createDevice(wasm.memory, { onLost: error =&gt; abort(error) })
+try {
+  const token = gpu.alloc(4)
+  // Load weights, then give Blood the handles and reusable command/output storage.
+  while (!signal.aborted) {
+    const used = wasm.recordStep(listPtr, capacity, token) &gt;&gt;&gt; 0
+    if (!used) throw Error('recording failed')
+    await gpu.read(token, 0, 4, resultPtr, listPtr, used)
+    if (signal.aborted || wasm.consumeToken(resultPtr)) break
+  }
+} finally {
+  gpu.destroy()
+}</code></pre></div>
+</section><nav class="next" aria-label="The other parts"><a class="btn" href="./">Overview</a><a class="btn" href="cell.html">Cell</a><a class="btn" href="pulse.html">Pulse</a><a class="btn" href="vein.html">Vein</a></nav>
+</div>
+</main>
+
+<footer>
+  <p><span>Pulse is made by <a href="https://primitive8.cc">Primitive 8</a>.</span> <span>Written in <a href="https://blood-lang.org">Blood</a>.</span></p>
+  <p><a href="https://primitive8.cc">primitive8.cc</a><a href="https://icons.primitive8.cc">Icons</a><a href="https://wish.primitive8.cc">Wish</a><a href="https://pass.primitive8.cc">Pass</a><a href="https://yap.primitive8.cc">Yap</a><a href="llms.txt">llms.txt</a></p>
+</footer>
+<p id="sr" class="sr-only" role="status" aria-live="polite"></p>
+<script type="module" src="site.js"></script>
+</body>
+</html>

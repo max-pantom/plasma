@@ -1,7 +1,8 @@
 import { ICONS } from "./src/icons.js";
-import { MODELS, SOURCE_URL } from "./models.js";
+import { MODELS } from "./models.js";
+import "./site.js";
 import { renderMarkdown } from "./markdown.js";
-import { mountFigures, slab, stackSlab, fillStack, coreMark } from "./figures.js";
+import { slab, stackSlab, fillStack, coreMark } from "./figures.js";
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -16,9 +17,8 @@ const store = {
   set(key, value) { try { localStorage.setItem(key, value); } catch {} },
 };
 
-for (const node of document.querySelectorAll("[data-icon]")) node.innerHTML = ICONS[node.dataset.icon] || "";
-
-// Offered models. ?simulate=big (mock only) also offers the untested large ones, to show their warnings.
+// Offered models are the ones marked ready in models.js. ?simulate=big (mock only) also offers
+// the untested large ones, to show their warnings.
 const offered = (m) => Boolean(m.modelUrl) && (m.status === "ready" || (USE_MOCK && SIMULATE.has("big") && m.size === "7B"));
 
 const EXAMPLES = [
@@ -147,22 +147,17 @@ function select(model) {
 function renderShelf() {
   const list = $("model-list");
   const keep = document.activeElement?.closest?.("#model-list") ? document.activeElement.dataset.key : null;
-  const soon = MODELS.findIndex((m) => !offered(m));
-  list.replaceChildren(...MODELS.map((m) => {
+  list.replaceChildren(...MODELS.filter(offered).map((m) => {
     const li = document.createElement("li");
-    const usable = offered(m);
     const saved = savedFor(m);
     const loaded = state.engineModel === m && state.engine;
-    // A model that is not offered yet is information, not a control.
-    const button = document.createElement(usable ? "button" : "div");
-    button.className = usable ? "model" : "model soon";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "model";
     button.dataset.key = m.id;
-    if (usable) {
-      button.type = "button";
-      button.disabled = Boolean(state.loading && state.loading.model !== m);
-      button.setAttribute("aria-pressed", String(state.selected === m));
-    }
-    const tag = !usable ? "" : loaded ? "Running" : saved?.complete ? "Saved" : saved ? `Partly saved, ${fmtShort(saved.bytes)}` : "";
+    button.disabled = Boolean(state.loading && state.loading.model !== m);
+    button.setAttribute("aria-pressed", String(state.selected === m));
+    const tag = loaded ? "Running" : saved?.complete ? "Saved" : saved ? `Partly saved, ${fmtShort(saved.bytes)}` : "";
     button.innerHTML = `${slab(m.downloadBytes)}<span class="model-text"><span class="model-name"></span><span class="model-use"></span><span class="model-meta"></span></span>`;
     button.querySelector(".model-name").textContent = m.name;
     button.querySelector(".model-use").textContent = m.use;
@@ -173,7 +168,7 @@ function renderShelf() {
       return cell;
     };
     meta.append(
-      column("Download", `${usable && m.status === "ready" ? "" : "about "}${fmtShort(m.downloadBytes)}`), " ",
+      column("Download", `${m.status === "ready" ? "" : "about "}${fmtShort(m.downloadBytes)}`), " ",
       column("GPU memory", `about ${fmtShort(m.gpuBytes)}`),
     );
     if (tag) {
@@ -182,9 +177,8 @@ function renderShelf() {
       chip.textContent = tag;
       meta.after(chip);
     }
-    if (usable) button.addEventListener("click", () => select(m));
+    button.addEventListener("click", () => select(m));
     li.append(button);
-    if (!usable) button.querySelector(".model-use").remove();
     if (saved) {
       const del = document.createElement("button");
       del.type = "button";
@@ -199,12 +193,6 @@ function renderShelf() {
     }
     return li;
   }));
-  if (soon >= 0) {
-    const head = document.createElement("li");
-    head.className = "soon-head";
-    head.textContent = "Coming soon. Not available to download yet.";
-    list.children[soon].before(head);
-  }
   if (keep) list.querySelector(`[data-key="${keep}"]`)?.focus();
   const used = [...state.saved.values()].reduce((n, s) => n + s.bytes, 0);
   $("storage-line").textContent = used ? `${fmtBytes(used)} of models saved in this browser.` : "No models saved in this browser yet.";
@@ -547,9 +535,9 @@ function renderEmpty() {
   const empty = document.createElement("div");
   empty.className = "empty";
   const h = document.createElement("h2");
-  h.textContent = "Ready. Ask it something.";
+  h.textContent = "The model is loaded.";
   const p = document.createElement("p");
-  p.textContent = "It runs on this device, so it keeps working however many times you ask. It is a small model: check anything that matters.";
+  p.textContent = "It runs on this device. Small models make mistakes, so check anything that matters.";
   const art = document.createElement("div");
   art.className = "empty-art";
   art.setAttribute("aria-hidden", "true");
@@ -823,99 +811,30 @@ function setSettings(open) {
 $("settings-button").addEventListener("click", () => setSettings($("settings").hidden));
 
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || $("confirm").open || document.querySelector("#display:popover-open")) return;
+  if (e.key !== "Escape" || $("confirm").open || document.querySelector("[popover]:popover-open")) return;
   if (state.generating) { e.preventDefault(); state.generating.abort(); }
   else if (!$("settings").hidden) { setSettings(false); $("settings-button").focus(); }
   else if ($("app").dataset.view === "models") setShelf(false);
 });
 
-// ------------------------------------------------------------------ display preferences
-const dark = matchMedia("(prefers-color-scheme: dark)");
-const isDark = () => (root.dataset.theme ? root.dataset.theme === "dark" : dark.matches);
-function paintTheme() {
-  $("theme").firstElementChild.innerHTML = ICONS[isDark() ? "sun" : "moon"];
-  $("theme").setAttribute("aria-label", isDark() ? "Switch to light theme" : "Switch to dark theme");
-  if (root.dataset.theme) for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.content = isDark() ? "#1d1d1d" : "#ffffff";
-}
-$("theme").addEventListener("click", () => {
-  root.dataset.theme = isDark() ? "light" : "dark";
-  store.set("theme", root.dataset.theme);
-  paintTheme();
-});
-dark.addEventListener("change", paintTheme);
-paintTheme();
-
-const fit = mountFigures();
-function pref(input, attr, value, key) {
-  input.checked = root.dataset[attr] === value;
-  input.addEventListener("change", () => {
-    if (input.checked) root.dataset[attr] = value;
-    else delete root.dataset[attr];
-    store.set(key, input.checked ? value : "");
-    fit();
-  });
-}
-pref($("pref-motion"), "motion", "off", "pulse-motion");
-pref($("pref-font"), "font", "mono", "pulse-font");
-for (const radio of document.querySelectorAll('[name="pref-text"]')) {
-  radio.checked = radio.value === (root.dataset.text || "0");
-  radio.addEventListener("change", () => {
-    root.dataset.text = radio.value;
-    store.set("pulse-text", radio.value);
-    fit();
-  });
-}
-for (const a of document.querySelectorAll("#display a")) a.addEventListener("click", () => $("display").hidePopover?.());
-
-// Contents rail: mark the section being read.
-const rail = [...document.querySelectorAll(".rail a")];
-const sections = rail.map((a) => document.querySelector(a.getAttribute("href")));
-let queued = 0;
-addEventListener("scroll", () => {
-  if (queued) return;
-  queued = requestAnimationFrame(() => {
-    queued = 0;
-    const end = innerHeight + scrollY >= document.body.scrollHeight - 4;
-    let current = 0;
-    sections.forEach((s, i) => { if (i && s.getBoundingClientRect().top < innerHeight * 0.4) current = i; });
-    if (end) current = sections.length - 1;
-    rail.forEach((a, i) => a.toggleAttribute("aria-current", i === current));
-    document.querySelector(".rail").classList.toggle("on", current > 0);
-  });
-}, { passive: true });
-
-// Licences table, from the catalogue.
-$("licence-table").querySelector("tbody").replaceChildren(...MODELS.map((m) => {
+// ------------------------------------------------------------------ the models section: the catalogue and its licences
+$("licence-table")?.querySelector("tbody").replaceChildren(...MODELS.filter(offered).map((m) => {
   const tr = document.createElement("tr");
   const name = document.createElement("th");
   const a = document.createElement("a");
-  a.href = m.modelUrl ? m.modelUrl.replace("/resolve/", "/tree/").replace(/\/[^/]+$/, "") : "https://huggingface.co/Qwen";
+  a.href = m.modelUrl.replace("/resolve/", "/tree/").replace(/\/[^/]+$/, "");
   a.textContent = m.name;
   name.append(a);
-  const status = document.createElement("td");
-  status.textContent = m.status === "ready" ? "Available" : "Coming soon";
+  const size = document.createElement("td");
+  size.textContent = fmtShort(m.downloadBytes);
   const licence = document.createElement("td");
   const l = document.createElement("a");
   l.href = m.licenceUrl;
   l.textContent = m.licence;
   licence.append(l);
-  tr.append(name, status, licence);
+  tr.append(name, size, licence);
   return tr;
 }));
-
-// Links into the repository stay hidden until it is public.
-for (const node of document.querySelectorAll("[data-source]")) {
-  node.hidden = !SOURCE_URL;
-  if (SOURCE_URL && node.tagName === "A") node.href = SOURCE_URL + node.dataset.source;
-}
-for (const node of document.querySelectorAll("[data-no-source]")) node.hidden = Boolean(SOURCE_URL);
-
-$("copy-snippet").addEventListener("click", (e) => copyText($("snippet").textContent, e.currentTarget));
-$("copy-agents").addEventListener("click", async (e) => {
-  const button = e.currentTarget;
-  try { await copyText(await (await fetch("llms.txt")).text(), button); }
-  catch { showError("Could not read llms.txt."); }
-});
 
 // ------------------------------------------------------------------ start
 async function start() {

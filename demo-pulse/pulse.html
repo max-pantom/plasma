@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Pulse: the Plasma inference engine</title>
+<meta name="description" content="How Pulse loads a model and generates text in the browser: layers, memory, KV-cache reuse, benchmarks against WebLLM and code.">
+<meta name="theme-color" content="#d61c3a">
+<link rel="canonical" href="https://pulse.primitive8.cc/pulse">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Pulse by Primitive 8">
+<meta property="og:title" content="Pulse: the Plasma inference engine">
+<meta property="og:description" content="How Pulse loads a model and generates text in the browser: layers, memory, KV-cache reuse, benchmarks against WebLLM and code.">
+<meta property="og:url" content="https://pulse.primitive8.cc/pulse">
+<meta property="og:image" content="https://pulse.primitive8.cc/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Plasma: isometric blocks for Cell, Pulse, Capillary and Vein beside measured results.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="fonts/geist-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/geist-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/commit-mono-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="boot.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="menubar">
+  <a class="brand" href="./"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 14.5 5v6L8 14.5 1.5 11V5ZM1.5 5 8 8.5 14.5 5M8 8.5v6" fill="none" stroke="currentColor" stroke-width="1.25"/></svg><b>Pulse</b><span class="by">by Primitive 8</span></a>
+  <nav class="menu" aria-label="Pages"><a href="./">Overview</a><a href="cell.html">Cell</a><a href="pulse.html" aria-current=page>Pulse</a><a href="vein.html">Vein</a><a href="capillary.html">Capillary</a><a href="index.html#developers">Install</a><a data-source="" hidden>Source</a></nav>
+  <div class="tools">
+    <button class="menu-btn sections-btn" type="button" popovertarget="sections">Contents</button>
+    <button id="theme" class="menu-btn" type="button"><i class="swatch" aria-hidden="true"></i><span class="label">Blood</span></button>
+    <button class="menu-btn" type="button" popovertarget="display" aria-label="Display and accessibility"><span class="ico" data-icon="accessibility"></span><span class="label">Display</span></button>
+  </div>
+</header>
+
+<div id="display" popover class="win panel" aria-label="Display and accessibility">
+  <div class="win-bar"><span class="win-title">Display</span></div>
+  <div class="panel-body">
+    <fieldset class="themes">
+      <legend>Theme</legend>
+      <label style="--sw:#d61c3a"><input type="radio" name="pref-theme" value="blood"><i aria-hidden="true"></i>Blood</label>
+      <label style="--sw:#ffffff"><input type="radio" name="pref-theme" value="light"><i aria-hidden="true"></i>Light</label>
+      <label style="--sw:#151011"><input type="radio" name="pref-theme" value="dark"><i aria-hidden="true"></i>Dark</label>
+      <label style="--sw:#fb3b20"><input type="radio" name="pref-theme" value="flame"><i aria-hidden="true"></i>Flame</label>
+    </fieldset>
+    <label class="chk"><input type="checkbox" id="pref-motion"> Reduce motion</label>
+    <label class="chk"><input type="checkbox" id="pref-font"> Monospace text</label>
+    <fieldset class="seg">
+      <legend>Text size</legend>
+      <label><input type="radio" name="pref-text" value="0" checked><span>Normal</span></label>
+      <label><input type="radio" name="pref-text" value="1"><span>Large</span></label>
+      <label><input type="radio" name="pref-text" value="2"><span>Larger</span></label>
+    </fieldset>
+  </div>
+</div>
+
+<div id="sections" popover class="win panel" aria-label="Contents">
+  <div class="win-bar"><span class="win-title">Contents</span></div>
+  <nav class="panel-body panel-nav"><a href="#top">Pulse</a><a href="#what">What it is</a><a href="#how">How it works</a><a href="#layer">Inside one layer</a><a href="#memory">Memory</a><a href="#kv">KV-cache reuse</a><a href="#benchmarks">Benchmarks</a><a href="#code">Code</a><a href="#use">How to use it</a><span class="pages"><a href="./">Overview</a><a href="cell.html">Cell</a><a href="pulse.html" aria-current=page>Pulse</a><a href="vein.html">Vein</a><a href="capillary.html">Capillary</a><a href="index.html#developers">Install</a></span></nav>
+</div>
+
+<nav class="rail" aria-label="Contents"><ol><li><a href="#top"><i></i><span>Pulse</span></a></li><li><a href="#what"><i></i><span>What it is</span></a></li><li><a href="#how"><i></i><span>How it works</span></a></li><li><a href="#layer"><i></i><span>Inside one layer</span></a></li><li><a href="#memory"><i></i><span>Memory</span></a></li><li><a href="#kv"><i></i><span>KV-cache reuse</span></a></li><li><a href="#benchmarks"><i></i><span>Benchmarks</span></a></li><li><a href="#code"><i></i><span>Code</span></a></li><li><a href="#use"><i></i><span>How to use it</span></a></li></ol></nav>
+
+<main id="main" tabindex="-1">
+<div class="column page-body">
+<header class="page-head" id="top"><p class="kicker">Plasma · one of four parts</p><h1>Pulse</h1><p>Pulse is the inference engine. It reads a model file, decides what the GPU has to compute, and turns the results into text, one token at a time.</p></header>
+<section id="what">
+<h2><span class="n">01</span>What it is</h2>
+<p>Pulse is written in Blood and compiled to WebAssembly. It runs in your browser tab and needs WebGPU. It loads 4-bit (Q4_0) GGUF files of the <code>qwen2</code> architecture with the Qwen2.5 vocabulary.</p>
+</section>
+<section id="how">
+<h2><span class="n">02</span>How it works</h2>
+<ol class="steps"><li><b>Load.</b> Pulse reads the header of the model file, downloads the weights in pieces and places them in GPU buffers.</li><li><b>Format.</b> Your messages are wrapped in the model's chat format and Cell turns them into token numbers.</li><li><b>Reuse.</b> Tokens that match the previous request are already in the KV-cache and are skipped.</li><li><b>Record.</b> For the remaining tokens Pulse writes a list of GPU commands. Capillary submits it.</li><li><b>Pick.</b> The model scores every entry in its vocabulary. Pulse picks the next token, turns it into text and repeats.</li></ol>
+<figure class="diagram"><div class="fig-host" data-fig="loop"></div><figcaption>Steps 3 to 6 repeat for every token.</figcaption></figure>
+</section>
+<section id="layer">
+<h2><span class="n">03</span>Inside one layer</h2>
+<p>The 0.5B model is 24 copies of the same block, called a layer. Each token is a list of 896 numbers that passes through all of them. A layer does two things: attention, where a token takes information from earlier tokens, and a small two-step network that transforms each token on its own.</p>
+<figure class="diagram"><div class="fig-host" data-fig="layer"></div><figcaption>The line on the left carries the input past each branch; the branch result is added back.</figcaption></figure>
+</section>
+<section id="memory">
+<h2><span class="n">04</span>Memory</h2>
+<p>Almost all GPU memory goes to the weights and the KV-cache. The weights are stored 4 bits per number. The output layer reuses the input table, so the separate output weights are not downloaded. The KV-cache uses <span data-v="kv.bytes">—</span> bytes per token.</p>
+<figure class="diagram"><div class="fig-host" data-fig="memory"></div><figcaption>Block heights are proportional to size.</figcaption></figure>
+</section>
+<section id="kv">
+<h2><span class="n">05</span>KV-cache reuse</h2>
+<p>Keys and values already computed for the start of a prompt stay on the GPU. A request that starts the same way only computes what is new.</p>
+<figure class="diagram"><div class="fig-host" data-fig="kv"></div><figcaption>Faded tokens are reused. Solid tokens are computed.</figcaption></figure>
+<div class="win chart" id="chart-kv" data-chart="kv"><div class="win-bar"><h3 class="win-title">Time to first token, before and after reuse</h3></div>
+<div class="chart-pad"><p>Pulse against its own earlier version. Provisional: Low Power Mode was on. A new prompt that shares nothing with the last one is not faster.</p><div class="chart-body"></div></div></div>
+</section>
+<section id="benchmarks">
+<h2><span class="n">06</span>Benchmarks</h2>
+<div class="win chart" id="chart-pulse" data-chart="pulse"><div class="win-bar"><h3 class="win-title">Pulse and WebLLM 0.2.89</h3></div>
+<div class="chart-pad"><p>One Apple M4 Mac mini, Chromium 158, both engines running the same 4-bit Qwen2.5 0.5B model. The figures are provisional: Low Power Mode was on and the machine was shared. No other graphics chip has been measured.</p><div class="chart-body"></div><p class="note">Generation speed was measured at commit 0782706 with a separate 8-bit output layer; the other figures at commit 58c9823.</p></div></div>
+<div class="win chart" id="chart-perplexity" data-chart="perplexity"><div class="win-bar"><h3 class="win-title">Text prediction error</h3></div>
+<div class="chart-pad"><p>Perplexity measures how badly a model predicts real text. Both engines run 4-bit weights.</p><div class="chart-body"></div></div></div>
+<div class="win chart" id="chart-nextWord" data-chart="nextWord"><div class="win-bar"><h3 class="win-title">Same next token as the full-precision model</h3></div>
+<div class="chart-pad"><p>How often each engine picks the token the unquantized model would pick.</p><div class="chart-body"></div></div></div>
+<p class="note">On 300 science questions (ARC-Easy) the difference was not clear: 193 correct against 202. In one unblinded review of 20 chat answers, Pulse was better on 4, worse on 7 and unclear on 9.</p>
+</section>
+<section id="code">
+<h2><span class="n">07</span>Code</h2>
+<div class="win snippet"><div class="win-bar"><span class="win-title">pulse-wasm/src/text.blood</span></div>
+<pre tabindex="0" aria-label="Blood code from pulse-wasm/src/text.blood"><code data-lang="Blood">@export("pulse_sample")
+pub fn sample(mut state: [u64], logits: [f32], entries: [pulse_text.Logit], temperature: f32, top_p: f32, top_k: u32, mut cands: [pulse_text.Logit], mut probs: [f64]) -&gt; u32 {
+    let rng = pulse_text.Rng.seeded(state[0])
+    let params = pulse_text.SampleParams { temperature, top_p, top_k }
+    try {
+        let id: u32 = if entries.len() &gt; 0 {
+            pulse_text.sample_topk_into(mut rng, entries, params, mut cands, mut probs)?
+        } else {
+            pulse_text.sample_logits_into(mut rng, logits, params, mut cands, mut probs)?
+        }
+        state[0] = rng.state
+        id
+    } catch {
+        pulse_text.TextError { msg } =&gt; { TEXT_ERROR }
+    }
+}</code></pre></div>
+<p class="note">Picking a token from the model's scores.</p>
+</section>
+<section id="use">
+<h2><span class="n">08</span>How to use it</h2>
+<h3 class="sub">Package</h3>
+<div data-install="pulse"></div>
+<div class="win snippet"><div class="win-bar"><span class="win-title">Pulse</span></div>
+<pre tabindex="0" aria-label="JavaScript example"><code data-lang="JavaScript">import { Pulse } from "@primitive8/pulse";
+
+if (await Pulse.supported()) {
+  const ai = await Pulse.load("qwen2.5-0.5b", {
+    onProgress: (progress) =&gt; console.log(progress),
+  });
+
+  // Stream a reply piece by piece.
+  for await (const word of ai.stream("Explain how a GPU works.")) {
+    output.textContent += word;
+  }
+
+  // Or keep a conversation, with a system prompt and a way to stop.
+  const controller = new AbortController();
+  const chat = ai.chat({ system: "Answer in one paragraph." });
+  await chat.send("What is a token?", { maxTokens: 128, signal: controller.signal });
+}</code></pre></div>
+<p class="note">This is the planned package interface. The packages are still being built.</p>
+<h3 class="sub">From the source, today</h3>
+<div class="win snippet"><div class="win-bar"><span class="win-title">Engine module</span></div>
+<pre tabindex="0" aria-label="JavaScript example"><code data-lang="JavaScript">import { load } from "./pulse-wasm/js/pulse.js";
+
+const repo = "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF";
+const revision = "9217f5db79a29953eb74d5343926648285ec7e67";
+const file = "qwen2.5-0.5b-instruct-q4_0.gguf";
+
+const engine = await load({
+  wasmUrl: "pulse.wasm",
+  tokenizerUrl: "vocab/qwen2.5.tokenizer.json",
+  kernelsUrl: "vein/kernels/manifest.json",
+  modelUrl: `${repo}/resolve/${revision}/${file}`,
+  tiedOutput: true,       // the default
+  subgroups: "auto",      // the default
+  onProgress: ({ stage, loaded, total }) =&gt; console.log(stage, loaded, total),
+  onDeviceLost: error =&gt; console.error(error.message),
+});
+
+const stop = new AbortController(); // stop.abort() ends the answer
+const result = await engine.generate({
+  messages: [{ role: "user", content: "What is the capital of France?" }],
+  maxTokens: 64,
+  temperature: 0,
+  signal: stop.signal,
+  onToken: ({ text }) =&gt; console.log(text),
+});
+console.log(result.text, result.finishReason, result.stats);
+engine.unload();</code></pre></div>
+<p class="note">Build the files with <code>scripts/deploy-pulse-demo.sh --build-only</code>. <span data-no-source>The source repository is not public yet.</span></p>
+</section><nav class="next" aria-label="The other parts"><a class="btn" href="./">Overview</a><a class="btn" href="cell.html">Cell</a><a class="btn" href="vein.html">Vein</a><a class="btn" href="capillary.html">Capillary</a></nav>
+</div>
+</main>
+
+<footer>
+  <p><span>Pulse is made by <a href="https://primitive8.cc">Primitive 8</a>.</span> <span>Written in <a href="https://blood-lang.org">Blood</a>.</span></p>
+  <p><a href="https://primitive8.cc">primitive8.cc</a><a href="https://icons.primitive8.cc">Icons</a><a href="https://wish.primitive8.cc">Wish</a><a href="https://pass.primitive8.cc">Pass</a><a href="https://yap.primitive8.cc">Yap</a><a href="llms.txt">llms.txt</a></p>
+</footer>
+<p id="sr" class="sr-only" role="status" aria-live="polite"></p>
+<script type="module" src="site.js"></script>
+</body>
+</html>

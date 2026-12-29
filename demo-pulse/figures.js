@@ -2,18 +2,18 @@
 const C = Math.cos(Math.PI / 6);
 const f = (n) => Math.round(n * 10) / 10;
 
-function iso(ox, oy, yaw = 0) {
+export function iso(ox, oy, yaw = 0) {
   const r = (yaw * Math.PI) / 180, cy = Math.cos(r), sy = Math.sin(r);
   return (x, y, z = 0) => {
     const xr = x * cy - y * sy, yr = x * sy + y * cy;
     return [ox + (xr - yr) * C, oy + (xr + yr) * 0.5 - z];
   };
 }
-const points = (a) => a.map(([x, y]) => `${f(x)},${f(y)}`).join(" ");
-const poly = (a, cls) => `<polygon points="${points(a)}" class="${cls}"/>`;
-const line = (a, b, cls) => `<line x1="${f(a[0])}" y1="${f(a[1])}" x2="${f(b[0])}" y2="${f(b[1])}" class="${cls}"/>`;
+export const points = (a) => a.map(([x, y]) => `${f(x)},${f(y)}`).join(" ");
+export const poly = (a, cls) => `<polygon points="${points(a)}" class="${cls}"/>`;
+export const line = (a, b, cls) => `<line x1="${f(a[0])}" y1="${f(a[1])}" x2="${f(b[0])}" y2="${f(b[1])}" class="${cls}"/>`;
 
-function box(p, x, y, z, w, d, h, cls = "") {
+export function box(p, x, y, z, w, d, h, cls = "") {
   const q = (a, b, c) => p(x + a, y + b, z + c);
   return `<g class="box ${cls}">` +
     poly([q(0, d, 0), q(w, d, 0), q(w, d, h), q(0, d, h)], "e fl") +
@@ -95,69 +95,4 @@ export function coreMark() {
   let s = "";
   for (let i = 0; i < 4; i++) s += box(p, 0, 0, i * 4, 12, 12, 2.6);
   return `<svg class="iso core-mark" viewBox="-11.5 -16 23 29" aria-hidden="true">${s}</svg>`;
-}
-
-/** The stack: your words go down through four parts to the GPU, and come back as words. */
-function stack() {
-  const p = iso(250, 250, 0);
-  const W = 150, gap = 56;
-  const layers = [
-    ["Vein", "GPU kernels in WGSL", 14, "acc"],
-    ["Capillary", "thin JavaScript bridge", 8, ""],
-    ["Pulse", "engine, Blood to WASM", 30, ""],
-    ["Cell", "tokenizer: text to tokens", 16, ""],
-  ];
-  let s = box(p, -18, -18, -46, W + 36, W + 36, 16, "dim") +
-    label(p(W + 18, -18, -38), "your GPU", "does the arithmetic", 430, 384);
-  let z = 0;
-  layers.forEach(([name, sub, h, cls], i) => {
-    let inner = box(p, 0, 0, z, W, W, h, cls);
-    // What each part does, drawn on its top face.
-    if (name === "Vein") for (let a = 1; a < 6; a++) inner += line(p((W / 6) * a, 0, z + h), p((W / 6) * a, W, z + h), "seam") + line(p(0, (W / 6) * a, z + h), p(W, (W / 6) * a, z + h), "seam");
-    if (name === "Capillary") for (let a = 1; a < 5; a++) inner += line(p(0, (W / 5) * a, z + h), p(W, (W / 5) * a, z + h), "seam");
-    if (name === "Cell") for (let a = 0; a < 4; a++) inner += box(p, 16 + a * 32, 60, z + h, 24, 24, 10, "acc");
-    if (name === "Pulse") inner += `<polyline class="beat" points="${points([[0, 75], [45, 75], [58, 45], [78, 110], [92, 60], [100, 75], [150, 75]].map(([x, y]) => p(x, y, z + h)))}"/>`;
-    s += part(i, -i * gap, inner + label(p(W, 0, z + h / 2), name, sub, 430, p(W, 0, z + h / 2)[1] - 4));
-    z += h + 6;
-  });
-  return s;
-}
-
-/** A closed loop on your device; one file comes in, nothing you type goes out. */
-function device() {
-  const p = iso(300, 130, 0);
-  const tray = box(p, 0, 0, -16, 220, 180, 16) +
-    `<polygon class="hid" points="${points([p(8, 8, 0), p(212, 8, 0), p(212, 172, 0), p(8, 172, 0)])}"/>`;
-  const item = (i, x, y, w, d, h, cls, name, sub, lx, ly, side) =>
-    part(i, -10 - i * 5, box(p, x, y, 0, w, d, h, cls) + label(p(x + (side > 0 ? w : 0), y + (side > 0 ? 0 : d), h), name, sub, lx, ly, side));
-  const out = iso(96, 96, 0);
-  return tray +
-    item(0, 24, 26, 62, 62, 46, "acc", "model", "saved in this browser", 140, 172, -1) +
-    item(1, 128, 30, 66, 50, 8, "", "your words", "prompt", 452, 112, 1) +
-    item(2, 124, 108, 66, 50, 8, "", "the answer", "made here", 480, 292, 1) +
-    part(3, -8, box(out, 0, 0, 0, 40, 40, 22, "ghostbox") + label(out(0, 40, 22), "Hugging Face", "sends the file once", 86, 40, 1)) +
-    `<path class="flow" d="M ${points([out(40, 40, 0)])} L ${points([p(30, 50, 46)])}"/>`;
-}
-
-const FIGURES = {
-  stack: { svg: stack, title: "The four parts of Plasma", desc: "An exploded stack above a GPU: Cell the tokenizer on top, then Pulse the engine, Capillary the bridge and Vein the GPU kernels." },
-  device: { svg: device, title: "Everything stays on your device", desc: "A tray standing for your device holds the saved model, your prompt and the answer. One dashed arrow brings the model file in from Hugging Face. Nothing leaves." },
-};
-
-export function mountFigures() {
-  for (const host of document.querySelectorAll("[data-fig]")) {
-    const fig = FIGURES[host.dataset.fig];
-    const id = "fig-" + host.dataset.fig;
-    host.innerHTML = `<svg class="iso" role="img" aria-labelledby="${id}-t ${id}-d"><title id="${id}-t">${fig.title}</title><desc id="${id}-d">${fig.desc}</desc><g class="art">${fig.svg()}</g></svg>`;
-    host.addEventListener("click", () => host.closest("figure").classList.toggle("is-open"));
-  }
-  const fit = () => {
-    for (const svg of document.querySelectorAll("[data-fig] svg")) {
-      const b = svg.querySelector(".art").getBBox();
-      if (b.width) svg.setAttribute("viewBox", `${f(b.x - 16)} ${f(b.y - 26)} ${f(b.width + 32)} ${f(b.height + 40)}`);
-    }
-  };
-  fit();
-  document.fonts?.ready.then(fit);
-  return fit;
 }

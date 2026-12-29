@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Cell: the Plasma tokenizer</title>
+<meta name="description" content="How Cell splits and merges text into tokens, its benchmarks against other tokenizers, and how to use it.">
+<meta name="theme-color" content="#d61c3a">
+<link rel="canonical" href="https://pulse.primitive8.cc/cell">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Pulse by Primitive 8">
+<meta property="og:title" content="Cell: the Plasma tokenizer">
+<meta property="og:description" content="How Cell splits and merges text into tokens, its benchmarks against other tokenizers, and how to use it.">
+<meta property="og:url" content="https://pulse.primitive8.cc/cell">
+<meta property="og:image" content="https://pulse.primitive8.cc/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Plasma: isometric blocks for Cell, Pulse, Capillary and Vein beside measured results.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="fonts/geist-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/geist-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/commit-mono-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="boot.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="menubar">
+  <a class="brand" href="./"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 14.5 5v6L8 14.5 1.5 11V5ZM1.5 5 8 8.5 14.5 5M8 8.5v6" fill="none" stroke="currentColor" stroke-width="1.25"/></svg><b>Pulse</b><span class="by">by Primitive 8</span></a>
+  <nav class="menu" aria-label="Pages"><a href="./">Overview</a><a href="cell.html" aria-current=page>Cell</a><a href="pulse.html">Pulse</a><a href="vein.html">Vein</a><a href="capillary.html">Capillary</a><a href="index.html#developers">Install</a><a data-source="" hidden>Source</a></nav>
+  <div class="tools">
+    <button class="menu-btn sections-btn" type="button" popovertarget="sections">Contents</button>
+    <button id="theme" class="menu-btn" type="button"><i class="swatch" aria-hidden="true"></i><span class="label">Blood</span></button>
+    <button class="menu-btn" type="button" popovertarget="display" aria-label="Display and accessibility"><span class="ico" data-icon="accessibility"></span><span class="label">Display</span></button>
+  </div>
+</header>
+
+<div id="display" popover class="win panel" aria-label="Display and accessibility">
+  <div class="win-bar"><span class="win-title">Display</span></div>
+  <div class="panel-body">
+    <fieldset class="themes">
+      <legend>Theme</legend>
+      <label style="--sw:#d61c3a"><input type="radio" name="pref-theme" value="blood"><i aria-hidden="true"></i>Blood</label>
+      <label style="--sw:#ffffff"><input type="radio" name="pref-theme" value="light"><i aria-hidden="true"></i>Light</label>
+      <label style="--sw:#151011"><input type="radio" name="pref-theme" value="dark"><i aria-hidden="true"></i>Dark</label>
+      <label style="--sw:#fb3b20"><input type="radio" name="pref-theme" value="flame"><i aria-hidden="true"></i>Flame</label>
+    </fieldset>
+    <label class="chk"><input type="checkbox" id="pref-motion"> Reduce motion</label>
+    <label class="chk"><input type="checkbox" id="pref-font"> Monospace text</label>
+    <fieldset class="seg">
+      <legend>Text size</legend>
+      <label><input type="radio" name="pref-text" value="0" checked><span>Normal</span></label>
+      <label><input type="radio" name="pref-text" value="1"><span>Large</span></label>
+      <label><input type="radio" name="pref-text" value="2"><span>Larger</span></label>
+    </fieldset>
+  </div>
+</div>
+
+<div id="sections" popover class="win panel" aria-label="Contents">
+  <div class="win-bar"><span class="win-title">Contents</span></div>
+  <nav class="panel-body panel-nav"><a href="#top">Cell</a><a href="#what">What it is</a><a href="#how">How it works</a><a href="#benchmarks">Benchmarks</a><a href="#code">Code</a><a href="#use">How to use it</a><span class="pages"><a href="./">Overview</a><a href="cell.html" aria-current=page>Cell</a><a href="pulse.html">Pulse</a><a href="vein.html">Vein</a><a href="capillary.html">Capillary</a><a href="index.html#developers">Install</a></span></nav>
+</div>
+
+<nav class="rail" aria-label="Contents"><ol><li><a href="#top"><i></i><span>Cell</span></a></li><li><a href="#what"><i></i><span>What it is</span></a></li><li><a href="#how"><i></i><span>How it works</span></a></li><li><a href="#benchmarks"><i></i><span>Benchmarks</span></a></li><li><a href="#code"><i></i><span>Code</span></a></li><li><a href="#use"><i></i><span>How to use it</span></a></li></ol></nav>
+
+<main id="main" tabindex="-1">
+<div class="column page-body">
+<header class="page-head" id="top"><p class="kicker">Plasma · one of four parts</p><h1>Cell</h1><p>Cell is a tokenizer: it turns text into the numbers a language model reads, and turns numbers back into text. It is written in Blood and runs natively, on the command line, or as WebAssembly.</p></header>
+<section id="what">
+<h2><span class="n">01</span>What it is</h2>
+<p>It uses byte-level BPE (byte pair encoding), the method behind the GPT, Llama and Qwen vocabularies. It reads Hugging Face <code>tokenizer.json</code> files and tiktoken <code>.tiktoken</code> files, and gives the same token numbers as the reference libraries on every locked test. If a vocabulary uses a feature Cell does not implement, it reports an error instead of guessing.</p>
+</section>
+<section id="how">
+<h2><span class="n">02</span>How it works</h2>
+<ol class="steps"><li><b>Split.</b> A pattern from the vocabulary cuts the text into word-like pieces.</li><li><b>Look up.</b> If a whole piece is already in the vocabulary (in vocabularies that allow it) or in the cache of recent pieces, its numbers are used directly.</li><li><b>Merge.</b> Otherwise the piece starts as single bytes. The pair of neighbours that ranks highest in the vocabulary is joined, again and again, until no listed pair remains.</li><li><b>Number.</b> Each remaining part is replaced by its number. Decoding does the reverse: it joins the bytes behind each number.</li></ol>
+<figure class="diagram"><div class="fig-host" data-fig="bpe"></div><figcaption>Real output for the Qwen2.5 vocabulary.</figcaption></figure>
+</section>
+<section id="benchmarks">
+<h2><span class="n">03</span>Benchmarks</h2>
+<p>Apple M4, a shared machine, 64 KB pieces of English Wikipedia text. WebAssembly results are from Node 22; browsers were not measured.</p>
+<p class="big"><b><span data-v="cell.speedup">—</span></b> the speed of the next best JavaScript tokenizer (WebAssembly)</p>
+<div class="win chart" id="chart-cellWasm" data-chart="cellWasm"><div class="win-bar"><h3 class="win-title">WebAssembly, against JavaScript tokenizers</h3></div>
+<div class="chart-pad"><div class="chart-body"></div></div></div>
+<div class="win chart" id="chart-cellNative" data-chart="cellNative"><div class="win-bar"><h3 class="win-title">Native code, one CPU core: slower than the reference</h3></div>
+<div class="chart-pad"><p>Against the Hugging Face tokenizers engine without Python list building. The target of 1.5× was missed on all six vocabularies.</p><div class="chart-body"></div></div></div>
+<div class="win chart" id="chart-cellNativeAll" data-chart="cellNativeAll"><div class="win-bar"><h3 class="win-title">Native code, all CPU cores</h3></div>
+<div class="chart-pad"><p>Mixed: ahead on two vocabularies, level on three, well behind on one. The target of 1.5× was missed.</p><div class="chart-body"></div></div></div>
+<ul class="plain"><li>Peak memory, one thread: <span data-v="cell.memory">—</span> the lowest-memory reference.</li><li>Vocabulary load time: <span data-v="cell.load">—</span> the reference time.</li><li>WebAssembly module size: <span data-v="cell.size">—</span>, gzipped.</li><li>WebAssembly runs at <span data-v="cell.wasmVsNative">—</span> native speed. The target was 0.8×, so this is <b>missed</b>.</li><li>Slowest 1% of short calls: 1.15–1.83× the reference time, so this target is also <b>missed</b>.</li></ul>
+</section>
+<section id="code">
+<h2><span class="n">04</span>Code</h2>
+<div class="win snippet"><div class="win-bar"><span class="win-title">plasma-tok/src/bpe.blood</span></div>
+<pre tabindex="0" aria-label="The merge loop, in Blood"><code data-lang="Blood">    if n &lt;= 64 {
+        let len: u64 = n
+        s.rk.clear()
+        for i in 0..len - 1 { s.rk.push(v.pair(s.ids[i], s.ids[i + 1])) }
+        s.rk.push(18446744073709551615)
+        loop {
+            let best: u64 = 18446744073709551615
+            let bi: u64 = 0
+            for i in 0..len - 1 {
+                let p: u64 = s.rk[i]
+                if p &lt; best { best = p; bi = i }
+            }
+            if best == 18446744073709551615 { break () }
+            s.ids[bi] = (best &amp; 4294967295).to_u32()
+            for j in bi + 1..len - 1 { s.ids[j] = s.ids[j + 1]; s.rk[j] = s.rk[j + 1] }
+            len -= 1
+            s.rk[len - 1] = 18446744073709551615
+            if bi + 1 &lt; len { s.rk[bi] = v.pair(s.ids[bi], s.ids[bi + 1]) } else { s.rk[bi] = 18446744073709551615 }
+            if bi &gt; 0 { s.rk[bi - 1] = v.pair(s.ids[bi - 1], s.ids[bi]) }
+            if len &lt; 2 { break () }
+        }
+        for i in 0..len { out.push(s.ids[i]) }
+        return</code></pre></div>
+<p class="note">The merge loop for short pieces: find the best ranked pair, join it, update the two neighbouring pairs.</p>
+<div class="win snippet"><div class="win-bar"><span class="win-title">Library use, from README.md</span></div>
+<pre tabindex="0" aria-label="Blood code from Library use, from README.md"><code data-lang="Blood">let t: Tokenizer = load_tokenizer(file_bytes, "gpt2.tokenizer.json")?   // owned tables
+let p: Packed = t.pack()                                                // flat arrays
+let k: Tok = Tok.from_packed(p)?                                        // zero-copy view used for encode/decode
+let ids: Vec&lt;u32&gt; = k.encode(bytes, Options.default(k))?                // or encode_into(bytes, o, mut out, mut scratch)
+let batch: Batch = k.encode_batch(flat_bytes, doc_ends, o, threads)?    // parallel on native, serial on WASM
+k.decode_into(ids, mut out)?</code></pre></div>
+</section>
+<section id="use">
+<h2><span class="n">05</span>How to use it</h2>
+<h3 class="sub">Package</h3>
+<div data-install="cell"></div>
+<div class="win snippet"><div class="win-bar"><span class="win-title">Cell</span></div>
+<pre tabindex="0" aria-label="JavaScript example"><code data-lang="JavaScript">import { Cell } from "@primitive8/cell";
+
+const cell = await Cell.load(name);   // name: the vocabulary to load
+const tokens = cell.count("How many tokens is this sentence?");</code></pre></div>
+<p class="note">This is the planned package interface. The packages are still being built.</p>
+<h3 class="sub">From the source</h3>
+<div class="win snippet"><div class="win-bar"><span class="win-title">shell</span></div>
+<pre tabindex="0" aria-label="Command line"><code data-lang="shell">blood build plasma_tok.main -o build/plasma-tok
+build/plasma-tok encode --vocab tokenizer.json input.txt
+build/plasma-tok count  --vocab tokenizer.json input.txt</code></pre></div>
+<p class="note"><span data-no-source>The source repository is not public yet.</span></p>
+</section><nav class="next" aria-label="The other parts"><a class="btn" href="./">Overview</a><a class="btn" href="pulse.html">Pulse</a><a class="btn" href="vein.html">Vein</a><a class="btn" href="capillary.html">Capillary</a></nav>
+</div>
+</main>
+
+<footer>
+  <p><span>Pulse is made by <a href="https://primitive8.cc">Primitive 8</a>.</span> <span>Written in <a href="https://blood-lang.org">Blood</a>.</span></p>
+  <p><a href="https://primitive8.cc">primitive8.cc</a><a href="https://icons.primitive8.cc">Icons</a><a href="https://wish.primitive8.cc">Wish</a><a href="https://pass.primitive8.cc">Pass</a><a href="https://yap.primitive8.cc">Yap</a><a href="llms.txt">llms.txt</a></p>
+</footer>
+<p id="sr" class="sr-only" role="status" aria-live="polite"></p>
+<script type="module" src="site.js"></script>
+</body>
+</html>
