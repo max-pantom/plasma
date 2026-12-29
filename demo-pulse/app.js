@@ -1,5 +1,7 @@
 import { ICONS } from "./src/icons.js";
 import { MODELS, SOURCE_URL } from "./models.js";
+import { loadBench, fill, drawCharts } from "./bench.js";
+import { drawDiagrams, playStep } from "./diagrams.js";
 import { renderMarkdown } from "./markdown.js";
 import { mountFigures, slab, stackSlab, fillStack, coreMark } from "./figures.js";
 
@@ -19,7 +21,8 @@ const store = {
 for (const node of document.querySelectorAll("[data-icon]")) node.innerHTML = ICONS[node.dataset.icon] || "";
 
 // Offered models. ?simulate=big (mock only) also offers the untested large ones, to show their warnings.
-const offered = (m) => Boolean(m.modelUrl) && (m.status === "ready" || (USE_MOCK && SIMULATE.has("big") && m.size === "7B"));
+let shownModels = null; // from data/benchmarks.json
+const offered = (m) => Boolean(m.modelUrl) && ((shownModels ? shownModels.has(m.id) : m.status === "ready") || (USE_MOCK && SIMULATE.has("big") && m.size === "7B"));
 
 const EXAMPLES = [
   "Explain how a GPU works, simply.",
@@ -147,22 +150,17 @@ function select(model) {
 function renderShelf() {
   const list = $("model-list");
   const keep = document.activeElement?.closest?.("#model-list") ? document.activeElement.dataset.key : null;
-  const soon = MODELS.findIndex((m) => !offered(m));
-  list.replaceChildren(...MODELS.map((m) => {
+  list.replaceChildren(...MODELS.filter(offered).map((m) => {
     const li = document.createElement("li");
-    const usable = offered(m);
     const saved = savedFor(m);
     const loaded = state.engineModel === m && state.engine;
-    // A model that is not offered yet is information, not a control.
-    const button = document.createElement(usable ? "button" : "div");
-    button.className = usable ? "model" : "model soon";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "model";
     button.dataset.key = m.id;
-    if (usable) {
-      button.type = "button";
-      button.disabled = Boolean(state.loading && state.loading.model !== m);
-      button.setAttribute("aria-pressed", String(state.selected === m));
-    }
-    const tag = !usable ? "" : loaded ? "Running" : saved?.complete ? "Saved" : saved ? `Partly saved, ${fmtShort(saved.bytes)}` : "";
+    button.disabled = Boolean(state.loading && state.loading.model !== m);
+    button.setAttribute("aria-pressed", String(state.selected === m));
+    const tag = loaded ? "Running" : saved?.complete ? "Saved" : saved ? `Partly saved, ${fmtShort(saved.bytes)}` : "";
     button.innerHTML = `${slab(m.downloadBytes)}<span class="model-text"><span class="model-name"></span><span class="model-use"></span><span class="model-meta"></span></span>`;
     button.querySelector(".model-name").textContent = m.name;
     button.querySelector(".model-use").textContent = m.use;
@@ -173,7 +171,7 @@ function renderShelf() {
       return cell;
     };
     meta.append(
-      column("Download", `${usable && m.status === "ready" ? "" : "about "}${fmtShort(m.downloadBytes)}`), " ",
+      column("Download", `${m.status === "ready" ? "" : "about "}${fmtShort(m.downloadBytes)}`), " ",
       column("GPU memory", `about ${fmtShort(m.gpuBytes)}`),
     );
     if (tag) {
@@ -182,9 +180,8 @@ function renderShelf() {
       chip.textContent = tag;
       meta.after(chip);
     }
-    if (usable) button.addEventListener("click", () => select(m));
+    button.addEventListener("click", () => select(m));
     li.append(button);
-    if (!usable) button.querySelector(".model-use").remove();
     if (saved) {
       const del = document.createElement("button");
       del.type = "button";
@@ -199,12 +196,6 @@ function renderShelf() {
     }
     return li;
   }));
-  if (soon >= 0) {
-    const head = document.createElement("li");
-    head.className = "soon-head";
-    head.textContent = "Coming soon. Not available to download yet.";
-    list.children[soon].before(head);
-  }
   if (keep) list.querySelector(`[data-key="${keep}"]`)?.focus();
   const used = [...state.saved.values()].reduce((n, s) => n + s.bytes, 0);
   $("storage-line").textContent = used ? `${fmtBytes(used)} of models saved in this browser.` : "No models saved in this browser yet.";
@@ -823,26 +814,30 @@ function setSettings(open) {
 $("settings-button").addEventListener("click", () => setSettings($("settings").hidden));
 
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || $("confirm").open || document.querySelector("#display:popover-open")) return;
+  if (e.key !== "Escape" || $("confirm").open || document.querySelector("[popover]:popover-open")) return;
   if (state.generating) { e.preventDefault(); state.generating.abort(); }
   else if (!$("settings").hidden) { setSettings(false); $("settings-button").focus(); }
   else if ($("app").dataset.view === "models") setShelf(false);
 });
 
 // ------------------------------------------------------------------ display preferences
-const dark = matchMedia("(prefers-color-scheme: dark)");
-const isDark = () => (root.dataset.theme ? root.dataset.theme === "dark" : dark.matches);
+const THEMES = { blood: "Blood", light: "Light", dark: "Dark", flame: "Flame" };
+const themeNow = () => (root.dataset.theme in THEMES ? root.dataset.theme : "blood");
+const nextTheme = () => { const names = Object.keys(THEMES); return names[(names.indexOf(themeNow()) + 1) % names.length]; };
 function paintTheme() {
-  $("theme").firstElementChild.innerHTML = ICONS[isDark() ? "sun" : "moon"];
-  $("theme").setAttribute("aria-label", isDark() ? "Switch to light theme" : "Switch to dark theme");
-  if (root.dataset.theme) for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.content = isDark() ? "#1d1d1d" : "#ffffff";
+  const now = themeNow();
+  $("theme").querySelector(".label").textContent = THEMES[now];
+  $("theme").setAttribute("aria-label", `Theme: ${THEMES[now]}. Switch to ${THEMES[nextTheme()]}`);
+  for (const radio of document.querySelectorAll('[name="pref-theme"]')) radio.checked = radio.value === now;
+  document.querySelector('meta[name="theme-color"]').content = getComputedStyle(root).getPropertyValue("--p8-color-canvas").trim();
 }
-$("theme").addEventListener("click", () => {
-  root.dataset.theme = isDark() ? "light" : "dark";
-  store.set("theme", root.dataset.theme);
+function setTheme(name) {
+  root.dataset.theme = name;
+  store.set("theme", name);
   paintTheme();
-});
-dark.addEventListener("change", paintTheme);
+}
+$("theme").addEventListener("click", () => setTheme(nextTheme()));
+for (const radio of document.querySelectorAll('[name="pref-theme"]')) radio.addEventListener("change", () => setTheme(radio.value));
 paintTheme();
 
 const fit = mountFigures();
@@ -865,7 +860,7 @@ for (const radio of document.querySelectorAll('[name="pref-text"]')) {
     fit();
   });
 }
-for (const a of document.querySelectorAll("#display a")) a.addEventListener("click", () => $("display").hidePopover?.());
+for (const a of document.querySelectorAll("#sections a")) a.addEventListener("click", () => $("sections").hidePopover?.());
 
 // Contents rail: mark the section being read.
 const rail = [...document.querySelectorAll(".rail a")];
@@ -885,7 +880,7 @@ addEventListener("scroll", () => {
 }, { passive: true });
 
 // Licences table, from the catalogue.
-$("licence-table").querySelector("tbody").replaceChildren(...MODELS.map((m) => {
+const licences = () => $("licence-table").querySelector("tbody").replaceChildren(...MODELS.filter(offered).map((m) => {
   const tr = document.createElement("tr");
   const name = document.createElement("th");
   const a = document.createElement("a");
@@ -902,6 +897,7 @@ $("licence-table").querySelector("tbody").replaceChildren(...MODELS.map((m) => {
   tr.append(name, status, licence);
   return tr;
 }));
+licences();
 
 // Links into the repository stay hidden until it is public.
 for (const node of document.querySelectorAll("[data-source]")) {
@@ -917,10 +913,70 @@ $("copy-agents").addEventListener("click", async (e) => {
   catch { showError("Could not read llms.txt."); }
 });
 
+// ------------------------------------------------------------------ the explainer: numbers, charts, diagrams
+const small = matchMedia("(max-width: 40rem)");
+function drawExplainer() {
+  drawDiagrams(small.matches);
+  drawCharts(small.matches);
+  fill();
+}
+const KERNELS = {
+  embedding: "looks up the vectors for the input tokens", rmsnorm: "normalises each row",
+  rope: "adds position to Q and K, and writes K and V to the cache", attention: "attention over the KV-cache",
+  bias: "adds a bias", swiglu: "the activation between the two halves of the MLP", residual: "adds the layer's input back",
+  select: "picks the best tokens on the GPU",
+};
+function kernelRow(k) {
+  const [family] = k.name.split("_");
+  let what = KERNELS[family] || "";
+  if (family === "matmul") {
+    what = `${/q(\d)/.exec(k.name)?.[1]}-bit matrix multiply` +
+      (k.name.includes("prefill") ? ", reading a prompt" : k.name.includes("decode") ? ", writing a token" : "") +
+      (k.name.includes("swiglu") ? ", with SwiGLU" : "");
+  }
+  const tr = document.createElement("tr");
+  for (const text of [k.id, k.name, what, (k.requires || k.features || []).join(", ") || "–"]) tr.append(Object.assign(document.createElement("td"), { textContent: text }));
+  return tr;
+}
+async function explainer() {
+  try {
+    const data = await loadBench();
+    shownModels = new Set(data.models.filter((m) => m.show).map((m) => m.id));
+    drawExplainer();
+    licences();
+    render();
+    // A link straight to a section was followed before there was anything in it.
+    if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+  } catch (error) {
+    console.warn("data/benchmarks.json could not be read", error);
+  }
+  try {
+    const kernels = await (await fetch("vein/kernels/manifest.json")).json();
+    $("kernels").querySelector("tbody").replaceChildren(...kernels.map(kernelRow));
+  } catch { /* the list ships with the built site */ }
+}
+small.addEventListener("change", drawExplainer);
+$("play-step").addEventListener("click", () => playStep(document.querySelector('[data-dia="d2"]')));
+
+// Plain highlighting for the code samples: comments, strings, keywords and numbers.
+const TOKENS = /(\/\/.*|(?<=\s|^)#\s.*)|("(?:[^"\\\n]|\\.)*"|`[^`\n]*`)|(@\w+|\b(?:pub|fn|let|mut|if|else|for|in|return|try|catch|true|false|struct|var|const|await|import|from)\b)|\b(\d[\d._]*u?)\b/gm;
+for (const code of document.querySelectorAll("code[data-lang]")) {
+  const source = code.textContent, parts = [];
+  let last = 0;
+  for (const m of source.matchAll(TOKENS)) {
+    const kind = m[1] ? "c" : m[2] ? "s" : m[3] ? "k" : "n";
+    parts.push(source.slice(last, m.index), Object.assign(document.createElement("span"), { className: "t-" + kind, textContent: m[0] }));
+    last = m.index + m[0].length;
+  }
+  parts.push(source.slice(last));
+  code.replaceChildren(...parts);
+}
+
 // ------------------------------------------------------------------ start
 async function start() {
   if (USE_MOCK) $("mock-banner").hidden = false;
   render();
+  await explainer();
   state.gpu = await checkWebGpu();
   try {
     await engineApi();

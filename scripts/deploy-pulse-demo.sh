@@ -24,11 +24,13 @@ rm -rf "$DIST"
 mkdir -p "$DIST/src" "$DIST/fonts" "$DIST/vocab"
 
 # Static page assets and mock engine (?mock=1)
-for asset in index.html style.css boot.js app.js models.js markdown.js figures.js cache.js mock-engine.js \
+for asset in index.html style.css boot.js app.js models.js markdown.js figures.js bench.js diagrams.js cache.js mock-engine.js \
   favicon.svg apple-touch-icon.png og.png llms.txt; do
   cp "demo-pulse/$asset" "$DIST/"
 done
 cp demo-pulse/src/icons.js "$DIST/src/"
+mkdir -p "$DIST/data"
+cp demo-pulse/data/benchmarks.json "$DIST/data/"
 # The repository link is added only once SOURCE_URL in models.js names a public one.
 SOURCE_URL=$(sed -n 's/^export const SOURCE_URL = "\(.*\)";.*/\1/p' demo-pulse/models.js)
 [ -z "$SOURCE_URL" ] || printf '\nSource: %s\n' "$SOURCE_URL" >> "$DIST/llms.txt"

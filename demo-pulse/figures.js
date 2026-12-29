@@ -2,18 +2,18 @@
 const C = Math.cos(Math.PI / 6);
 const f = (n) => Math.round(n * 10) / 10;
 
-function iso(ox, oy, yaw = 0) {
+export function iso(ox, oy, yaw = 0) {
   const r = (yaw * Math.PI) / 180, cy = Math.cos(r), sy = Math.sin(r);
   return (x, y, z = 0) => {
     const xr = x * cy - y * sy, yr = x * sy + y * cy;
     return [ox + (xr - yr) * C, oy + (xr + yr) * 0.5 - z];
   };
 }
-const points = (a) => a.map(([x, y]) => `${f(x)},${f(y)}`).join(" ");
-const poly = (a, cls) => `<polygon points="${points(a)}" class="${cls}"/>`;
-const line = (a, b, cls) => `<line x1="${f(a[0])}" y1="${f(a[1])}" x2="${f(b[0])}" y2="${f(b[1])}" class="${cls}"/>`;
+export const points = (a) => a.map(([x, y]) => `${f(x)},${f(y)}`).join(" ");
+export const poly = (a, cls) => `<polygon points="${points(a)}" class="${cls}"/>`;
+export const line = (a, b, cls) => `<line x1="${f(a[0])}" y1="${f(a[1])}" x2="${f(b[0])}" y2="${f(b[1])}" class="${cls}"/>`;
 
-function box(p, x, y, z, w, d, h, cls = "") {
+export function box(p, x, y, z, w, d, h, cls = "") {
   const q = (a, b, c) => p(x + a, y + b, z + c);
   return `<g class="box ${cls}">` +
     poly([q(0, d, 0), q(w, d, 0), q(w, d, h), q(0, d, h)], "e fl") +
@@ -120,6 +120,13 @@ function stack() {
     s += part(i, -i * gap, inner + label(p(W, 0, z + h / 2), name, sub, 430, p(W, 0, z + h / 2)[1] - 4));
     z += h + 6;
   });
+  // What is still to come floats well above, small and in outline only.
+  const small = 56, in_ = (W - small) / 2;
+  [["native Vein on Metal", "planned, written by us"], ["Infusion", "step 4, planned"], ["Stem", "step 3, planned"]].forEach(([name, sub], n) => {
+    const top = z + 92 + n * 40, i = layers.length + n;
+    s += part(i, -(layers.length - 1) * gap, box(p, in_, in_, top, small, small, 8, "ghostbox") +
+      label(p(in_ + small, in_, top + 4), name, sub, 430, p(in_ + small, in_, top + 4)[1] - 4));
+  });
   return s;
 }
 
@@ -140,7 +147,7 @@ function device() {
 }
 
 const FIGURES = {
-  stack: { svg: stack, title: "The four parts of Plasma", desc: "An exploded stack above a GPU: Cell the tokenizer on top, then Pulse the engine, Capillary the bridge and Vein the GPU kernels." },
+  stack: { svg: stack, title: "The Plasma stack", desc: "An exploded stack above your GPU: Cell the tokenizer, Pulse the engine, Capillary the JavaScript bridge and Vein the GPU kernels. Outlined above them, not built yet: Stem, Infusion and a native Vein on Metal." },
   device: { svg: device, title: "Everything stays on your device", desc: "A tray standing for your device holds the saved model, your prompt and the answer. One dashed arrow brings the model file in from Hugging Face. Nothing leaves." },
 };
 
