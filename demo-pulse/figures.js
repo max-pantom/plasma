@@ -59,6 +59,44 @@ export function slab(bytes, fraction = 1, { large = false } = {}) {
   return `<svg class="iso slab" viewBox="${f(-half - pad)} ${f(-h - pad)} ${f(half * 2 + pad * 2)} ${f(h + w + pad * 2)}" aria-hidden="true">${body}${ghost}</svg>`;
 }
 
+/**
+ * The same slab, large and built from the model's own layers: one plate each. Plates drop into
+ * place as fillStack() is told more has arrived; "settled" closes the gaps into a solid block.
+ */
+export function stackSlab(bytes, layers) {
+  const h = 56 + 60 * Math.sqrt(bytes / 1e9);
+  const w = 92, pad = 8, step = h / layers, thick = step * 0.7;
+  const p = iso(0, 0, 0);
+  const corner = [[w, 0], [w, w], [0, w]];
+  let ghost = poly([p(0, 0, h), p(w, 0, h), p(w, w, h), p(0, w, h)], "ghost") +
+    corner.map(([x, y]) => line(p(x, y, 0), p(x, y, h), "ghost")).join("") +
+    poly([p(0, 0, 0), p(w, 0, 0), p(w, w, 0), p(0, w, 0)], "ghost");
+  for (let i = 1; i < layers; i++) ghost += `<polyline class="rung" points="${points([p(0, w, i * step), p(w, w, i * step), p(w, 0, i * step)])}"/>`;
+  let plates = "";
+  for (let i = 0; i < layers; i++) {
+    // --drop closes the gap under this plate, and every gap below it.
+    plates += `<g class="plate" style="--drop:${f(i * (step - thick))}px">${box(p, 0, 0, i * step, w, w, thick)}</g>`;
+  }
+  const half = w * C;
+  return `<svg class="iso stack" viewBox="${f(-half - pad)} ${f(-h - pad)} ${f(half * 2 + pad * 2)} ${f(h + w + pad * 2)}" aria-hidden="true">` +
+    `<g class="outline">${ghost}</g>${plates}</svg>`;
+}
+
+export function fillStack(svg, fraction) {
+  const plates = svg.querySelectorAll(".plate");
+  const on = fraction >= 1 ? plates.length : Math.floor(Math.max(0, fraction) * plates.length);
+  plates.forEach((plate, i) => plate.classList.toggle("on", i < on));
+  svg.classList.toggle("full", on === plates.length);
+}
+
+/** The running model, small, for the status bar. */
+export function coreMark() {
+  const p = iso(0, 0, 0);
+  let s = "";
+  for (let i = 0; i < 4; i++) s += box(p, 0, 0, i * 4, 12, 12, 2.6);
+  return `<svg class="iso core-mark" viewBox="-11.5 -16 23 29" aria-hidden="true">${s}</svg>`;
+}
+
 /** The stack: your words go down through four parts to the GPU, and come back as words. */
 function stack() {
   const p = iso(250, 250, 0);
