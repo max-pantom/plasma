@@ -5,6 +5,15 @@
   "keywords": ["tokenizer", "bpe", "tiktoken", "huggingface", "gpt2", "qwen", "token-count", "webassembly", "wasm"],
   "license": "MIT",
   "author": "Primitive 8",
+  "homepage": "https://pulse.primitive8.cc/cell.html",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/max-pantom/plasma.git",
+    "directory": "packages/cell"
+  },
+  "bugs": {
+    "url": "https://github.com/max-pantom/plasma/issues"
+  },
   "type": "module",
   "sideEffects": false,
   "main": "./dist/index.js",

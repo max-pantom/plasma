@@ -1,10 +1,19 @@
 {
-  "name": "create-pulse",
+  "name": "@primitive8/create-pulse",
   "version": "0.1.0",
   "description": "Create a local browser LLM chat app powered by @primitive8/pulse and WebGPU.",
   "keywords": ["pulse", "webgpu", "llm", "local-ai", "gguf", "qwen", "create", "template"],
   "license": "MIT",
   "author": "Primitive 8",
+  "homepage": "https://pulse.primitive8.cc/pulse.html",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/max-pantom/plasma.git",
+    "directory": "packages/create-pulse"
+  },
+  "bugs": {
+    "url": "https://github.com/max-pantom/plasma/issues"
+  },
   "type": "module",
   "bin": {
     "create-pulse": "./bin.js"

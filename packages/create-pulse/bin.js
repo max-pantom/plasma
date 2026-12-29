@@ -10,7 +10,7 @@ const help = args.includes("--help") || args.includes("-h");
 const positional = args.filter(a => !a.startsWith("-"));
 
 if (help) {
-  console.log("Usage: npm create pulse@latest [directory] [--force]");
+  console.log("Usage: npm create @primitive8/pulse [directory] [--force]");
   process.exit(0);
 }
 

@@ -5,6 +5,15 @@
   "keywords": ["llm", "webgpu", "webassembly", "wasm", "in-browser", "local-ai", "qwen", "gguf", "inference"],
   "license": "MIT",
   "author": "Primitive 8",
+  "homepage": "https://pulse.primitive8.cc",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/max-pantom/plasma.git",
+    "directory": "packages/pulse"
+  },
+  "bugs": {
+    "url": "https://github.com/max-pantom/plasma/issues"
+  },
   "type": "module",
   "sideEffects": false,
   "main": "./dist/index.js",

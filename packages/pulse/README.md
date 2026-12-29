@@ -17,7 +17,7 @@ if (Pulse.supported()) {
 - **Private.** The text never leaves the page. Weights download once and stay in browser storage.
 - **Small.** 0.30 MB of engine, gzipped. Zero runtime dependencies.
 
-License: MIT. Pulse is part of Plasma, together with [Cell](../cell) (`@primitive8/cell`) and [`create-pulse`](../create-pulse).
+License: MIT. Pulse is part of Plasma, together with [Cell](../cell) (`@primitive8/cell`) and [`@primitive8/create-pulse`](../create-pulse).
 
 ## Requirements
 

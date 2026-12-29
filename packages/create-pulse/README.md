@@ -1,9 +1,9 @@
-# create-pulse
+# @primitive8/create-pulse
 
 Scaffold a local browser LLM chat app powered by [`@primitive8/pulse`](https://pulse.primitive8.cc) and WebGPU.
 
 ```sh
-npm create pulse@latest my-chat
+npm create @primitive8/pulse my-chat
 cd my-chat
 npm install
 npm run dev
