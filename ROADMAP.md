@@ -4,7 +4,7 @@ Four steps. Each step is a shippable project and one X post. Each step that touc
 
 Nothing starts until Max says go. Build with Claude Sonnet 5.5 at medium effort; review with Opus 5.5 at low effort.
 
-Status (2026-12-27): **Step 1 (Cell) is merged into `main`** (merge commit `7561835`). **Step 2 (Pulse, the browser engine, + Vein, the GPU layer) is finished and merged**, with the prefill target missed and accepted by Max; see `docs/step-2-report.md`. Next: a saved KV cache for Pulse, then step 3 (Stem).
+Status (2026-12-27): **Step 1 (Cell) is merged into `main`** (merge commit `7561835`). **Step 2 (Pulse, the browser engine, + Vein, the GPU layer) is finished and merged**, with the prefill target missed and accepted by Max; see `docs/step-2-report.md`. KV-cache reuse for Pulse (`.wish/pulse-kv/`) is finished. Next: step 3 (Stem).
 
 Names (confirmed and locked by Max, 2026-12-27): Plasma = the full Blood AI stack, Cell = tokenizer, Pulse = browser inference engine, Vein = GPU layer (was "Marrow", already taken by a Blood Minecraft mod loader), Capillary = the small JS WebGPU bridge, Stem = tiny model from scratch, Infusion = 2–3B LoRA fine-tune.
 
