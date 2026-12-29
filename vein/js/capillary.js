@@ -6,8 +6,8 @@ function check(ok, message) {
   if (!ok) throw Error('Capillary: ' + message)
 }
 
-async function source(url) {
-  const response = await fetch(url)
+async function source(url, signal) {
+  const response = await fetch(url, { signal })
   check(response.ok, url + ' HTTP ' + response.status)
   return response
 }
@@ -15,6 +15,7 @@ async function source(url) {
 export async function createDevice(
   memory,
   {
+    signal,
     manifestUrl = new URL('../kernels/manifest.json', import.meta.url),
     maxCommands = 2048,
     features = [],
@@ -55,7 +56,7 @@ export async function createDevice(
   )
   try {
     const url = new URL(manifestUrl, location.href)
-    const text = await (await source(url)).text()
+    const text = await (await source(url, signal)).text()
     if (sources) sources[0] = text
     const manifest = JSON.parse(text)
     const seen = new Set()
@@ -76,7 +77,7 @@ export async function createDevice(
     const compiled = await Promise.all(specs.map(async (k, index) => {
       const fields = k.params?.length ?? 0
       const count = k.bindings.length - Number(fields > 0)
-      const code = await (await source(new URL(k.file, url))).text()
+      const code = await (await source(new URL(k.file, url), signal)).text()
       if (sources) sources[index + 1] = code
       const optional = k.requires?.length
       let module, validation

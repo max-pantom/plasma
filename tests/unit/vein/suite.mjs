@@ -86,6 +86,37 @@ export async function run(file, { timing }) {
     for (const buffer of buffers) buffer.destroy();
     command.uniform.destroy();
   }
+  for (const six of [true, false]) {
+    const name = six ? 'matmul_q6_k' : 'matmul_q4_1';
+    const rows = 5, width = 512, tokens = six ? 1 : 3;
+    const bytes = new Uint8Array(rows * width / (six ? 256 : 32) * (six ? 210 : 20));
+    const x = floats(tokens * width), add = floats(tokens * rows);
+    const expected = six ? zeros(rows) : add.slice();
+    for (let j = 0; j < rows * width; j++) {
+      const lane = j % 32;
+      const q = Math.floor(random() * (six ? 64 : 16));
+      let w;
+      if (six) {
+        const b = Math.floor(j / 256) * 210;
+        bytes[b + 209] = 0x38; // d = 0.5
+        const scale = Math.floor(j / 16) % 16 - 8;
+        bytes[b + 192 + Math.floor(j / 16) % 16] = scale;
+        bytes[b + Math.floor(j / 128) % 2 * 64 + j % 64] |= (q & 15) << (j % 128 >= 64 ? 4 : 0);
+        bytes[b + 128 + Math.floor(j / 128) % 2 * 32 + lane] |= (q >> 4) << (2 * Math.floor(j / 32) % 8);
+        w = (q - 32) * scale / 2;
+      } else {
+        const b = Math.floor(j / 32) * 20;
+        bytes[b + 1] = 0x38;
+        bytes[b + 3] = 0xbc;
+        bytes[b + 4 + j % 16] |= q << (lane >= 16 ? 4 : 0);
+        w = q / 2 - 1;
+      }
+      for (let t = 0; t < tokens; t++) expected[t * rows + Math.floor(j / width)] += w * x[t * width + j % width];
+    }
+    await check(name, [new Uint32Array(bytes.buffer), x, add, zeros(expected.length)],
+      { width, rows, tokens, input_token: 0, output_width: rows, row_base: 0, epilogue: six ? 0 : 2 },
+      [div(rows, 4), tokens], [[3, expected, matrix]], name);
+  }
   for (const bits of [4, 8]) {
     const realName = bits === 4 ? 'token_embd.weight' : 'output.weight';
     const real = gguf.tensors[realName];
@@ -233,7 +264,7 @@ export async function run(file, { timing }) {
   }
 
   for (const [qh, kh, dim, rotary, position, tokens] of [
-    [1, 1, 1, 0, 0, 1], [6, 2, 11, 8, 3, 5], [4, 2, 129, 128, 17, 3],
+    [28, 4, 128, 128, 37, 3], [12, 2, 128, 128, 13, 4], [1, 1, 1, 0, 0, 1], [6, 2, 11, 8, 3, 5], [4, 2, 129, 128, 17, 3],
     [qHeads, kvHeads, headDim, headDim, 0, 17], [2, 1, 64, 64, 63, 3], [qHeads, kvHeads, 64, 64, 62, 130],
     [qHeads, kvHeads, headDim, headDim, 127, 1],
     [qHeads, kvHeads, headDim, headDim, 1023, 1],

@@ -29,7 +29,7 @@ fn Recorder.emit(mut r: Recorder, mut words: [u32], id: u32, binds: [vein.Bindin
 @export("pulse_record")
 pub fn record(prefix: [u8], context: u32, batch: u32, decode: u32, tied: u32, handles: [u32], weights: [u32], mut words: [u32], mut trace: [u32], mut err: [u8]) -> u32 {
     try {
-        let .Some(g) = pulse.parse_gguf(prefix, 0, tied != 0)? else { return 0 }
+        let .Some(g) = pulse.parse_gpu_gguf(prefix, 0, tied != 0)? else { return 0 }
         let plan = pulse.Plan.new(g, context.to_u64(), batch.to_u64())?
         write_plan(plan, decode != 0, handles, weights, mut words, mut trace)?
     } catch {
@@ -119,6 +119,11 @@ fn write_plan(plan: pulse.Plan, decode: bool, handles: [u32], weights: [u32], mu
                         let q4_prefill = !single && q8 == 0
                         let row_tile: u32 = if q4_prefill { 32 } else { 4 }
                         let token_tile: u32 = if q4_prefill { 64 } else { 4 }
+                        if scales.size == 0 {
+                            let packed_id: u32 = if op.one_row { 33 } else { 34 }
+                            r.emit(mut words, packed_id, [data, a, b, target], [width, rows, n, 0, dst, base, add], ceil(rows, 4), n, 1)?
+                            continue
+                        }
                         r.emit(mut words, id + q8, [scales, data, a, b, target], [width, rows, n, 0, dst, base, add], ceil(rows, row_tile), ceil(n, token_tile), 1)?
                     }
                 }
@@ -253,6 +258,10 @@ pub fn patch(mut words: [u32], pos: u32, tokens: u32, core: u32, k: u32, subgrou
             20 | 21 => {
                 words[p] = if (subgroup & 2) != 0 { 21 } else { 20 }
                 words[p + 2] = ceil(tokens, 32)
+                words[args + 2] = tokens
+            },
+            34 => {
+                words[p + 2] = tokens
                 words[args + 2] = tokens
             },
             6 => {

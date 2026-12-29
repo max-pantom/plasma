@@ -30,7 +30,7 @@ function tiedKey(url) {
 export async function isWeightsCached(url, { tiedOutput = true } = {}) {
   try {
     const cache = await caches.open(CACHE);
-    return Boolean(tiedOutput && await cache.match(tiedKey(url)) || await cache.match(url));
+    return Boolean(tiedOutput && complete(await cache.match(tiedKey(url))) || complete(await cache.match(url)));
   } catch { return false; }
 }
 
@@ -39,32 +39,162 @@ export async function clearWeightsCache() {
   catch { return false; }
 }
 
-// Saves bytes as they arrive. Use backpressure from Cache Storage instead of
-// teeing an unbounded stream.
-function cacheWriter(cache, key, headers) {
-  if (!cache) return { async write() {}, async finish() { return false; } };
-  const stream = new TransformStream();
-  let writer = stream.writable.getWriter();
-  const response = new Response(stream.readable, { headers });
-  response.headers.set("x-pulse-write", crypto.randomUUID());
-  const saved = navigator.locks.request(CACHE + key, () => cache.put(key, response))
-    .then(() => true, () => false);
+// Each committed index describes a contiguous prefix of the logical stream.
+// Its ranges are absolute GGUF offsets (including the hole in tied models).
+const PART = 16 * CHUNK;
+const partKey = (key, i) => {
+  const url = new URL(key);
+  url.searchParams.set("pulse-chunk", i);
+  return url.href;
+};
+const indexOfCopy = response => JSON.parse(response?.headers.get("x-pulse-index") ?? "null");
+const complete = response => response && (indexOfCopy(response)?.complete ?? true);
+const locked = (url, fn, signal) => globalThis.navigator?.locks
+  ? navigator.locks.request(CACHE + url, { signal }, fn) : fn();
+
+async function removeCopy(cache, key) {
+  const response = await cache.match(key);
+  if (!response) return cache.delete(partKey(key, 0));
+  await response.body?.cancel();
+  const index = indexOfCopy(response);
+  await cache.delete(key);
+  if (index) await Promise.all(Array.from({ length: index.count + 1 }, (_, i) => cache.delete(partKey(key, i))));
+  return true;
+}
+
+export async function deleteSavedModel(url) {
+  url = new URL(url, location.href).href;
+  return locked(url, async () => {
+    const cache = await caches.open(CACHE);
+    const copies = await Promise.all([url, tiedKey(url)].map(key => removeCopy(cache, key)));
+    return copies.some(Boolean);
+  });
+}
+
+export async function listSavedModels() {
+  const cache = await globalThis.caches?.open(CACHE).catch(() => null);
+  if (!cache) return [];
+  const models = [];
+  for (const request of await cache.keys()) {
+    const url = new URL(request.url);
+    if (url.searchParams.has("pulse-chunk")) continue;
+    const response = await cache.match(request);
+    if (!response) continue;
+    await response.body?.cancel();
+    const tiedOutput = url.searchParams.get("pulse-weights") === "tied";
+    if (tiedOutput) url.searchParams.delete("pulse-weights");
+    const ranges = response.headers.get("x-pulse-parts");
+    const bytes = indexOfCopy(response)?.bytes ?? (ranges ? ranges.split(",").reduce((n, pair) => {
+      const [a, b] = pair.split("-").map(Number);
+      return n + b - a;
+    }, 0) : Number(response.headers.get("content-length")));
+    models.push({ url: url.href, tiedOutput, bytes, complete: complete(response) });
+  }
+  return models;
+}
+
+function cacheWriter(cache, key, headers, index = { count: 0, bytes: 0, complete: false }) {
+  const metadata = new Headers(headers);
+  metadata.delete("content-length");
+  metadata.set("x-pulse-write", crypto.randomUUID());
+  let buffer, used = 0;
+  async function commit(done) {
+    if (!cache) return false;
+    try {
+      if (used) {
+        await cache.put(partKey(key, index.count), new Response(buffer.subarray(0, used)));
+        index.count++;
+        index.bytes += used;
+        used = 0;
+      }
+      index.complete = done;
+      metadata.set("x-pulse-index", JSON.stringify(index));
+      await cache.put(key, new Response(null, { headers: metadata }));
+      return true;
+    } catch {
+      cache = null; // Quota and private browsing must not stop inference.
+      return false;
+    }
+  }
   return {
     async write(bytes) {
-      if (writer) try { await writer.write(bytes); } catch {
-        await writer.abort().catch(() => {});
-        writer = null;
+      while (cache && bytes.length) {
+        buffer ??= new Uint8Array(PART);
+        const n = Math.min(PART - used, bytes.length);
+        buffer.set(bytes.subarray(0, n), used);
+        used += n;
+        bytes = bytes.subarray(n);
+        if (used === PART) await commit(false);
       }
     },
-    async finish(ok) {
-      if (writer) await (ok ? writer.close() : writer.abort()).catch(() => {});
-      // Cache.put commits atomically at EOF. Wait for rejection on abort
-      // before allowing a retry to open the same key.
-      const committed = await saved;
-      if (!ok && committed) await cache.delete(key);
-      return ok && committed;
-    },
+    finish: ok => ok ? commit(true) : false,
   };
+}
+
+function replayChunks(cache, key, hit, url, signal) {
+  const index = indexOfCopy(hit);
+  const headers = hit.headers;
+  const size = Number(headers.get("x-pulse-size"));
+  const etag = headers.get("etag");
+  const save = index.complete ? null : cacheWriter(cache, key, headers, { ...index });
+  let active, pending;
+  async function* chunks() {
+    // Overlap one Cache Storage lookup with conversion. Read directly from
+    // the response stream so a warm load never materializes a whole part.
+    pending = cache.match(partKey(key, 0));
+    for (let i = 0; i < index.count; i++) {
+      const response = await pending;
+      if (!response) {
+        await removeCopy(cache, key);
+        throw Error("Pulse saved chunk missing. Retry to reload the model.");
+      }
+      pending = i + 1 < index.count ? cache.match(partKey(key, i + 1)).catch(() => null) : null;
+      active = response.body.getReader();
+      for (;;) {
+        const { done, value } = await active.read();
+        if (done) break;
+        yield value;
+      }
+      active.releaseLock();
+      active = null;
+    }
+    if (!save) return;
+    let skip = index.bytes;
+    for (const pair of headers.get("x-pulse-parts").split(",")) {
+      let [from, to] = pair.split("-").map(Number);
+      if (skip >= to - from) { skip -= to - from; continue; }
+      from += skip;
+      skip = 0;
+      const range = await fetchRange(url, from, to, signal);
+      if (range.size !== size || range.etag !== etag) {
+        await range.response.body?.cancel();
+        await removeCopy(cache, key);
+        throw Error("Pulse model file changed during resume. Retry to reload.");
+      }
+      active = range.response.body.getReader();
+      for (;;) {
+        const { done, value } = await active.read();
+        if (done) break;
+        from += value.length;
+        if (from > to) throw Error("Pulse GGUF range overflow");
+        await save.write(value);
+        yield value;
+      }
+      if (from !== to) throw Error("Pulse GGUF range is truncated");
+    }
+  }
+  const iterator = chunks();
+  const source = partialSource(hit, {
+    read: () => iterator.next(),
+    async cancel() {
+      await active?.cancel();
+      await iterator.return();
+      await (await pending)?.body?.cancel();
+    },
+  });
+  source.cached = index.complete;
+  source.finish = async ok => save ? save.finish(ok) : true;
+  return source;
 }
 
 // A weight source yields the file in increasing order. `at` is the file offset
@@ -95,8 +225,8 @@ function wholeSource(response, save, cached) {
   };
 }
 
-async function fetchRange(url, from, to) {
-  const response = await fetch(url, { cache: "no-store", headers: { Range: `bytes=${from}-${to - 1}` } });
+async function fetchRange(url, from, to, signal) {
+  const response = await fetch(url, { signal, cache: "no-store", headers: { Range: `bytes=${from}-${to - 1}` } });
   if (!response.ok) throw Error(`Pulse download failed for ${url} (HTTP ${response.status})`);
   if (response.status === 200) return { response };
   const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get("content-range") ?? "");
@@ -110,7 +240,7 @@ async function fetchRange(url, from, to) {
 }
 
 // The header in small ranges, then only the tensor ranges the layout asks for.
-function rangeSource(url, first, cache) {
+function rangeSource(url, first, cache, signal, tiedOutput = true) {
   const { size, etag } = first;
   let reader = first.response.body.getReader();
   let offset = 0, end = first.end, skip = 0, parts, save;
@@ -123,7 +253,7 @@ function rangeSource(url, first, cache) {
         if (!reader) {
           const [from, to] = parts ? parts.shift() ?? [size, size] : [end, Math.min(size, end + NEXT_RANGE)];
           if (from >= to) return null;
-          const range = await fetchRange(url, from, to);
+          const range = await fetchRange(url, from, to, signal);
           const length = range.size ?? Number(range.response.headers.get("content-length"));
           if (length !== size || range.response.headers.get("etag") !== etag) {
             await range.response.body?.cancel();
@@ -161,6 +291,7 @@ function rangeSource(url, first, cache) {
       }
     },
     async select(ranges) {
+      if (!tiedOutput) ranges = [[0, size]];
       const headerEnd = end;
       parts = [];
       for (let [from, to] of ranges) {
@@ -173,7 +304,7 @@ function rangeSource(url, first, cache) {
       }
       const stored = [[0, headerEnd], ...parts];
       this.expected = stored.reduce((sum, [from, to]) => sum + to - from, 0);
-      save = cacheWriter(cache, tiedKey(url), {
+      save = cacheWriter(cache, tiedOutput ? tiedKey(url) : url, {
         ...(etag ? { etag } : {}),
         "x-pulse-size": String(size), "x-pulse-parts": stored.map(part => part.join("-")).join(","),
       });
@@ -185,8 +316,7 @@ function rangeSource(url, first, cache) {
 }
 
 // Replays a partial copy saved by rangeSource.
-function partialSource(response) {
-  const reader = response.body.getReader();
+function partialSource(response, reader = response.body.getReader()) {
   const parts = response.headers.get("x-pulse-parts").split(",").map(part => part.split("-").map(Number));
   const expected = parts.reduce((sum, [from, to]) => sum + to - from, 0);
   let part = 0, offset = 0, held;
@@ -216,26 +346,34 @@ function partialSource(response) {
 
 // A probe only invalidates the copies present when this load began.
 // Serialize the identity check and delete with puts, including in other tabs.
-async function invalidate(cache, key, original) {
+async function invalidate(cache, key, original, originalUrl) {
   if (!original) return;
-  await navigator.locks.request(CACHE + key, async () => {
+  await locked(originalUrl, async () => {
     const current = await cache.match(key);
     if (!current) return;
     await current.body?.cancel();
     if (current.headers.get("x-pulse-write") === original.headers.get("x-pulse-write"))
-      await cache.delete(key);
+      await removeCopy(cache, key);
   });
 }
 
-async function weightSource(url, cacheWeights, tiedOutput) {
-  const cache = cacheWeights ? await globalThis.caches?.open(CACHE).catch(() => null) : null;
+async function weightSource(url, cacheWeights, tiedOutput, signal) {
+  const cache = cacheWeights && navigator.locks ? await globalThis.caches?.open(CACHE).catch(() => null) : null;
   const [partial, whole] = cache ? await Promise.all(
     [tiedKey(url), url].map(key => cache.match(key).catch(() => null))) : [];
-  const hit = (tiedOutput && partial) || whole;
+  const hit = (tiedOutput && complete(partial) && partial) || whole || (tiedOutput && partial);
   const unused = hit === partial ? whole : partial;
   unused?.body?.cancel().catch(() => {});
   if (hit) {
-    const source = hit === partial ? partialSource(hit) : wholeSource(hit, null, true);
+    const key = hit === partial ? tiedKey(url) : url;
+    if (!complete(hit)) {
+      const tag = hit.headers.get("etag");
+      if ((tag && !tag.startsWith("W/")) || /\/resolve\/[0-9a-f]{40}\//i.test(url))
+        return replayChunks(cache, key, hit, url, signal);
+      await removeCopy(cache, key);
+      return weightSource(url, cacheWeights, tiedOutput, signal);
+    }
+    const source = indexOfCopy(hit) ? replayChunks(cache, key, hit, url, signal) : hit === partial ? partialSource(hit) : wholeSource(hit, null, true);
     // Stream immediately. Even a fast HEAD must wait for this reader to
     // finish before eviction. Offline and failed probes leave both copies alone.
     const probe = fetch(url, { method: "HEAD", cache: "no-store",
@@ -248,20 +386,25 @@ async function weightSource(url, cacheWeights, tiedOutput) {
         const size = hit.headers.get("x-pulse-size") ?? hit.headers.get("content-length");
         const length = response.headers.get("content-length");
         if ((!length || !size || length === size) && response.headers.get("etag") === hit.headers.get("etag")) return;
-        await Promise.all([invalidate(cache, url, whole), invalidate(cache, tiedKey(url), partial)]);
+        await Promise.all([invalidate(cache, url, whole, url), invalidate(cache, tiedKey(url), partial, url)]);
       }).catch(() => {});
       return result;
     };
     return source;
   }
   let response;
-  if (tiedOutput) {
-    const first = await fetchRange(url, 0, FIRST_RANGE);
-    if (first.size !== undefined) return rangeSource(url, first, cache);
+  if (tiedOutput || cacheWeights) {
+    const first = await fetchRange(url, 0, FIRST_RANGE, signal);
+    if (first.size !== undefined) return rangeSource(url, first, cache, signal, tiedOutput);
     // Range was ignored: stream the whole file and discard what is not needed.
     response = first.response;
-  } else response = await fetchAsset(url, { cache: "no-store" });
-  return wholeSource(response, cache && cacheWriter(cache, url, response.headers), false);
+  } else response = await fetchAsset(url, { cache: "no-store", signal });
+  const size = Number(response.headers.get("content-length"));
+  const headers = new Headers();
+  if (response.headers.has("etag")) headers.set("etag", response.headers.get("etag"));
+  headers.set("x-pulse-size", size);
+  headers.set("x-pulse-parts", "0-" + size);
+  return wholeSource(response, cache && size ? cacheWriter(cache, url, headers) : null, false);
 }
 
 function memoryIO(wasm) {
@@ -284,10 +427,60 @@ function memoryIO(wasm) {
   };
 }
 
+// Run the same WASM layout as load, without creating weight buffers or
+// advancing the range reader past the header.
+export async function checkModel({
+  modelUrl, tiedOutput = true, contextLength = 4096, kernelsUrl, signal,
+  wasmUrl = new URL("../../pulse.wasm", import.meta.url), bindingLimit,
+  prefillBatchSize = Math.min(128, contextLength),
+}) {
+  const result = { ok: false, reason: null, name: "", contextLength,
+    downloadBytes: 0, gpuBytes: 0, cachedBytes: 0, storageFree: null };
+  signal?.throwIfAborted();
+  if (!navigator.gpu) return { ...result, reason: "no-webgpu" };
+  let gpu, source, reason = "network";
+  try {
+    const url = new URL(modelUrl, location.href).href;
+    const binary = await (await fetchAsset(wasmUrl, { signal })).arrayBuffer();
+    const { instance: { exports: wasm } } = await WebAssembly.instantiate(binary);
+    wasm.__wasm_call_ctors?.();
+    const io = memoryIO(wasm);
+    reason = "gpu-limits";
+    gpu = await createDevice(wasm.memory, { signal, manifestUrl: kernelsUrl, bindingLimit, maxCommands: MAX_COMMANDS });
+    reason = "network";
+    const first = await fetchRange(url, 0, FIRST_RANGE, signal);
+    source = first.size ? rangeSource(url, first, null, signal) : wholeSource(first.response, null, false);
+    if (!Number.isInteger(contextLength) || contextLength < 1 || contextLength > 32768) throw RangeError("Invalid Pulse contextLength");
+    const estimate = await navigator.storage?.estimate?.().catch(() => null);
+    if (estimate?.quota !== undefined) result.storageFree = Math.max(0, estimate.quota - estimate.usage);
+    await streamModel(wasm, io, gpu, { signal, modelUrl, contextLength, prefillBatchSize,
+      tiedOutput, source, result }, () => {}, io.alloc(1024));
+    const copies = await listSavedModels().catch(() => []);
+    for (const copy of copies) {
+      if (copy.url !== url || (copy.tiedOutput && !tiedOutput)) continue;
+      if (copy.complete) result.cachedBytes = result.downloadBytes;
+      else if (copy.tiedOutput === tiedOutput) result.cachedBytes = Math.max(result.cachedBytes, copy.bytes);
+    }
+    if (result.storageFree !== null && result.storageFree < result.downloadBytes - result.cachedBytes)
+      result.reason = "storage";
+    result.ok = result.reason === null;
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (/no WebGPU adapter/.test(error.message)) reason = "no-webgpu";
+    else if (/limit|binding|row group/.test(error.message)) reason = "gpu-limits";
+    else if (/GGUF|Invalid Pulse/.test(error.message)) reason = "unsupported-model";
+    result.reason = reason;
+  } finally {
+    await source?.cancel().catch(() => {});
+    gpu?.destroy();
+  }
+  return result;
+}
+
 async function streamModel(wasm, io, gpu, options, progress, err) {
-  const { modelUrl, cacheWeights = true, contextLength, prefillBatchSize, tiedOutput } = options;
+  const { signal, modelUrl, cacheWeights = true, contextLength, prefillBatchSize, tiedOutput } = options;
   const url = new URL(modelUrl, location.href).href;
-  const source = await weightSource(url, cacheWeights, tiedOutput);
+  const source = options.source ?? await weightSource(url, cacheWeights, tiedOutput, signal);
   const total = source.size;
   const tied = Number(tiedOutput);
   let downloaded = 0, chunk, pos = 0, ok = false;
@@ -298,9 +491,11 @@ async function streamModel(wasm, io, gpu, options, progress, err) {
     return p;
   };
   async function next() {
+    signal?.throwIfAborted();
     gpu.ready();
     do {
       chunk = await source.next() ?? undefined;
+      signal?.throwIfAborted();
       if (!chunk) return false;
     } while (!chunk.length);
     pos = 0;
@@ -331,7 +526,7 @@ async function streamModel(wasm, io, gpu, options, progress, err) {
         const status = wasm.pulse_layout(prefix, prefixSize, BigInt(total), contextLength, prefillBatchSize,
           limit, gpu.limits.maxComputeWorkgroupsPerDimension, tied, hdr, headerWords, table, shardWords, name, 512, err, 1024);
         if (status === 1) break;
-        if (status === 2) throw Error(io.string(err, 1024));
+        if (status === 2) throw Error("Pulse GGUF: " + io.string(err, 1024));
         if (prefixSize < cap && source.pause) continue;
         if (prefixSize < cap || cap >= HEADER_LIMIT) throw Error("Pulse GGUF header is truncated or exceeds 16 MiB");
         const larger = io.alloc(cap * 2);
@@ -342,6 +537,22 @@ async function streamModel(wasm, io, gpu, options, progress, err) {
       }
 
       const [vocab, layers, context, batch, eos, nbuf, count] = io.words(hdr, 7);
+      if (options.result) {
+        const tableView = io.words(table, count * 9);
+        const ranges = [];
+        // Include the full-logits readback and a second queued greedy ID.
+        let gpuBytes = gpu.gpuBytes + (Math.ceil(vocab / 1024) + 1) * 32 * 8 + vocab * 4 + 4;
+        for (const size of io.words(hdr + 28, nbuf)) gpuBytes += size;
+        for (let i = 0; i < tableView.length; i += 9) {
+          const offset = tableView[i + 5] * 2 ** 32 + tableView[i + 4];
+          ranges.push([offset, offset + tableView[i + 6]]);
+          gpuBytes += tableView[i + 7] + tableView[i + 8];
+        }
+        if (tiedOutput) await source.select(ranges.sort((a, b) => a[0] - b[0]));
+        Object.assign(options.result, { name: io.string(name, 512), contextLength: context,
+          gpuBytes, downloadBytes: source.expected || total });
+        return;
+      }
       const handles = alloc(nbuf * 8);
       const weights = alloc(count * 28);
       const bindings = io.words(handles, nbuf * 2);
@@ -459,6 +670,17 @@ async function streamModel(wasm, io, gpu, options, progress, err) {
         for (let remaining = shard.bytes; remaining;) {
           const take = Math.min(remaining, step);
           await consume(take, input);
+          if (type === 14 || type === 3) {
+            gpu.upload(shard.data, input, take, d);
+            d += take;
+            remaining -= take;
+            queued += take;
+            if (queued >= 32 * CHUNK) {
+              await gpu.device.queue.onSubmittedWorkDone();
+              queued = 0;
+            }
+            continue;
+          }
           const units = take / unit;
           const dataBytes = units * (type === 2 ? 16 : type === 8 ? 32 : 4);
           const scaleBytes = shard.scales ? Math.ceil(units / 2) * 4 : 0;
@@ -481,11 +703,12 @@ async function streamModel(wasm, io, gpu, options, progress, err) {
       if (source.expected && source.expected !== downloaded) throw Error("Pulse GGUF file length differs from Content-Length");
       await gpu.device.queue.onSubmittedWorkDone();
       gpu.ready();
-      ok = true;
+      signal?.throwIfAborted();
       graph.model = identity(url, source.size || downloaded, source.etag, tiedOutput, layers, graph.stride, await options.code);
       graph.cached = source.cached;
       graph.cacheAvailable = await source.finish(true);
       graph.downloadBytes = downloaded + (source.discarded ?? 0);
+      ok = true;
       return graph;
     } finally { io.free(prefix, cap); }
   } finally {
@@ -502,7 +725,7 @@ async function streamModel(wasm, io, gpu, options, progress, err) {
 const DECODE = 1, MATMUL = 2, ATTENTION = 4;
 
 export async function load({
-  wasmUrl, modelUrl, tokenizerUrl, kernelsUrl, onProgress, onDeviceLost,
+  signal, wasmUrl, modelUrl, tokenizerUrl, kernelsUrl, onProgress, onDeviceLost,
   contextLength = 4096, prefillBatchSize = Math.min(128, contextLength),
   subgroups = "auto", f16 = true, bindingLimit, cacheWeights = true, profile = false,
   // Project logits with the 4-bit embedding; output.weight is never fetched.
@@ -515,18 +738,19 @@ export async function load({
   if (typeof saveKv !== "boolean" && (!saveKv || typeof saveKv !== "object" || Array.isArray(saveKv) ||
       ("maxBytes" in saveKv && (!Number.isSafeInteger(saveKv.maxBytes) || saveKv.maxBytes <= 0))))
     throw RangeError("Invalid Pulse saveKv or maxBytes");
+  signal?.throwIfAborted();
   const sources = reuseKv && saveKv ? [] : undefined;
   const loadedAt = performance.now();
   const progress = (stage, loaded = 0, total = 0) => onProgress?.({ stage, loaded, total });
   progress("wasm");
-  const binary = await (await fetchAsset(wasmUrl)).arrayBuffer();
+  const binary = await (await fetchAsset(wasmUrl, { signal })).arrayBuffer();
   const { instance: { exports: wasm } } = await WebAssembly.instantiate(binary);
   wasm.__wasm_call_ctors?.();
   const io = memoryIO(wasm);
   let lose;
   const lost = new Promise(resolve => { lose = resolve; });
   const gpu = await createDevice(wasm.memory, {
-    manifestUrl: kernelsUrl, sources, maxCommands: MAX_COMMANDS, bindingLimit,
+    signal, manifestUrl: kernelsUrl, sources, maxCommands: MAX_COMMANDS, bindingLimit,
     optionalFeatures: [...(subgroups === false ? [] : ["subgroups"]), ...(f16 ? ["shader-f16"] : []), ...(profile ? ["timestamp-query"] : [])],
     onLost(error) { lose(error); onDeviceLost?.(error); },
   });
@@ -543,25 +767,29 @@ export async function load({
     // Hash in parallel with the weights stream. Missing crypto disables saving.
     const code = sources && codeHash(binary, sources).catch(() => null);
     const err = io.alloc(1024);
-    const graph = await streamModel(wasm, io, gpu, {
+    const stream = () => streamModel(wasm, io, gpu, { signal,
       modelUrl, contextLength, prefillBatchSize, cacheWeights, tiedOutput, code,
     }, progress, err);
+    const graph = cacheWeights ? await locked(new URL(modelUrl, location.href).href, stream, signal) : await stream();
+    signal?.throwIfAborted();
     progress("tokenizer");
-    const tokenizer = await loadText(wasm, io, tokenizerUrl, err, graph.context);
+    const tokenizer = await loadText(wasm, io, tokenizerUrl, err, graph.context, signal);
     const engine = makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile, reuseKv, await code && saveKv);
     if (subgroups !== false) await engine.verifySubgroups(subgroups === true);
+    signal?.throwIfAborted();
     engine.loadMs = performance.now() - loadedAt;
     engine.wasmBytes = binary.byteLength;
     progress("ready", graph.downloadBytes, graph.downloadBytes);
     return engine;
   } catch (error) {
     gpu.destroy();
+    if (signal?.aborted) throw new DOMException("Pulse load aborted", "AbortError");
     throw error;
   }
 }
 
-async function loadText(wasm, io, url, err, context) {
-  const vocabulary = new Uint8Array(await (await fetchAsset(url)).arrayBuffer());
+async function loadText(wasm, io, url, err, context, signal) {
+  const vocabulary = new Uint8Array(await (await fetchAsset(url, { signal })).arrayBuffer());
   const source = io.alloc(vocabulary.length);
   const sizes = io.alloc(32);
   const empty = [0, 0, 0, 0, 0, 0, 0, 0];
@@ -588,6 +816,7 @@ async function loadText(wasm, io, url, err, context) {
   let memory, ranges;
   const streamOptions = { stream: true };
   return {
+    count,
     isStop(id) { return id === eot || id === eos; },
     chat(messages) {
       if (!Array.isArray(messages)) throw TypeError("Pulse expects messages or promptIds");
@@ -616,6 +845,13 @@ async function loadText(wasm, io, url, err, context) {
 
 function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile, reuseKv, saveKv) {
   const { vocab, batch, context, ids, logits, selected, lists } = graph;
+  // Keep raw logits for comparisons, but never sample GGUF padding rows.
+  const tokenCount = Math.min(vocab, tokenizer.count);
+  if (tokenCount < vocab) for (const list of lists) {
+    list.tail = wasm.pulse_select(list.ptr + list.words * 4, COMMAND_WORDS - list.words,
+      tokenCount, logits, graph.tiles, selected, 32);
+    if (!list.tail) throw Error("Pulse could not restrict token selection");
+  }
   const limits = Object.fromEntries([
     "maxBufferSize", "maxStorageBufferBindingSize", "maxComputeWorkgroupsPerDimension",
     "minStorageBufferOffsetAlignment",
@@ -676,7 +912,7 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile, reuseKv, sav
     if (!(prompt instanceof Uint32Array)) throw TypeError("Pulse promptIds must be a Uint32Array");
     if (!prompt.length || prompt.length + extra > context)
       throw RangeError(`Pulse context limit is ${context} tokens (prompt ${prompt.length}, completion ${extra})`);
-    for (const id of prompt) if (id >= vocab) throw RangeError(`Pulse token ID ${id} exceeds vocabulary size ${vocab}`);
+    for (const id of prompt) if (id >= tokenCount) throw RangeError(`Pulse token ID ${id} exceeds vocabulary size ${vocab}`);
   }
 
   async function prefill(prompt, signal, mode, k, capture, batchSize = batch, start = 0, track = false) {
@@ -844,10 +1080,10 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile, reuseKv, sav
           const t = performance.now();
           let id = outputWords[at];
           if (!greedy) {
-            id = wasm.pulse_sample(rng, 1, k ? 0 : output, k ? 0 : vocab, k ? output : 0, k,
+            id = wasm.pulse_sample(rng, 1, k ? 0 : output, k ? 0 : tokenCount, k ? output : 0, k,
               temperature, topP, topK, cands, vocab, prob, vocab) >>> 0;
           }
-          if (id >= vocab) throw Error(`Pulse GPU returned an invalid token ID ${id}`);
+          if (id >= tokenCount) throw Error(`Pulse GPU returned an invalid token ID ${id}`);
           if (!ignoreEos && (id === graph.eos || tokenizer.isStop(id))) { finishReason = "stop"; break; }
           const chunk = tokenizer.decode(id, utf8);
           generated[n++] = id;
