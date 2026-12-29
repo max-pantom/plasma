@@ -209,7 +209,7 @@ engine.unload();
 ```
 
 * **`load`.** Also takes `contextLength` (default 4096), `prefillBatchSize` (default 128), `cacheWeights` (default `true`), `f16` (default `true`), `bindingLimit` and `profile`. It has no abort signal.
-* **`generate`.** Takes `messages` or `promptIds` (a `Uint32Array`), and also `topK`, `topP`, `seed` and `ignoreEos`. One request runs at a time, and each request starts with an empty KV cache.
+* **`generate`.** Takes `messages` or `promptIds` (a `Uint32Array`), and also `topK`, `topP`, `seed` and `ignoreEos`. One request runs at a time. By default a request reuses the part of the prompt it shares with the previous one (`reuseKv`), so repeated prompts and ongoing chats start almost at once. `saveKv: true` also keeps conversations on disk across visits; it is off by default, and `clearSavedKv()` deletes them. See the [Pulse README](pulse-wasm/README.md).
 * **Abort.** An aborted request resolves with `finishReason: "abort"` and the tokens produced so far. It does not throw.
 * **`tiedOutput`.** `true` computes logits with the 4-bit embedding and skips the file's 8-bit output layer with HTTP Range requests (284 MB instead of 429 MB). `false` loads that layer; it gives different logits and predicts text somewhat better.
 * **`subgroups`.** `"auto"` uses the subgroup kernels only if the device has them and their logits pass a check against the base kernels at load. `false` forces the base kernels. `true` makes `load` fail if the subgroup path is not available or fails the check.
@@ -270,7 +270,7 @@ Full account: [step 2 report](docs/step-2-report.md). History and profiles: [pre
 * One model has been tested: Qwen2.5-0.5B-Instruct Q4_0. The loader accepts only the `qwen2` architecture.
 * Measured and tested on one Apple M4 in Chromium. **Safari has not been tested by hand yet.** Other GPUs and browsers are untested.
 * The default tied output is worse at next-token prediction than the 8-bit output: perplexity is 1.9% to 6.1% higher on the four text samples ([quality report](docs/step-2-quality.md)).
-* One request at a time, with no KV cache reuse between requests.
+* One request at a time. KV reuse in memory covers only the latest conversation, and new prompts do not get faster.
 * There is no native GPU path.
 * The download misses WebLLM's size mostly because the GGUF header, about 6 MB of tokenizer tables that Pulse does not use, comes with it ([tied model](docs/step-2-tied-model.md)).
 

@@ -1,0 +1,12 @@
+{
+ "note": "HELD OUT. Never use these for tuning or debugging. The proof prints only their total.",
+ "cases": [
+  {"first": "Explique em poucas frases como as marés são formadas pela Lua.", "reply": "A gravidade da Lua puxa mais o lado da Terra que está perto dela.", "second": "E por que há duas marés altas por dia?"},
+  {"first": "Tolong jelaskan cara membuat tempe di rumah, langkah demi langkah.", "reply": "Rebus kedelai, kupas kulitnya, lalu tiriskan sampai kering.", "second": "Berapa lama fermentasinya?"},
+  {"first": "京都で一日だけ過ごすなら、どこを訪れるべきですか。理由も教えてください。", "reply": "朝は清水寺、午後は嵐山がおすすめです。", "second": "雨の日ならどうしますか。"},
+  {"first": "ما هي الخطوات الأساسية لزراعة الطماطم في شرفة صغيرة؟", "reply": "اختر وعاءً عميقاً وتربة جيدة الصرف ومكاناً مشمساً.", "second": "كم مرة يجب أن أسقيها؟"},
+  {"first": "Review this Rust function:\nfn largest(v: &[i64]) -> Option<i64> {\n    let mut best = None;\n    for &x in v { if best.map_or(true, |b| x > b) { best = Some(x); } }\n    best\n}", "reply": "It is correct and returns None for an empty slice.", "second": "Rewrite it with iterator methods."},
+  {"first": "Given this TypeScript type:\ninterface Order { id: string; lines: { sku: string; qty: number; price: number }[]; paidAt?: Date }\nwrite a function that returns the unpaid total.", "reply": "function unpaid(o: Order[]) { return o.filter(x => !x.paidAt).flatMap(x => x.lines).reduce((s, l) => s + l.qty * l.price, 0); }", "second": "Now group the total by sku."},
+  {"first": "Мне нужно вежливое письмо арендодателю о сломанном отоплении.", "reply": "Уважаемый арендодатель, сообщаю, что отопление не работает уже два дня.", "second": "Сделай его короче и строже."}
+ ]
+}

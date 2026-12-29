@@ -41,6 +41,7 @@ async function run({ full, subgroup, f16, split, tied }) {
     if (stopped.finishReason !== "abort" || stopped.ids.length !== 1 || stopped.stats.decodeTokensPerSec !== 0)
       throw Error("Abort or single-token speed contract failed");
     await checkQueuedSteps(engine, promptIds);
+    if (full && tied) await checkSavedKv(load, options, promptIds);
     try {
       await engine.generate({ promptIds: new Uint32Array(info.contextLength + 1), maxTokens: 1 });
       throw Error("Oversized context accepted");
@@ -118,7 +119,9 @@ async function checkQueuedSteps(engine, promptIds) {
   }
   let thrown = 0;
   await run(promptIds, 12, { onToken: () => { if (thrown++ === 2) throw Error("from onToken"); } }).catch(() => {});
-  if (!same((await run(promptIds, 12)).ids, full)) throw Error("A request after a callback error differs");
+  const recovered = await run(promptIds, 12);
+  if (thrown !== 3 || recovered.stats.reusedTokens || !same(recovered.ids, full))
+    throw Error("A request after a callback error differs");
   console.log("Queued decode steps, abort and callback errors passed");
 }
 
@@ -205,4 +208,85 @@ async function compare(engine, fixtures) {
     console.log(name, `${difference < 0 ? got.length + "/" + wanted.length : "mismatch at " + difference}; max logits error by batch [1,7,19,32,128]: ${errors.map(e => e.toFixed(6)).join(", ")}`);
   }
   if (failures.length) throw Error(failures.join("\n"));
+}
+
+async function checkSavedKv(load, options, promptIds) {
+  const { clearSavedKv, savedKvBytes } = await import("/pulse-wasm/js/pulse.js");
+  const { identity, codeHash, DEFAULT_LIMIT } = await import("/pulse-wasm/js/kv.js");
+  const key = (size, etag) => identity(options.modelUrl, size, etag, true, 24, 512);
+  if (key(10, "a") === key(11, "a") || key(10, "a") === key(10, "b")) throw Error("Stale model identity");
+  if (DEFAULT_LIMIT !== 256 * 1024 ** 2) throw Error("Wrong default KV limit");
+  const version = async (byte, manifest, shader) => identity(options.modelUrl, 10, "a", true, 24, 512,
+    await codeHash(Uint8Array.of(byte), [manifest, shader]));
+  const versions = await Promise.all([version(1, "a", "b"), version(2, "a", "b"),
+    version(1, "c", "b"), version(1, "a", "c")]);
+  if (new Set(versions).size !== 4) throw Error("Code changes did not invalidate KV identity");
+  for (const saveKv of [null, 1, "on", [], ...[0, -1, 1.5, 2 ** 53, "10", null].map(maxBytes => ({ maxBytes }))]) {
+    try { await load({ ...options, saveKv }); }
+    catch (error) { if (error instanceof RangeError) continue; throw error; }
+    throw Error("Accepted invalid saveKv");
+  }
+  await clearSavedKv();
+  const engine = await load({ ...options, saveKv: true });
+  const run = () => engine.generate({ promptIds, maxTokens: 2, ignoreEos: true });
+  const put = Cache.prototype.put;
+  try {
+    Cache.prototype.put = () => { throw new DOMException("Full", "QuotaExceededError"); };
+    await run();
+    await engine.kvSaved();
+    if (await savedKvBytes()) throw Error("Failed transaction left saved KV");
+    Cache.prototype.put = put;
+    await run();
+    await engine.kvSaved();
+    if (!(await savedKvBytes())) throw Error("Missing saved KV");
+    const cache = await caches.open("plasma-pulse-kv");
+    const index = "/.pulse-kv/index";
+    const entries = await (await cache.match(index)).json();
+    await cache.put(index, new Response("{"));
+    await run();
+    await engine.kvSaved();
+    const repaired = await (await cache.match(index)).json();
+    if (repaired.length !== 1 || await cache.match(entries[0].key)) throw Error("Failed to rebuild KV index");
+
+    // Hold the writer while three distinct prompts compete for the waiting slot.
+    let release, entered;
+    const blocked = new Promise(resolve => { release = resolve; });
+    const writing = new Promise(resolve => { entered = resolve; });
+    const writes = [];
+    Cache.prototype.put = async function (key, response) {
+      if (key === index) {
+        writes.push((await response.clone().json()).at(-1).ids[0]);
+        entered();
+        await blocked;
+      }
+      return put.call(this, key, response);
+    };
+    const request = id => engine.generate({ promptIds: Uint32Array.of(id, 23, 45), maxTokens: 1 });
+    try {
+      await request(101);
+      await writing;
+      for (const id of [102, 103, 104]) await request(id);
+      await engine.logits(promptIds);
+    } finally { release(); }
+    await engine.kvSaved();
+    Cache.prototype.put = put;
+    if (writes.join() !== "101,104") throw Error("Unexpected save queue " + writes);
+    if ((await request(104)).stats.reusedTokens !== 2) throw Error("Lost latest waiting snapshot");
+    await engine.kvSaved();
+    const current = await (await cache.match(index)).json();
+    current[0].digest = "damaged";
+    await cache.put(index, new Response(JSON.stringify(current)));
+    await engine.logits(promptIds);
+    if ((await run()).stats.reusedTokens) throw Error("Trusted damaged metadata");
+    if (!await clearSavedKv()) throw Error("Clear failed");
+    await engine.kvSaved();
+    if (await savedKvBytes()) throw Error("Save survived clear");
+    await run();
+    engine.unload();
+    await engine.kvSaved();
+  } finally {
+    Cache.prototype.put = put;
+    engine.unload();
+    await clearSavedKv();
+  }
 }
