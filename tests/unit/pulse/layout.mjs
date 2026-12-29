@@ -8,28 +8,33 @@ function gguf({ large = false, width = 32, heads = 1, vocab = 64, context = 4096
   const u32 = n => { const b = Buffer.alloc(4); b.writeUInt32LE(n); chunks.push(b); };
   const u64 = n => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(n)); chunks.push(b); };
   const str = s => { const b = Buffer.from(s); u64(b.length); chunks.push(b); };
+  const ff = large ? 18944 : 64;
+  const layers = large ? 28 : 1;
+  const kvHeads = large ? 4 : 1;
   const metadata = {
     "general.architecture": "qwen2",
     "general.name": "Aé🚀",
     "qwen2.embedding_length": width,
-    "qwen2.feed_forward_length": 64,
-    "qwen2.block_count": 1,
+    "qwen2.feed_forward_length": ff,
+    "qwen2.block_count": layers,
     "qwen2.attention.head_count": heads,
-    "qwen2.attention.head_count_kv": 1,
+    "qwen2.attention.head_count_kv": kvHeads,
     "qwen2.context_length": context,
     "qwen2.rope.freq_base": 10000,
     "qwen2.attention.layer_norm_rms_epsilon": 1e-5,
   };
-  const kv = width / heads;
+  const kv = width / heads * kvHeads;
   const tensors = [
     ["token_embd.weight", width, vocab, type], ["output_norm.weight", width],
-    ["blk.0.attn_norm.weight", width], ["blk.0.attn_q.weight", width, width],
-    ["blk.0.attn_q.bias", width], ["blk.0.attn_k.weight", width, kv],
-    ["blk.0.attn_k.bias", kv], ["blk.0.attn_v.weight", width, kv],
-    ["blk.0.attn_v.bias", kv], ["blk.0.attn_output.weight", width, width],
-    ["blk.0.ffn_norm.weight", width], ["blk.0.ffn_gate.weight", width, 64],
-    ["blk.0.ffn_up.weight", width, 64], ["blk.0.ffn_down.weight", 64, width],
   ];
+  for (let i = 0; i < layers; i++) tensors.push(
+    [`blk.${i}.attn_norm.weight`, width], [`blk.${i}.attn_q.weight`, width, width],
+    [`blk.${i}.attn_q.bias`, width], [`blk.${i}.attn_k.weight`, width, kv],
+    [`blk.${i}.attn_k.bias`, kv], [`blk.${i}.attn_v.weight`, width, kv],
+    [`blk.${i}.attn_v.bias`, kv], [`blk.${i}.attn_output.weight`, width, width],
+    [`blk.${i}.ffn_norm.weight`, width], [`blk.${i}.ffn_gate.weight`, width, ff],
+    [`blk.${i}.ffn_up.weight`, width, ff], [`blk.${i}.ffn_down.weight`, ff, width, large && i === 0 ? 3 : 2],
+  );
   if (large) tensors.push(["output.weight", width, vocab, 14]);
   u32(0x46554747);
   u32(3);
@@ -51,7 +56,7 @@ function gguf({ large = false, width = 32, heads = 1, vocab = 64, context = 4096
     }
   }
   const pad = n => Math.ceil(n / 32) * 32;
-  let offset = large ? 2 ** 32 : 0;
+  let offset = 0;
   for (const [name, cols, rows, ty = rows ? 2 : 0] of tensors) {
     str(name);
     u32(rows ? 2 : 1);
@@ -60,7 +65,7 @@ function gguf({ large = false, width = 32, heads = 1, vocab = 64, context = 4096
     u32(ty);
     u64(offset);
     const elements = cols * (rows ?? 1);
-    offset = pad(offset + (ty === 14 ? elements / 256 * 210 : ty === 2 ? elements / 32 * 18 : elements * 4));
+    offset = pad(offset + (ty === 3 ? elements / 32 * 20 : ty === 14 ? elements / 256 * 210 : ty === 2 ? elements / 32 * 18 : elements * 4));
   }
   const prefix = Buffer.concat(chunks);
   const bytes = Buffer.alloc(pad(prefix.length));
@@ -74,24 +79,26 @@ function layout(fixture, { context = 4096, batch = 1, limit = 0xffffffff, errSiz
   const { bytes, fileBytes } = gguf(fixture);
   const alloc = n => n ? wasm.blood_alloc(n, 16) >>> 0 : 0;
   const prefix = alloc(bytes.length);
-  const header = alloc(64 * 4);
+  const header = alloc(128 * 4);
   const shards = alloc(4096 * 4);
   const name = alloc(nameSize);
   const err = alloc(errSize);
   new Uint8Array(wasm.memory.buffer, prefix, bytes.length).set(bytes);
   const status = wasm.pulse_layout(prefix, bytes.length, fileBytes, context, batch, limit, 65535, Number(!fixture.large),
-    header, 64, shards, 4096, name, nameSize, err, errSize);
+    header, 128, shards, 4096, name, nameSize, err, errSize);
   if (fixture.large) {
     assert.equal(status, 1);
     const [vocab,,,,,,count] = new Uint32Array(wasm.memory.buffer, header, 7);
     assert.equal(vocab, 152064);
     const table = new Uint32Array(wasm.memory.buffer, shards, count * 9);
-    let outputRows = 0;
+    assert.equal(new Uint32Array(wasm.memory.buffer, header, 128)[7 + 13], context * 2048);
+    let outputRows = 0, high = false;
     for (let i = 0; i < table.length; i += 9) {
-      assert.equal(table[i + 5], 1);
+      high ||= table[i + 5] === 1;
       assert(table[i + 7] <= limit);
       if (table[i + 1] === 14) outputRows += table[i + 3];
     }
+    assert(high);
     assert.equal(outputRows, vocab);
   }
   const read = (ptr, length) => {
@@ -102,7 +109,7 @@ function layout(fixture, { context = 4096, batch = 1, limit = 0xffffffff, errSiz
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, end));
   };
   const result = { status, name: status === 1 ? read(name, nameSize) : "", error: status === 2 ? read(err, errSize) : "" };
-  for (const [ptr, length] of [[prefix, bytes.length], [header, 256], [shards, 16384], [name, nameSize], [err, errSize]]) {
+  for (const [ptr, length] of [[prefix, bytes.length], [header, 512], [shards, 16384], [name, nameSize], [err, errSize]]) {
     if (ptr) wasm.blood_free(ptr, length, 16);
   }
   return result;

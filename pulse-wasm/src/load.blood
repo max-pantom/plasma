@@ -21,7 +21,7 @@ fn layout_word(value: u64, max_value: u64, field: str) -> u32 fails { pulse.Puls
 @export("pulse_layout")
 pub fn layout(prefix: [u8], file_bytes: u64, context: u32, batch: u32, limit: u32, groups: u32, tied: u32, mut header: [u32], mut shards: [u32], mut name: [u8], mut err: [u8]) -> u32 {
     try {
-        let .Some(g) = pulse.parse_model(prefix, file_bytes, tied != 0, true)? else { return 0 }
+        let .Some(g) = pulse.parse_gpu_gguf(prefix, file_bytes, tied != 0)? else { return 0 }
         let seq = std.num.min(context.to_u64(), g.hp.context_length)
         let plan = pulse.Plan.new(g, seq, std.num.min(batch.to_u64(), seq))?
         if plan.head_dim > 256 || plan.n_heads > groups.to_u64() {
@@ -40,6 +40,12 @@ pub fn layout(prefix: [u8], file_bytes: u64, context: u32, batch: u32, limit: u3
         header[5] = layout_word(plan.buffers.len(), word_max, "buffer count")?
         for i in 0..plan.buffers.len() {
             header[7 + i] = layout_word(plan.buffers[i].byte_len(), binding_limit, "plan buffer byte length")?
+        }
+        let axes = groups.to_u64()
+        if plan.max_batch > axes || plan.n_vocab > axes * 1024 || plan.n_embd > axes * 128
+            || plan.max_batch * g.hp.n_ff > axes * 128
+            || (plan.head_dim == 64 && plan.max_batch * (plan.n_heads / plan.n_kv_heads) > axes * 16) {
+            fail pulse.PulseError { msg: "GGUF plan exceeds the WebGPU workgroup limit" }
         }
         put_error(g.hp.name, mut name)
         let p: u64 = 0

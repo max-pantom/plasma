@@ -29,7 +29,7 @@ fn Recorder.emit(mut r: Recorder, mut words: [u32], id: u32, binds: [vein.Bindin
 @export("pulse_record")
 pub fn record(prefix: [u8], context: u32, batch: u32, decode: u32, tied: u32, handles: [u32], weights: [u32], mut words: [u32], mut trace: [u32], mut err: [u8]) -> u32 {
     try {
-        let .Some(g) = pulse.parse_model(prefix, 0, tied != 0, true)? else { return 0 }
+        let .Some(g) = pulse.parse_gpu_gguf(prefix, 0, tied != 0)? else { return 0 }
         let plan = pulse.Plan.new(g, context.to_u64(), batch.to_u64())?
         write_plan(plan, decode != 0, handles, weights, mut words, mut trace)?
     } catch {

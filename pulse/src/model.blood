@@ -182,7 +182,11 @@ fn collect_tensors(buf: [u8], info: gguf.Info, packed: bool) -> Vec<TensorDesc> 
     while it.next(buf) is .Some(t) {
         let .Some(name) = t.name.to_str(buf) else { fail bad("GGUF: a tensor name is not valid UTF-8") }
         let ty: u32 = t.elem_type
-        if ty != T_F32 && ty != T_F16 && ty != T_Q4_0 && ty != T_Q8_0 && ty != T_BF16 && !(packed && ((ty == 14 && name == "output.weight") || (ty == 3 && name.ends_with("ffn_down.weight")))) {
+        let direct = packed && ((ty == 14 && name == "output.weight") || (ty == 3 && name.ends_with(".ffn_down.weight")))
+        if direct && (t.dims[0] % (if ty == 14 { 256 } else { 32 }) != 0 || t.byte_len % 4 != 0) {
+            fail bad("GGUF: invalid packed matrix alignment for $name")
+        }
+        if ty != T_F32 && ty != T_F16 && ty != T_Q4_0 && ty != T_Q8_0 && ty != T_BF16 && !direct {
             fail bad("GGUF: tensor $name has unsupported ggml type $ty (supported: F32, F16, BF16, Q4_0, Q8_0)")
         }
         if t.n_dims > 2 { fail bad("GGUF: tensor $name has ${t.n_dims} dimensions; only 1D and 2D are supported") }
@@ -201,7 +205,11 @@ pub fn parse_gguf(prefix: [u8], file_size: u64, tied_output: bool) -> Option<Ggu
     parse_model(prefix, file_size, tied_output, false)?
 }
 
-pub fn parse_model(prefix: [u8], file_size: u64, tied_output: bool, packed: bool) -> Option<Gguf> fails { PulseError } {
+pub fn parse_gpu_gguf(prefix: [u8], file_size: u64, tied_output: bool) -> Option<Gguf> fails { PulseError } {
+    parse_model(prefix, file_size, tied_output, true)?
+}
+
+priv fn parse_model(prefix: [u8], file_size: u64, tied_output: bool, packed: bool) -> Option<Gguf> fails { PulseError } {
     let info: gguf.Info = gguf.inspect(prefix, file_size)
     match info.status {
         .Ok => {},
