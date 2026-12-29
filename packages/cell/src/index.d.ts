@@ -10,6 +10,13 @@ export interface CellOptions {
   signal?: AbortSignal;
 }
 
+export interface GgufCellOptions extends CellOptions {
+  /** Optional Hugging Face token for gated GGUF URLs. Never stored. */
+  hfToken?: string;
+  /** Optional extra HTTP headers when fetching a GGUF header by URL. */
+  headers?: Record<string, string>;
+}
+
 export interface EncodeOptions {
   special?: "allow" | "text" | "deny";
   addSpecial?: boolean;
@@ -31,8 +38,15 @@ export interface VocabularyInfo {
   licence: string;
 }
 
-export type VocabularySource = "gpt2" | "qwen2.5" | "cl100k" | "o200k" | "gpt-4o" | "gpt-4" | "gpt-3.5" | (string & {}) | URL | Response | ArrayBuffer | ArrayBufferView;
+export type GgufSource = Blob | File | string | URL | Response | ArrayBuffer | ArrayBufferView;
+export type VocabularySource = "gpt2" | "qwen2.5" | "cl100k" | "o200k" | "gpt-4o" | "gpt-4" | "gpt-3.5" | (string & {}) | Blob | File | URL | Response | ArrayBuffer | ArrayBufferView;
 
 export declare function load(source: VocabularySource, options?: CellOptions): Promise<Tokenizer>;
-export declare const Cell: { load: typeof load; vocabularies(): VocabularyInfo[] };
+/** Loads the vocabulary embedded in a GGUF file's header (`tokenizer.ggml.*`). Reads only the header prefix, never the weights. */
+export declare function fromGGUF(source: GgufSource, options?: GgufCellOptions): Promise<Tokenizer>;
+export declare const Cell: {
+  load: typeof load;
+  fromGGUF: typeof fromGGUF;
+  vocabularies(): VocabularyInfo[];
+};
 export default Cell;

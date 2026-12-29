@@ -71,9 +71,9 @@ step "TypeScript check against the installed types"
 mkdir -p "$WORK/types" && cp packages/pulse/test/types.check.ts "$WORK/types/check.ts"
 (cd "$WORK" && npx tsc --noEmit --strict --target es2022 --module esnext --moduleResolution bundler --lib dom,es2022,dom.asynciterable types/check.ts && echo "types ok")
 
-step "Cell in Node, against reference ids (tokenizers 1.0.1, tiktoken 0.14.0), using the installed package"
-mkdir -p "$WORK/celltest" && cp packages/cell/test/cell.test.mjs packages/cell/test/reference-ids.json "$WORK/celltest/"
-(cd "$WORK" && CELL_MODULE=@primitive8/cell node --test celltest/cell.test.mjs > "$WORK/node-test.out" 2>&1; rc=$?; grep -E "^(ok|not ok)|^# (pass|fail)" "$WORK/node-test.out"; exit $rc)
+step "Cell in Node, against reference ids (tokenizers 1.0.1, tiktoken 0.14.0, and GGUF headers), using the installed package"
+mkdir -p "$WORK/celltest" && cp packages/cell/test/cell.test.mjs packages/cell/test/gguf.test.mjs packages/cell/test/reference-ids.json "$WORK/celltest/"
+(cd "$WORK" && CELL_MODULE=@primitive8/cell PLASMA_ROOT="$ROOT" PULSE_MODEL="$MODEL" node --test celltest/cell.test.mjs celltest/gguf.test.mjs > "$WORK/node-test.out" 2>&1; rc=$?; grep -E "^(ok|not ok)|^# (pass|fail)" "$WORK/node-test.out"; exit $rc)
 
 step "browser: the built app, and the installed package imported without a bundler"
 node packages/pulse/test/serve.mjs "$WORK/dist" "$MODEL" 0 > "$WORK/serve-dist.log" &

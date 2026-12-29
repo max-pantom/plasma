@@ -13,8 +13,8 @@ visitor presses download, and the browser keeps it.
 - Capillary (https://pulse.primitive8.cc/capillary): JavaScript that carries commands from WebAssembly to WebGPU.
 
 ## Models
-Pulse loads GGUF files of the qwen2 architecture with Q4_0, Q8_0, F16, BF16, or F32 weights using the Qwen2.5 vocabulary. Llama and Q4_K_M K-quants are planned next.
-Verified: Qwen2.5 0.5B Instruct (284 MB download, Apache-2.0).
+Pulse loads GGUF files of the qwen2 architecture with Q4_0, Q8_0, F16, BF16, or F32 weights, reading each model's own vocabulary (tokens, merges, special tokens, pre-tokenizer) straight from the GGUF header (with bundled Qwen2.5 tokenizer.json as fallback only when a GGUF has no embedded vocab). Llama and Q4_K_M K-quants are planned next.
+Verified: Qwen2.5 0.5B Instruct (284 MB download, Apache-2.0); GGUF header tokenizer parity verified against Hugging Face tokenizers for Qwen2.5-0.5B and DeepSeek-R1-Distill-Qwen-1.5B.
 Should work (bring your own model via `hf:owner/repo`, direct GGUF URL, or local File): Qwen2.5 1.5B/7B, Qwen2.5 Coder, DeepSeek-R1-Distill-Qwen, and Qwen2.5 fine-tunes that fit GPU memory.
 
 ## Measured (one Apple M4; provisional)
@@ -36,7 +36,7 @@ Pulse against WebLLM 0.2.89, same 4-bit model, Chromium 158:
     for await (const word of chat.stream("Hello")) { /* ... */ }
 @primitive8/cell (1.0.0)
     import { Cell } from "@primitive8/cell";
-    const cell = await Cell.load("qwen2.5");
+    const cell = await Cell.fromGGUF("./model.gguf"); // or Cell.load("qwen2.5")
     cell.count("text");
 @primitive8/create-pulse (0.1.0)
     npm create @primitive8/pulse@latest my-chat

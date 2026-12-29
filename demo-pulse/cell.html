@@ -71,7 +71,7 @@
 <header class="page-head" id="top"><p class="kicker">Plasma · one of four parts</p><h1>Cell</h1><p>Cell is a tokenizer: it turns text into the numbers a language model reads, and turns numbers back into text. It is written in Blood and runs natively, on the command line, or as WebAssembly.</p></header>
 <section id="what">
 <h2><span class="n">01</span>What it is</h2>
-<p>It uses byte-level BPE (byte pair encoding), the method behind the GPT, Llama and Qwen vocabularies. It reads Hugging Face <code>tokenizer.json</code> files and tiktoken <code>.tiktoken</code> files, and gives the same token numbers as the reference libraries on every locked test. If a vocabulary uses a feature Cell does not implement, it reports an error instead of guessing.</p>
+<p>It uses byte-level BPE (byte pair encoding), the method behind the GPT, Llama and Qwen vocabularies. It reads Hugging Face <code>tokenizer.json</code> files, tiktoken <code>.tiktoken</code> files, and the embedded vocabulary inside GGUF model headers (<code>Cell.fromGGUF()</code>), giving the same token numbers as the reference libraries on every test. If a vocabulary uses a feature Cell does not implement, it reports an error instead of guessing.</p>
 </section>
 <section id="how">
 <h2><span class="n">02</span>How it works</h2>
@@ -132,7 +132,8 @@ k.decode_into(ids, mut out)?</code></pre></div>
 <div class="win snippet"><div class="win-bar"><span class="win-title">Cell</span></div>
 <pre tabindex="0" aria-label="JavaScript example"><code data-lang="JavaScript">import { Cell } from "@primitive8/cell";
 
-const cell = await Cell.load("qwen2.5");   // or "gpt-4o", "gpt2", or a URL
+const cell = await Cell.load("qwen2.5");         // or "gpt-4o", "gpt2", or a URL
+const gguf = await Cell.fromGGUF("./model.gguf"); // reads vocab straight from a GGUF header
 const tokens = cell.count("How many tokens is this sentence?");</code></pre></div>
 <p class="note">MIT licensed under Primitive 8. Same token IDs as Hugging Face tokenizers and tiktoken.</p>
 <h3 class="sub">From Blood</h3>

@@ -11,7 +11,7 @@ tok.count("Hello, world!");       // 4
 tok.decode([9707, 11, 1879, 0]);  // "Hello, world!"
 ```
 
-Use it to count tokens before sending a prompt, to cut text to a token budget, or to feed a model that runs in the page (it is the tokenizer step of [Plasma](../..), and `@primitive8/pulse` ships its own copy of the Qwen 2.5 vocabulary).
+Use it to count tokens before sending a prompt, to cut text to a token budget, to tokenize with the exact vocabulary embedded in any local or remote `.gguf` model header (`Cell.fromGGUF()`), or to feed a model that runs in the page (it is the tokenizer step of [Plasma](../..)).
 
 Licence: MIT (Primitive 8).
 
@@ -32,17 +32,33 @@ Works in current browsers and in Node 18 or later, as an ES module. No dependenc
 | source | what happens |
 |---|---|
 | `"gpt2"`, `"qwen2.5"`, `"cl100k"`, `"o200k"`, `"gpt-4o"`, `"gpt-4"`, `"gpt-3.5"` | The vocabulary is **downloaded** (Hugging Face at a pinned revision, or OpenAI's storage for the two tiktoken files) and its SHA-256 is checked. `"gpt-4o"` aliases `"o200k"`; `"gpt-4"` and `"gpt-3.5"` alias `"cl100k"`. |
-| a URL or a file path | A `tokenizer.json` (Hugging Face) or a `.tiktoken` file. In Node a path or `file:` URL is read from disk. |
-| `Uint8Array` / `ArrayBuffer` | The bytes of a vocabulary file. |
-| `Response` | A fetched vocabulary file. |
+| a URL or a file path | A `tokenizer.json` (Hugging Face), a `.tiktoken` file, or a `.gguf` model file (header only). In Node a path or `file:` URL is read from disk. |
+| `File` / `Blob` | A `.gguf` model file (slices only the metadata header, never the weights) or a vocabulary file. |
+| `Uint8Array` / `ArrayBuffer` | The bytes of a vocabulary file or a GGUF header. |
+| `Response` | A fetched vocabulary file or GGUF header. |
+
+### `Cell.fromGGUF(source, options?): Promise<Tokenizer>`
+
+Reads the embedded byte-level BPE vocabulary (`tokenizer.ggml.*`) straight from a GGUF model's metadata header without loading the model weights:
+
+```js
+import { Cell } from "@primitive8/cell";
+
+const tok = await Cell.fromGGUF("./DeepSeek-R1-Distill-Qwen-1.5B-Q4_0.gguf");
+// or a browser File/Blob, or a CORS-enabled GGUF URL (fetches only the ~6 MB header via HTTP Range)
+tok.encode("<think>ok</think>");
+```
+
+Accepts a local file path (Node), a `File`/`Blob`, a URL (uses HTTP `Range` requests to read only the header), a `Response`, or raw bytes. Supports optional `hfToken` / `headers` for gated or private URLs, plus all `Cell.load` options (`special`, `addSpecial`, `signal`, `wasmUrl`).
 
 Options:
 
-- `name`: the vocabulary's file name. Cell picks the format and, for `.tiktoken` files, the pre-tokenizer from it, so bytes of a `.tiktoken` file need a name such as `cl100k_base.tiktoken`, `o200k_base.tiktoken` or `gpt2.tiktoken`. A `tokenizer.json` is recognised by its content.
-- `special`: what to do with special-token text such as `<|endoftext|>` inside the text. `"allow"` turns it into the token (default for `tokenizer.json`), `"text"` encodes it as ordinary text, `"deny"` throws (default for `.tiktoken`, like tiktoken).
-- `addSpecial`: add the special tokens the vocabulary puts around a text, for example a BOS token (default `true`).
+- `name`: the vocabulary's file name. Cell picks the format and, for `.tiktoken` files, the pre-tokenizer from it, so bytes of a `.tiktoken` file need a name such as `cl100k_base.tiktoken`, `o200k_base.tiktoken` or `gpt2.tiktoken`. `tokenizer.json` and GGUF files are recognised by their content.
+- `special`: what to do with special-token text such as `<|endoftext|>` inside the text. `"allow"` turns it into the token (default for `tokenizer.json` and GGUF), `"text"` encodes it as ordinary text (while keeping `USER_DEFINED` tokens active), `"deny"` throws (default for `.tiktoken`, like tiktoken).
+- `addSpecial`: add the special tokens the vocabulary puts around a text, for example a BOS token when `tokenizer.ggml.add_bos_token` is true (default `true`).
 - `table`: the optional whole-word table for exactly that vocabulary file. It changes speed, never the ids. Making one is described in [docs/engineering.md](../../docs/engineering.md).
 - `signal`: an `AbortSignal` for the downloads.
+- `hfToken` / `headers`: optional authentication token or HTTP headers for remote GGUF/vocabulary URLs.
 
 ### The tokenizer
 

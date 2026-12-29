@@ -1,0 +1,331 @@
+namespace plasma_tok
+
+// Loader for byte-level BPE vocabularies embedded in GGUF file headers (`tokenizer.ggml.*`).
+// Works on a full GGUF file or on a header-only prefix that covers all KV metadata entries.
+
+const GGUF_TOK_NORMAL: u32 = 1
+const GGUF_TOK_UNKNOWN: u32 = 2
+const GGUF_TOK_CONTROL: u32 = 3
+const GGUF_TOK_USER_DEFINED: u32 = 4
+const GGUF_TOK_UNUSED: u32 = 5
+const GGUF_TOK_BYTE: u32 = 6
+
+/// True when `data` begins with the 4-byte `GGUF` magic.
+pub fn is_gguf_file(data: [u8]) -> bool {
+    data.len() >= 4 && data[0] == 'G' && data[1] == 'G' && data[2] == 'U' && data[3] == 'F'
+}
+
+/// Decodes a raw UTF-8 string in the GPT-2 byte-to-unicode alphabet to raw token bytes. False on invalid UTF-8 or out-of-alphabet code point.
+fn gpt2_utf8_to_bytes(raw: [u8], u2b: Vec<u32>, mut out: Vec<u8>) -> bool {
+    out.clear()
+    let i: u64 = 0
+    while i < raw.len() {
+        let c0: u32 = raw[i].to_u32()
+        i += 1
+        let c: u32 = c0
+        if c0 >= 128 {
+            if c0 < 194 { return false }
+            let extra: u64 = if c0 >= 240 { 3 } else if c0 >= 224 { 2 } else { 1 }
+            if i + extra > raw.len() { return false }
+            c = if extra == 3 { c0 & 7 } else if extra == 2 { c0 & 15 } else { c0 & 31 }
+            for k in 0..extra {
+                let b: u8 = raw[i + k]
+                if (b & 192) != 128 { return false }
+                c = (c << 6) | (b & 63).to_u32()
+            }
+            i += extra
+        }
+        if c >= 324 { return false }
+        let b: u32 = u2b[c]
+        if b == 4294967295 { return false }
+        out.push(b.to_u8())
+    }
+    true
+}
+
+fn read_u32_le(data: [u8], pos: u64) -> u32 {
+    data[pos].to_u32()
+        | (data[pos + 1].to_u32() << 8)
+        | (data[pos + 2].to_u32() << 16)
+        | (data[pos + 3].to_u32() << 24)
+}
+
+/// Pre-tokenizer regex pattern for a GGUF `tokenizer.ggml.pre` name.
+pub fn gguf_pre_pattern(pre: str) -> str fails { LoadError } {
+    if pre == "qwen2" || pre == "deepseek-r1-qwen" { PAT_QWEN.clone() }
+    else if pre == "llama-bpe" || pre == "llama3" || pre == "llama-v3" || pre == "falcon3" || pre == "pixtral" || pre == "smaug-bpe" || pre == "smollm" { PAT_LLAMA3.clone() }
+    else if pre == "gpt-2" || pre == "default" || pre == "mpt" || pre == "olmo" || pre == "starcoder" || pre == "refact" || pre == "" { PAT_GPT2.clone() }
+    else if pre == "cl100k" || pre == "tiktoken" { PAT_CL100K_BASE.clone() }
+    else if pre == "o200k" { PAT_O200K_BASE.clone() }
+    else { fail load_error("plasma-tok: unsupported GGUF pre-tokenizer '$pre'") }
+}
+
+/// True when the GGUF `tokenizer.ggml.pre` family applies NFC normalization (Qwen2 / DeepSeek-R1-Qwen).
+fn gguf_pre_nfc(pre: str) -> bool {
+    pre == "qwen2" || pre == "deepseek-r1-qwen"
+}
+
+fn inspect_gguf_kv(data: [u8]) -> gguf.Info fails { LoadError } {
+    let info: gguf.Info = gguf.inspect(data, 0)
+    match info.status {
+        .Ok => info,
+        .NeedMoreBytes => {
+            if info.kv_parsed == info.kv_count && info.kv_count > 0 { info }
+            else { fail load_error("plasma-tok: GGUF header is truncated (need more bytes to read tokenizer metadata)") }
+        },
+        .BadMagic => { fail load_error("plasma-tok: not a GGUF file") },
+        .BadVersion => { fail load_error("plasma-tok: unsupported GGUF version") },
+        .LimitExceeded => { fail load_error("plasma-tok: GGUF header exceeds parser limits") },
+        .BadType => { fail load_error("plasma-tok: GGUF header has an unknown metadata value type") },
+        .BadAlignment => { fail load_error("plasma-tok: GGUF header has invalid alignment") },
+        .BadTensor => { fail load_error("plasma-tok: GGUF header has a malformed tensor table") },
+        .TruncatedFile => { fail load_error("plasma-tok: GGUF header is truncated") },
+    }
+}
+
+/// True when `data` is a GGUF header/file that carries an embedded vocabulary (`tokenizer.ggml.model` or `tokenizer.ggml.tokens`).
+pub fn gguf_has_vocab(data: [u8]) -> bool {
+    if !is_gguf_file(data) { return false }
+    let info: gguf.Info = gguf.inspect(data, 0)
+    let ok: bool = match info.status {
+        .Ok => true,
+        .NeedMoreBytes => info.kv_parsed == info.kv_count && info.kv_count > 0,
+        _ => false,
+    }
+    if !ok { return false }
+    let it: gguf.KvIter = gguf.KvIter.new(info)
+    while it.next(data) is .Some(e) {
+        if e.key.to_str(data) is .Some(k) {
+            if k == "tokenizer.ggml.model" || k == "tokenizer.ggml.tokens" { return true }
+        }
+    }
+    false
+}
+
+/// Reads `tokenizer.ggml.eos_token_id` from a GGUF header/file if present, else `NONE`.
+pub fn gguf_eos_id(data: [u8]) -> u32 {
+    if !is_gguf_file(data) { return NONE }
+    let info: gguf.Info = gguf.inspect(data, 0)
+    let ok: bool = match info.status {
+        .Ok => true,
+        .NeedMoreBytes => info.kv_parsed == info.kv_count && info.kv_count > 0,
+        _ => false,
+    }
+    if !ok { return NONE }
+    let it: gguf.KvIter = gguf.KvIter.new(info)
+    while it.next(data) is .Some(e) {
+        if e.key.to_str(data) is .Some(k) {
+            if k == "tokenizer.ggml.eos_token_id" {
+                let v: Option<u64> = match e.value_type {
+                    .Uint32 => { match e.as_u32(data) { .Some(x) => .Some(x.to_u64()), .None => .None } },
+                    .Int32 => { match e.as_i32(data) { .Some(x) => if x >= 0 { .Some(x.to_u64()) } else { .None }, .None => .None } },
+                    .Uint64 => e.as_u64(data),
+                    .Int64 => { match e.as_i64(data) { .Some(x) => if x >= 0 { .Some(x.to_u64()) } else { .None }, .None => .None } },
+                    _ => .None,
+                }
+                if v is .Some(id) && id <= MAX_TOKEN_ID { return id.to_u32() }
+            }
+        }
+    }
+    NONE
+}
+
+fn entry_u64(e: gguf.KvEntry, data: [u8]) -> Option<u64> {
+    match e.value_type {
+        .Uint8 => match e.as_u8(data) { .Some(x) => .Some(x.to_u64()), .None => .None },
+        .Uint16 => match e.as_u16(data) { .Some(x) => .Some(x.to_u64()), .None => .None },
+        .Uint32 => match e.as_u32(data) { .Some(x) => .Some(x.to_u64()), .None => .None },
+        .Int32 => match e.as_i32(data) { .Some(x) => if x >= 0 { .Some(x.to_u64()) } else { .None }, .None => .None },
+        .Uint64 => e.as_u64(data),
+        .Int64 => match e.as_i64(data) { .Some(x) => if x >= 0 { .Some(x.to_u64()) } else { .None }, .None => .None },
+        _ => .None,
+    }
+}
+
+/// Builds a tokenizer from the `tokenizer.ggml.*` metadata embedded in a GGUF file (or header prefix).
+pub fn Tokenizer.from_gguf(data: [u8], name: str) -> Tokenizer fails { LoadError } {
+    let info: gguf.Info = inspect_gguf_kv(data)?
+    let model: str = ""
+    let has_model: bool = false
+    let pre: str = ""
+    let has_tokens: bool = false
+    let tok_arr: gguf.ArrayInfo = gguf.ArrayInfo { elem_type: .String, count: 0, data_offset: 0 }
+    let has_merges: bool = false
+    let merge_arr: gguf.ArrayInfo = gguf.ArrayInfo { elem_type: .String, count: 0, data_offset: 0 }
+    let has_types: bool = false
+    let type_arr: gguf.ArrayInfo = gguf.ArrayInfo { elem_type: .Int32, count: 0, data_offset: 0 }
+    let bos_id: Option<u64> = .None
+    let add_bos: bool = false
+
+    let it: gguf.KvIter = gguf.KvIter.new(info)
+    while it.next(data) is .Some(e) {
+        let .Some(key) = e.key.to_str(data) else { continue }
+        if key == "tokenizer.ggml.model" {
+            let .Some(s) = e.to_str(data) else { fail load_error("plasma-tok: GGUF tokenizer.ggml.model is not a UTF-8 string") }
+            model = s
+            has_model = true
+        } else if key == "tokenizer.ggml.pre" {
+            let .Some(s) = e.to_str(data) else { fail load_error("plasma-tok: GGUF tokenizer.ggml.pre is not a UTF-8 string") }
+            pre = s
+        } else if key == "tokenizer.ggml.tokens" {
+            let .Some(a) = e.as_array_info(data) else { fail load_error("plasma-tok: GGUF tokenizer.ggml.tokens is malformed") }
+            if a.elem_type != .String { fail load_error("plasma-tok: GGUF tokenizer.ggml.tokens is not a string array") }
+            tok_arr = a
+            has_tokens = true
+        } else if key == "tokenizer.ggml.merges" {
+            let .Some(a) = e.as_array_info(data) else { fail load_error("plasma-tok: GGUF tokenizer.ggml.merges is malformed") }
+            if a.elem_type != .String { fail load_error("plasma-tok: GGUF tokenizer.ggml.merges is not a string array") }
+            merge_arr = a
+            has_merges = true
+        } else if key == "tokenizer.ggml.token_type" {
+            let .Some(a) = e.as_array_info(data) else { fail load_error("plasma-tok: GGUF tokenizer.ggml.token_type is malformed") }
+            if a.elem_type != .Int32 && a.elem_type != .Uint32 {
+                fail load_error("plasma-tok: GGUF tokenizer.ggml.token_type must be an int32 or uint32 array")
+            }
+            type_arr = a
+            has_types = true
+        } else if key == "tokenizer.ggml.bos_token_id" {
+            bos_id = entry_u64(e, data)
+        } else if key == "tokenizer.ggml.add_bos_token" {
+            if e.as_bool(data) is .Some(b) { add_bos = b }
+        }
+    }
+
+    if !has_model && !has_tokens {
+        fail load_error("plasma-tok: GGUF has no embedded vocabulary (missing tokenizer.ggml.model and tokenizer.ggml.tokens)")
+    }
+    if !has_model {
+        fail load_error("plasma-tok: GGUF is missing tokenizer.ggml.model")
+    }
+    if model != "gpt2" {
+        fail load_error("plasma-tok: unsupported GGUF tokenizer.ggml.model '$model' (only byte-level BPE 'gpt2' is supported)")
+    }
+    if !has_tokens || tok_arr.count == 0 {
+        fail load_error("plasma-tok: GGUF tokenizer.ggml.tokens is missing or empty")
+    }
+    if tok_arr.count - 1 > MAX_TOKEN_ID {
+        fail load_error("plasma-tok: GGUF vocabulary size ${tok_arr.count} exceeds the supported maximum of 4194304")
+    }
+    if !has_merges {
+        fail load_error("plasma-tok: GGUF is missing tokenizer.ggml.merges")
+    }
+    if has_types && type_arr.count != tok_arr.count {
+        fail load_error("plasma-tok: GGUF tokenizer.ggml.token_type length (${type_arr.count}) does not match tokens length (${tok_arr.count})")
+    }
+    if has_types && type_arr.data_offset + type_arr.count * 4 > data.len() {
+        fail load_error("plasma-tok: GGUF tokenizer.ggml.token_type is truncated")
+    }
+
+    let pat: str = gguf_pre_pattern(pre)?
+    let use_nfc: bool = gguf_pre_nfc(pre)
+    let u2b: Vec<u32> = u2b_table()
+    let v: Vocab = Vocab.new(tok_arr.count * 8)
+    let tmp: Vec<u8> = Vec.with_capacity<u8>(64)
+    let all: Vec<u32> = []
+    let nonspecial: Vec<u32> = []
+
+    let pos: u64 = tok_arr.data_offset
+    for id in 0..tok_arr.count {
+        let .Some(r) = gguf.read_str_span(data, pos, gguf.MAX_STR_LEN) else {
+            fail load_error("plasma-tok: GGUF tokenizer.ggml.tokens is truncated at token $id")
+        }
+        let .Some(raw) = r.span.slice(data) else {
+            fail load_error("plasma-tok: GGUF tokenizer.ggml.tokens is truncated at token $id")
+        }
+        pos = r.next
+        let ty: u32 = if has_types { read_u32_le(data, type_arr.data_offset + id * 4) } else { GGUF_TOK_NORMAL }
+        if ty == GGUF_TOK_UNUSED {
+            continue
+        } else if ty == GGUF_TOK_NORMAL || ty == GGUF_TOK_BYTE {
+            if gpt2_utf8_to_bytes(raw, u2b, mut tmp) {
+                v.add(id, tmp.view_of(), true)?
+            } else if !has_types {
+                // GGUF without token_type: tokens outside the byte-level alphabet are literal special tokens.
+                v.add(id, raw, false)?
+                if raw.len() > 0 { all.push(id.to_u32()) }
+            } else {
+                fail load_error("plasma-tok: GGUF token $id is not in the GPT-2 byte-level alphabet")
+            }
+        } else if ty == GGUF_TOK_CONTROL || ty == GGUF_TOK_UNKNOWN {
+            v.add(id, raw, false)?
+            if raw.len() > 0 { all.push(id.to_u32()) }
+        } else if ty == GGUF_TOK_USER_DEFINED {
+            v.add(id, raw, false)?
+            if raw.len() > 0 {
+                all.push(id.to_u32())
+                nonspecial.push(id.to_u32())
+            }
+        } else {
+            // Unknown future token_type: preserve raw bytes as a non-hashed control token.
+            v.add(id, raw, false)?
+            if raw.len() > 0 { all.push(id.to_u32()) }
+        }
+    }
+    if v.ntokens == 0 {
+        fail load_error("plasma-tok: GGUF vocabulary has no active tokens")
+    }
+    v.build_hash()?
+
+    // Merges: array of "left right" strings in the GPT-2 byte-level alphabet; rank = index.
+    v.pair_reserve(merge_arr.count + 16)
+    let ka: Vec<u8> = Vec.with_capacity<u8>(64)
+    let kb: Vec<u8> = Vec.with_capacity<u8>(64)
+    let cat: Vec<u8> = Vec.with_capacity<u8>(128)
+    let mpos: u64 = merge_arr.data_offset
+    for rank in 0..merge_arr.count {
+        let .Some(mr) = gguf.read_str_span(data, mpos, gguf.MAX_STR_LEN) else {
+            fail load_error("plasma-tok: GGUF tokenizer.ggml.merges is truncated at merge $rank")
+        }
+        let .Some(s) = mr.span.slice(data) else {
+            fail load_error("plasma-tok: GGUF tokenizer.ggml.merges is truncated at merge $rank")
+        }
+        mpos = mr.next
+        let sp: u64 = s.find_byte(0, s.len(), ' ')
+        if sp >= s.len() {
+            fail load_error("plasma-tok: GGUF merge $rank is not a pair of tokens")
+        }
+        if !gpt2_utf8_to_bytes(s[0..sp], u2b, mut ka) || !gpt2_utf8_to_bytes(s[sp + 1..s.len()], u2b, mut kb) {
+            fail load_error("plasma-tok: GGUF merge $rank refers to a token outside the byte-level alphabet")
+        }
+        let a: u32 = v.find(ka.view_of())
+        let b: u32 = v.find(kb.view_of())
+        cat.clear()
+        for i in 0..ka.len() { cat.push(ka[i]) }
+        for i in 0..kb.len() { cat.push(kb[i]) }
+        let res: u32 = v.find(cat.view_of())
+        if a == NONE || b == NONE || res == NONE {
+            fail load_error("plasma-tok: GGUF merge $rank refers to a token that is not in the vocabulary")
+        }
+        v.pair_add(a, b, rank, res)
+    }
+
+    let prefix: Vec<u32> = []
+    if add_bos {
+        if bos_id is .Some(bid) {
+            if !v.has(bid) {
+                fail load_error("plasma-tok: GGUF bos_token_id $bid is not in the vocabulary")
+            }
+            prefix.push(bid.to_u32())
+        }
+    }
+
+    let sc: regex.Scanner = compile_pattern(pat)?
+    Tokenizer {
+        sp_all: SpecialSet.build(v, all)
+        sp_text: SpecialSet.build(v, nonspecial)
+        scanner: sc
+        shortcut: false
+        prefix
+        nfc: use_nfc
+        nfc_tab: if use_nfc { Nfc.new() } else { Nfc.empty() }
+        default_special: SPECIAL_ALLOW
+        name: name.clone()
+        pattern: pat.clone()
+        fast: fast_kind(pat)
+        wt_ents: []
+        wt_disp: []
+        wt_nb: 1
+        wt_m: 0
+        vocab: v
+    }
+}

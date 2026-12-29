@@ -205,3 +205,69 @@ pub fn ChatTemplate.render(tpl: ChatTemplate, t: plasma_tok.Tok, messages: [Mess
     tpl.render_into(t, messages, add_generation_prompt, mut out, mut scratch)?
     out
 }
+
+priv fn encode_plain_str(t: plasma_tok.Tok, text: str, mut out: Vec<u32>, mut scratch: ChatScratch) fails { TextError } {
+    if text.len() == 0 { return }
+    scratch.buf.clear()
+    push_str_bytes(mut scratch.buf, text)
+    let opts: plasma_tok.Options = plasma_tok.Options { special: plasma_tok.SPECIAL_TEXT, add_special: false }
+    try {
+        t.encode_into(scratch.buf.view_of(), opts, mut out, mut scratch.tok)?
+    } catch {
+        plasma_tok.LoadError { msg } => { fail text_error(msg) }
+    }
+}
+
+/// Renders chat messages using whichever template matches the vocabulary's special tokens:
+/// Qwen2.5 ChatML (`<|im_start|>`/`<|im_end|>`), DeepSeek-R1 (`<｜User｜>`/`<｜Assistant｜>`), or a plain fallback.
+pub fn render_chat_auto(t: plasma_tok.Tok, messages: [Message], add_generation_prompt: bool) -> Vec<u32> fails { TextError } {
+    if find_special_id(t, "<|im_start|>") != plasma_tok.NONE && find_special_id(t, "<|im_end|>") != plasma_tok.NONE {
+        let tpl: ChatTemplate = ChatTemplate.qwen25(t)?
+        return tpl.render(t, messages, add_generation_prompt)?
+    }
+    let ds_user: u32 = find_special_id(t, "<｜User｜>")
+    let ds_asst: u32 = find_special_id(t, "<｜Assistant｜>")
+    if ds_user != plasma_tok.NONE && ds_asst != plasma_tok.NONE {
+        let ds_bos: u32 = find_special_id(t, "<｜begin▁of▁sentence｜>")
+        let ds_eos: u32 = find_special_id(t, "<｜end▁of▁sentence｜>")
+        let out: Vec<u32> = Vec.with_capacity<u32>(128)
+        let scratch: ChatScratch = ChatScratch.new()
+        if ds_bos != plasma_tok.NONE { out.push(ds_bos) }
+        let start: u64 = 0
+        if messages.len() > 0 && messages[0].role == .System {
+            encode_plain_str(t, messages[0].content, mut out, mut scratch)?
+            start = 1
+        }
+        for i in start..messages.len() {
+            match messages[i].role {
+                .System => { encode_plain_str(t, messages[i].content, mut out, mut scratch)? },
+                .User => {
+                    out.push(ds_user)
+                    encode_plain_str(t, messages[i].content, mut out, mut scratch)?
+                },
+                .Assistant => {
+                    out.push(ds_asst)
+                    encode_plain_str(t, messages[i].content, mut out, mut scratch)?
+                    if ds_eos != plasma_tok.NONE { out.push(ds_eos) }
+                },
+            }
+        }
+        if add_generation_prompt {
+            out.push(ds_asst)
+        }
+        return out
+    }
+    let out: Vec<u32> = Vec.with_capacity<u32>(128)
+    let scratch: ChatScratch = ChatScratch.new()
+    for i in 0..t.prefix.len() { out.push(t.prefix[i]) }
+    for i in 0..messages.len() {
+        encode_plain_str(t, messages[i].role.as_str(), mut out, mut scratch)?
+        encode_plain_str(t, ": ", mut out, mut scratch)?
+        encode_plain_str(t, messages[i].content, mut out, mut scratch)?
+        encode_plain_str(t, "\n", mut out, mut scratch)?
+    }
+    if add_generation_prompt {
+        encode_plain_str(t, "assistant:", mut out, mut scratch)?
+    }
+    out
+}

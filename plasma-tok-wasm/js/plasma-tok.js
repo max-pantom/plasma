@@ -123,7 +123,8 @@ export async function load(source) {
         if (r !== 0) { free(hdr, hn * 8); free(b8, n8); free(b32, n32 * 4); free(b64, n64 * 8); throw new Error(r === 2 ? errText(u64(sz, 6)[4]) : "plasma-tok: load failed"); }
         release();
         v = { hdr, hn, b8, n8, b32, n32, b64, n64, prefix };
-        defaultSpecial = name.endsWith(".json") || (vocabBytes.length && vocabBytes[0] === 0x7b) ? "allow" : "deny";
+        const isGguf = vocabBytes.length >= 4 && vocabBytes[0] === 0x47 && vocabBytes[1] === 0x47 && vocabBytes[2] === 0x55 && vocabBytes[3] === 0x46;
+        defaultSpecial = isGguf || name.endsWith(".json") || (vocabBytes.length && vocabBytes[0] === 0x7b) ? "allow" : "deny";
       } finally { free(sp, vocabBytes.length); free(np, nameBytes.length); free(tp, tableBytes.length); free(sz, 48); }
       return api;
     },

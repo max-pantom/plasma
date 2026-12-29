@@ -1,22 +1,38 @@
 namespace pulse_wasm
 
 const TEXT_ERROR: u32 = 4294967295
+const TEXT_NO_VOCAB: u32 = 2
 
 @export("pulse_pack")
 pub fn pack(src: [u8], mut hdr: [u64], mut b8: [u8], mut b32: [u32], mut b64: [u64], mut sizes: [u32], mut err: [u8]) -> u32 {
+    if plasma_tok.is_gguf_file(src) && !plasma_tok.gguf_has_vocab(src) {
+        return TEXT_NO_VOCAB
+    }
     try {
-        let t = plasma_tok.load_tokenizer(src, "qwen2.5.tokenizer.json")?
+        let t = plasma_tok.load_tokenizer(src, "model.gguf")?
         let p = t.pack()
         sizes[0] = p.hdr.len().to_u32()
         sizes[1] = p.b8.len().to_u32()
         sizes[2] = p.b32.len().to_u32()
         sizes[3] = p.b64.len().to_u32()
         let tok = plasma_tok.Tok.from_parts_with(p.hdr.view_of(), p.b8.view_of(), p.b32.view_of(), p.b64.view_of(), true)?
-        sizes[4] = special_id(tok, "<|endoftext|>")
-        sizes[5] = special_id(tok, "<|im_end|>")
+        let gguf_eos = plasma_tok.gguf_eos_id(src)
+        let im_end = special_id(tok, "<|im_end|>")
+        let endoftext = special_id(tok, "<|endoftext|>")
+        let ds_eos = special_id(tok, "<｜end▁of▁sentence｜>")
+        let ds_eot = special_id(tok, "<|EOT|>")
+        let eos = if gguf_eos != TEXT_ERROR { gguf_eos }
+            else if im_end != TEXT_ERROR { im_end }
+            else if ds_eos != TEXT_ERROR { ds_eos }
+            else { endoftext }
+        let eot = if endoftext != TEXT_ERROR { endoftext }
+            else if ds_eot != TEXT_ERROR { ds_eot }
+            else { eos }
+        sizes[4] = eot
+        sizes[5] = eos
         sizes[6] = tok.vocab.arena.len().to_u32()
         sizes[7] = tok.vocab.tstart.len().to_u32()
-        if sizes[5] == TEXT_ERROR { fail plasma_tok.LoadError { msg: "Pulse vocabulary is missing <|im_end|>" } }
+        if sizes[5] == TEXT_ERROR { fail plasma_tok.LoadError { msg: "Pulse vocabulary is missing an end-of-turn / EOS token" } }
         if hdr.len() < p.hdr.len() || b8.len() < p.b8.len() || b32.len() < p.b32.len() || b64.len() < p.b64.len() { return 1 }
         for i in 0..p.hdr.len() { hdr[i] = p.hdr[i] }
         for i in 0..p.b8.len() { b8[i] = p.b8[i] }
@@ -29,7 +45,9 @@ pub fn pack(src: [u8], mut hdr: [u64], mut b8: [u8], mut b32: [u32], mut b64: [u
 }
 
 fn special_id(tok: plasma_tok.Tok, token: str) -> u32 {
+    if !tok.sp_all.any { return TEXT_ERROR }
     let bytes = std.bytes.of_str(token)
+    if tok.sp_all.first[bytes[0].to_u64()] == 0 { return TEXT_ERROR }
     let hit = tok.sp_all.match_at(tok.vocab, bytes.view_of(), 0)
     if hit >> 32 == token.len() { (hit & 4294967295).to_u32() } else { TEXT_ERROR }
 }
@@ -44,14 +62,13 @@ struct Turn {
 pub fn chat(hdr: [u64], b8: [u8], b32: [u32], b64: [u64], json: [u8], mut out: [u32], mut err: [u8]) -> u32 {
     try {
         let t = plasma_tok.Tok.from_parts_with(hdr, b8, b32, b64, true)?
-        let tpl = pulse_text.ChatTemplate.qwen25(t)?
         let src = std.text.from_utf8_slice(json)?
         let turns = std.json.decode<Vec<Turn>>(src)?
         let messages: Vec<pulse_text.Message> = Vec.with_capacity(turns.len())
         for i in 0..turns.len() {
             messages.push(pulse_text.Message { role: pulse_text.Role.from_str(turns[i].role)?, content: turns[i].content.clone() })
         }
-        let ids = tpl.render(t, messages.view_of(), true)?
+        let ids = pulse_text.render_chat_auto(t, messages.view_of(), true)?
         if ids.len() <= out.len() {
             for i in 0..ids.len() { out[i] = ids[i] }
         }

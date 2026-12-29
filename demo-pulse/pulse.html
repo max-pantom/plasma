@@ -71,11 +71,11 @@
 <header class="page-head" id="top"><p class="kicker">Plasma · one of four parts</p><h1>Pulse</h1><p>Pulse is the inference engine. It reads a model file, decides what the GPU has to compute, and turns the results into text, one token at a time.</p></header>
 <section id="what">
 <h2><span class="n">01</span>What it is</h2>
-<p>Pulse is written in Blood and compiled to WebAssembly. It runs in your browser tab and needs WebGPU. It loads 4-bit (Q4_0) GGUF files of the <code>qwen2</code> architecture with the Qwen2.5 vocabulary.</p>
+<p>Pulse is written in Blood and compiled to WebAssembly. It runs in your browser tab and needs WebGPU. It loads single-file GGUF models of the <code>qwen2</code> architecture (<code>Q4_0</code>, <code>Q8_0</code>, <code>F16</code>, <code>BF16</code>, or <code>F32</code>) and reads each model's own vocabulary straight from its GGUF header.</p>
 </section>
 <section id="how">
 <h2><span class="n">02</span>How it works</h2>
-<ol class="steps"><li><b>Load.</b> Pulse reads the header of the model file, downloads the weights in pieces and places them in GPU buffers.</li><li><b>Format.</b> Your messages are wrapped in the model's chat format and Cell turns them into token numbers.</li><li><b>Reuse.</b> Tokens that match the previous request are already in the KV-cache and are skipped.</li><li><b>Record.</b> For the remaining tokens Pulse writes a list of GPU commands. Capillary submits it.</li><li><b>Pick.</b> The model scores every entry in its vocabulary. Pulse picks the next token, turns it into text and repeats.</li></ol>
+<ol class="steps"><li><b>Load.</b> Pulse reads the header of the model file (including its embedded vocabulary), downloads the weights in pieces and places them in GPU buffers.</li><li><b>Format.</b> Your messages are wrapped in the model's chat format and Cell turns them into token numbers.</li><li><b>Reuse.</b> Tokens that match the previous request are already in the KV-cache and are skipped.</li><li><b>Record.</b> For the remaining tokens Pulse writes a list of GPU commands. Capillary submits it.</li><li><b>Pick.</b> The model scores every entry in its vocabulary. Pulse picks the next token, turns it into text and repeats.</li></ol>
 <figure class="diagram"><div class="fig-host" data-fig="loop"></div><figcaption>Steps 3 to 6 repeat for every token.</figcaption></figure>
 </section>
 <section id="layer">

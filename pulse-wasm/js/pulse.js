@@ -692,6 +692,11 @@ async function streamModel(wasm, io, gpu, options, progress, err) {
         graph.lists.push(list);
       }
 
+      // Pack the model's own vocabulary straight from the GGUF header before
+      // downloading weights (returns null only when the GGUF carries no vocab).
+      progress("tokenizer");
+      graph.tokenizer = packTokenizer(wasm, io, prefix, prefixSize, err, context);
+
       // Replay the already-read prefix, followed by the remainder of the
       // response. Each conversion chunk ends on complete units for Blood.
       const input = alloc(CHUNK);
@@ -850,8 +855,12 @@ export async function load({
     }, progress, err);
     const graph = cacheWeights && !local ? await locked(new URL(modelUrl, location.href).href, stream, signal) : await stream();
     signal?.throwIfAborted();
-    progress("tokenizer");
-    const tokenizer = await loadText(wasm, io, tokenizerUrl, err, graph.context, signal);
+    let tokenizer = graph.tokenizer;
+    if (!tokenizer) {
+      if (!tokenizerUrl) throw Error("Pulse: this GGUF has no embedded vocabulary and no fallback tokenizerUrl was provided");
+      progress("tokenizer");
+      tokenizer = await loadText(wasm, io, tokenizerUrl, err, graph.context, signal);
+    }
     const engine = makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile, reuseKv, await code && saveKv);
     if (subgroups !== false) await engine.verifySubgroups(subgroups === true);
     signal?.throwIfAborted();
@@ -866,17 +875,15 @@ export async function load({
   }
 }
 
-async function loadText(wasm, io, url, err, context, signal) {
-  const vocabulary = new Uint8Array(await (await fetchAsset(url, { signal })).arrayBuffer());
-  const source = io.alloc(vocabulary.length);
+function packTokenizer(wasm, io, source, length, err, context) {
   const sizes = io.alloc(32);
   const empty = [0, 0, 0, 0, 0, 0, 0, 0];
   let packed, eot, eos, arena, tokenRanges, count;
   try {
-    io.bytes(source, vocabulary.length).set(vocabulary);
-    const args = [source, vocabulary.length];
-    if (wasm.pulse_pack(...args, ...empty, sizes, 8, err, 1024) !== 1)
-      throw Error(io.string(err, 1024) || "Pulse vocabulary sizing failed");
+    const args = [source, length];
+    const probe = wasm.pulse_pack(...args, ...empty, sizes, 8, err, 1024) >>> 0;
+    if (probe === 2) return null; // GGUF has no embedded vocabulary; caller may fall back to tokenizerUrl.
+    if (probe !== 1) throw Error(io.string(err, 1024) || "Pulse vocabulary sizing failed");
     let arenaLength;
     [eot, eos, arenaLength, count] = io.words(sizes + 16, 4);
     packed = Array.from(io.words(sizes, 4)).flatMap((n, i) => [io.alloc(n * [8, 1, 4, 8][i]), n]);
@@ -887,7 +894,6 @@ async function loadText(wasm, io, url, err, context, signal) {
     if (wasm.pulse_vocab(...packed, arena, arenaLength, tokenRanges, count * 2, err, 1024) !== 0)
       throw Error(io.string(err, 1024) || "Pulse token byte table failed");
   } finally {
-    io.free(source, vocabulary.length);
     io.free(sizes, 32);
   }
   const output = io.alloc(context * 4);
@@ -919,6 +925,19 @@ async function loadText(wasm, io, url, err, context, signal) {
       return utf8.decode(io.bytes(arena + start, size), streamOptions);
     },
   };
+}
+
+async function loadText(wasm, io, url, err, context, signal) {
+  const vocabulary = new Uint8Array(await (await fetchAsset(url, { signal })).arrayBuffer());
+  const source = io.alloc(vocabulary.length);
+  try {
+    io.bytes(source, vocabulary.length).set(vocabulary);
+    const tokenizer = packTokenizer(wasm, io, source, vocabulary.length, err, context);
+    if (!tokenizer) throw Error("Pulse fallback vocabulary file is empty or invalid");
+    return tokenizer;
+  } finally {
+    io.free(source, vocabulary.length);
+  }
 }
 
 function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile, reuseKv, saveKv) {

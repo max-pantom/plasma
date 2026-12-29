@@ -13,7 +13,7 @@ if (Pulse.supported()) {
 }
 ```
 
-- **No asset URLs.** The engine (`pulse.wasm`), the GPU kernels and the Qwen 2.5 tokenizer file ship inside the package. Pass a built-in name, an `hf:owner/repo` string, a `.gguf` URL, or a local `File`.
+- **No asset URLs.** The engine (`pulse.wasm`), the GPU kernels, and a fallback Qwen 2.5 tokenizer file ship inside the package. Every model's own vocabulary (tokens, merges, special tokens, pre-tokenizer) is read straight from its GGUF header; the bundled `tokenizer.json` is only fetched if a GGUF carries no embedded vocabulary. Pass a built-in name, an `hf:owner/repo` string, a `.gguf` URL, or a local `File`.
 - **Private.** The text never leaves the page. Weights download once and stay in browser storage.
 - **Small.** 0.30 MB of engine, gzipped. Zero runtime dependencies.
 

@@ -33,7 +33,7 @@ if (Pulse.supported()) {
 }
 ```
 
-The engine, the GPU kernels and the Qwen 2.5 tokenizer file are inside the package: you pass a model name, `hf:owner/repo`, a GGUF URL, or a local file, not asset URLs. Weights download from Hugging Face on first use with resume and are cached in the browser. There is a React hook (`@primitive8/pulse/react`), a Web Worker mode (`{ worker: true }`), cancellation, `Pulse.checkModel()`, saved-model management and TypeScript types. Read the [Pulse README](packages/pulse/README.md).
+The engine, the GPU kernels, and a fallback tokenizer file are inside the package: you pass a model name, `hf:owner/repo`, a GGUF URL, or a local file, not asset URLs. Pulse reads each model's own vocabulary straight from its GGUF header (including custom special tokens on fine-tunes such as DeepSeek-R1-Distill-Qwen), and only falls back to the bundled `tokenizer.json` if a GGUF has no embedded vocabulary. Weights download from Hugging Face on first use with resume and are cached in the browser. There is a React hook (`@primitive8/pulse/react`), a Web Worker mode (`{ worker: true }`), cancellation, `Pulse.checkModel()`, saved-model management and TypeScript types. Read the [Pulse README](packages/pulse/README.md).
 
 ## Cell in 5 lines
 
@@ -46,12 +46,14 @@ blood pkg add https://github.com/max-pantom/plasma --name=plasma_tok --path=plas
 ```js
 import { Cell } from "@primitive8/cell";
 const tok = await Cell.load("qwen2.5");          // gpt2, qwen2.5, gpt-4o, o200k, cl100k; or a URL, path or bytes
+// Or read the exact vocabulary directly from any GGUF model header (local file, Blob, or HTTP Range URL):
+const modelTok = await Cell.fromGGUF("./DeepSeek-R1-Distill-Qwen-1.5B-Q4_0.gguf");
 tok.encode("Hello, world!");                     // Uint32Array [9707, 11, 1879, 0]
 tok.count("Hello, world!");                      // 4
 tok.decode([9707, 11, 1879, 0]);                 // "Hello, world!"
 ```
 
-No vocabulary is bundled: they are downloaded and checked against a SHA-256, because not all of them may be redistributed. Read the [Cell README](packages/cell/README.md).
+No vocabulary is bundled: named vocabularies are downloaded and checked against a SHA-256, and `Cell.fromGGUF()` reads the vocabulary directly from a model's GGUF header without loading the weights. Read the [Cell README](packages/cell/README.md).
 
 ## Examples
 
@@ -62,7 +64,7 @@ No vocabulary is bundled: they are downloaded and checked against a SHA-256, bec
 ## What works, and where
 
 - **Needs:** a browser with WebGPU, on HTTPS or `localhost` (Pulse); any current browser or Node 18+ (Cell).
-- **Models:** Pulse accepts the `qwen2` architecture in `Q4_0`, `Q8_0`, `F16`, `BF16`, or `F32` single-file GGUF format (using the Qwen 2.5 vocabulary). **Verified:** Qwen2.5-0.5B-Instruct (`Q4_0`). **Should work:** any other `qwen2` model in a supported format that fits GPU memory (`hf:Qwen/Qwen2.5-1.5B-Instruct-GGUF`, Qwen2.5 Coder, DeepSeek-R1-Distill-Qwen, Qwen2.5 fine-tunes). Llama and `Q4_K_M` K-quants are next.
+- **Models:** Pulse accepts the `qwen2` architecture in `Q4_0`, `Q8_0`, `F16`, `BF16`, or `F32` single-file GGUF format, loading each model's own vocabulary from its GGUF header (with bundled Qwen 2.5 `tokenizer.json` as fallback only when a GGUF has no embedded vocab). **Verified:** Qwen2.5-0.5B-Instruct (`Q4_0`), plus GGUF header tokenizer parity against Hugging Face `tokenizers` for Qwen2.5-0.5B and DeepSeek-R1-Distill-Qwen-1.5B. **Should work:** any other `qwen2` model in a supported format that fits GPU memory (`hf:Qwen/Qwen2.5-1.5B-Instruct-GGUF`, Qwen2.5 Coder, DeepSeek-R1-Distill-Qwen, Qwen2.5 fine-tunes). Llama and `Q4_K_M` K-quants are next.
 - **Measured:** Chromium 158 on one Apple M4 MacBook. **Not tested:** Safari, Firefox, other GPUs, Windows, Linux, phones and tablets.
 - **One request at a time** per loaded model. No server fallback: a browser without WebGPU cannot run Pulse (Cell still works).
 - The page's Content Security Policy must allow `'wasm-unsafe-eval'` and `blob:` in `connect-src` ([details](packages/pulse/README.md#browser-support-and-limits)).

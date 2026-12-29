@@ -323,3 +323,135 @@ test "a pre-tokenizer pattern that fails to compile in a lazily compiled tokeniz
     k.encode_into(std.bytes.of_str("plain ascii text").view_of(), Options.default(k), mut out, mut s)?
     assert out.len() > 0
 }
+
+// ---- GGUF embedded vocabulary loader
+
+fn gguf_push_u32(mut out: Vec<u8>, v: u32) {
+    out.push((v & 255).to_u8())
+    out.push(((v >> 8) & 255).to_u8())
+    out.push(((v >> 16) & 255).to_u8())
+    out.push(((v >> 24) & 255).to_u8())
+}
+
+fn gguf_push_u64(mut out: Vec<u8>, v: u64) {
+    for i in 0..8 { out.push(((v >> (8 * i)) & 255).to_u8()) }
+}
+
+fn gguf_push_str(mut out: Vec<u8>, s: str) {
+    let b: Vec<u8> = std.bytes.of_str(s)
+    gguf_push_u64(mut out, b.len())
+    for i in 0..b.len() { out.push(b[i]) }
+}
+
+fn gguf_push_kv_str(mut out: Vec<u8>, k: str, v: str) {
+    gguf_push_str(mut out, k)
+    gguf_push_u32(mut out, 8) // GGUF_TYPE_STRING
+    gguf_push_str(mut out, v)
+}
+
+fn gguf_push_kv_u32(mut out: Vec<u8>, k: str, v: u32) {
+    gguf_push_str(mut out, k)
+    gguf_push_u32(mut out, 4) // GGUF_TYPE_UINT32
+    gguf_push_u32(mut out, v)
+}
+
+fn gguf_push_kv_bool(mut out: Vec<u8>, k: str, v: bool) {
+    gguf_push_str(mut out, k)
+    gguf_push_u32(mut out, 7) // GGUF_TYPE_BOOL
+    out.push(if v { 1 } else { 0 })
+}
+
+fn gguf_push_utf8_cp(mut out: Vec<u8>, cp: u32) {
+    if cp < 128 {
+        out.push(cp.to_u8())
+    } else {
+        out.push((192 | (cp >> 6)).to_u8())
+        out.push((128 | (cp & 63)).to_u8())
+    }
+}
+
+fn tiny_gguf_header() -> Vec<u8> {
+    let u2b: Vec<u32> = u2b_table()
+    let b2u: Vec<u32> = Vec.filled<u32>(256, 0)
+    for cp in 0..324 {
+        let b: u32 = u2b[cp]
+        if b != 4294967295 { b2u[b.to_u64()] = cp.to_u32() }
+    }
+    let out: Vec<u8> = []
+    out.push_str("GGUF")
+    gguf_push_u32(mut out, 3) // version
+    gguf_push_u64(mut out, 0) // tensor_count
+    gguf_push_u64(mut out, 8) // kv_count
+    gguf_push_kv_str(mut out, "tokenizer.ggml.model", "gpt2")
+    gguf_push_kv_str(mut out, "tokenizer.ggml.pre", "deepseek-r1-qwen")
+    // tokens: 256 bytes + 256:"ab" (NORMAL) + 257:"<|bos|>" (CONTROL) + 258:"<|eos|>" (CONTROL) + 259:"<tool>" (USER_DEFINED) + 260:"[PAD]" (UNUSED)
+    gguf_push_str(mut out, "tokenizer.ggml.tokens")
+    gguf_push_u32(mut out, 9) // ARRAY
+    gguf_push_u32(mut out, 8) // STRING
+    gguf_push_u64(mut out, 261)
+    let tmp: Vec<u8> = []
+    for b in 0..256 {
+        tmp.clear()
+        gguf_push_utf8_cp(mut tmp, b2u[b])
+        gguf_push_u64(mut out, tmp.len())
+        for j in 0..tmp.len() { out.push(tmp[j]) }
+    }
+    gguf_push_str(mut out, "ab")
+    gguf_push_str(mut out, "<|bos|>")
+    gguf_push_str(mut out, "<|eos|>")
+    gguf_push_str(mut out, "<tool>")
+    gguf_push_str(mut out, "[PAD]")
+    // merges: ["a b"]
+    gguf_push_str(mut out, "tokenizer.ggml.merges")
+    gguf_push_u32(mut out, 9) // ARRAY
+    gguf_push_u32(mut out, 8) // STRING
+    gguf_push_u64(mut out, 1)
+    gguf_push_str(mut out, "a b")
+    // token_type
+    gguf_push_str(mut out, "tokenizer.ggml.token_type")
+    gguf_push_u32(mut out, 9) // ARRAY
+    gguf_push_u32(mut out, 5) // INT32
+    gguf_push_u64(mut out, 261)
+    for _ in 0..257 { gguf_push_u32(mut out, 1) } // NORMAL
+    gguf_push_u32(mut out, 3) // CONTROL <|bos|>
+    gguf_push_u32(mut out, 3) // CONTROL <|eos|>
+    gguf_push_u32(mut out, 4) // USER_DEFINED <tool>
+    gguf_push_u32(mut out, 5) // UNUSED [PAD]
+    gguf_push_kv_u32(mut out, "tokenizer.ggml.bos_token_id", 257)
+    gguf_push_kv_bool(mut out, "tokenizer.ggml.add_bos_token", true)
+    gguf_push_kv_u32(mut out, "tokenizer.ggml.eos_token_id", 258)
+    out
+}
+
+test "GGUF header loader: vocab, merges, token types, BOS prefix, EOS id, and errors" {
+    let g: Vec<u8> = tiny_gguf_header()
+    assert is_gguf_file(g.view_of())
+    assert gguf_has_vocab(g.view_of())
+    assert gguf_eos_id(g.view_of()) == 258
+    assert gguf_pre_pattern("qwen2")? == PAT_QWEN
+    assert gguf_pre_pattern("deepseek-r1-qwen")? == PAT_QWEN
+    let t: Tokenizer = load_tokenizer(g.view_of(), "tiny.gguf")?
+    assert t.vocab.has(256) && t.vocab.has(257) && t.vocab.has(259)
+    assert !t.vocab.has(260) // UNUSED token is excluded
+    let k: Tok = Tok.from_packed(t.pack())?
+    // add_special=true prepends BOS 257; "ab" merges to 256
+    let ids: Vec<u32> = k.encode(std.bytes.of_str("ab").view_of(), Options { special: SPECIAL_ALLOW, add_special: true })?
+    assert ids.len() == 2 && ids[0] == 257 && ids[1] == 256
+    // add_special=false omits BOS
+    let raw: Vec<u32> = k.encode(std.bytes.of_str("ab").view_of(), Options { special: SPECIAL_ALLOW, add_special: false })?
+    assert raw.len() == 1 && raw[0] == 256
+    // SPECIAL_TEXT keeps USER_DEFINED (<tool>=259) but encodes CONTROL (<|eos|>) as plain bytes
+    let tx: Vec<u32> = k.encode(std.bytes.of_str("<|eos|><tool>").view_of(), Options { special: SPECIAL_TEXT, add_special: false })?
+    assert tx.len() > 2 && tx[tx.len() - 1] == 259
+    for i in 0..tx.len() { assert tx[i] != 258 }
+    // GGUF without vocab reports gguf_has_vocab == false and fails cleanly
+    let empty_g: Vec<u8> = []
+    empty_g.push_str("GGUF")
+    gguf_push_u32(mut empty_g, 3)
+    gguf_push_u64(mut empty_g, 0)
+    gguf_push_u64(mut empty_g, 1)
+    gguf_push_kv_str(mut empty_g, "general.architecture", "qwen2")
+    assert is_gguf_file(empty_g.view_of()) && !gguf_has_vocab(empty_g.view_of())
+    let err: str = try { Tokenizer.from_gguf(empty_g.view_of(), "no-vocab.gguf")?; "" } catch { LoadError { msg } => msg }
+    assert err.contains("no embedded vocabulary")
+}

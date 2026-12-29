@@ -22,8 +22,9 @@ async function main() {
   await Pulse.deleteSavedModel(saved[0]?.id ?? "qwen2.5-0.5b");
   ai.dispose();
   const tok: Tokenizer = await Cell.load("gpt-4o");
+  const ggufTok: Tokenizer = await Cell.fromGGUF(new Blob([]), { hfToken: "hf_xxx" });
   const ids: Uint32Array = tok.encode("x");
-  console.log(tok.count("x"), tok.decode(ids));
+  console.log(tok.count("x"), tok.decode(ids), ggufTok.count("x"));
   // @ts-expect-error maxTokens is a number
   ai.stream("x", { maxTokens: "a" });
 }

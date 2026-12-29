@@ -37,7 +37,12 @@ const results = await page.evaluate(async ({ modulePath, modelUrl, worker }) => 
   check("checkModel says ok", check1.ok && check1.reason === null, JSON.stringify(check1));
 
   const progress = [];
-  const ai = await Pulse.load(modelUrl, { tiedOutput: true, worker, contextLength: 320, onProgress: (p) => progress.push(p.stage + ":" + p.fraction) });
+  // Pass an unreachable fallback tokenizer URL: any GGUF with embedded vocab must never fetch it.
+  const ai = await Pulse.load(modelUrl, {
+    tiedOutput: true, worker, contextLength: 320,
+    assets: { tokenizer: "http://127.0.0.1:1/never-fetched-tokenizer.json" },
+    onProgress: (p) => progress.push(p.stage + ":" + p.fraction),
+  });
   check("progress reported and ends with ready", progress.length > 2 && progress.at(-1).startsWith("ready"), progress.slice(-3).join(" "));
   check("info() has the model", ai.info().model !== undefined || ai.info().contextLength === 320, JSON.stringify(ai.info().contextLength));
 
