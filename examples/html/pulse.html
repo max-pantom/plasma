@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pulse: plain HTML</title>
+  <style>
+    body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+    #answer { white-space: pre-wrap; min-height: 3rem; }
+    progress { width: 100%; }
+  </style>
+</head>
+<body>
+  <h1>Pulse: plain HTML</h1>
+  <p id="status">Press the button to load the model (about 284 MB the first time, then it comes from the browser's storage).</p>
+  <progress id="bar" max="1" value="0" hidden></progress>
+  <p><button id="load">Load the model</button></p>
+  <form id="form" hidden>
+    <input id="prompt" size="40" value="Name three uses of a paperclip.">
+    <button id="send">Ask</button>
+    <button id="stop" type="button" hidden>Stop</button>
+  </form>
+  <p id="answer"></p>
+  <p id="stats"></p>
+
+  <script type="module">
+    // In your own project, after `npm install @primitive8/pulse`, serve node_modules and import
+    // "/node_modules/@primitive8/pulse/dist/index.js", or use a bundler and import "@primitive8/pulse".
+    import { Pulse } from "../../packages/pulse/dist/index.js";
+
+    const $ = (id) => document.getElementById(id);
+    const params = new URLSearchParams(location.search);
+    // ?model=URL loads another qwen2 Q4_0 GGUF file instead (this example assumes it has no separate output layer).
+    const model = params.get("model");
+    const options = model ? { tiedOutput: true } : {};
+
+    if (!Pulse.supported()) {
+      $("status").textContent = "This browser has no WebGPU, or the page is not on HTTPS or localhost.";
+      $("load").disabled = true;
+    }
+
+    let ai;
+    $("load").onclick = async () => {
+      $("load").disabled = true;
+      $("bar").hidden = false;
+      try {
+        ai = await Pulse.load(model ?? "qwen2.5-0.5b", {
+          ...options,
+          worker: params.has("worker"),
+          onProgress: ({ stage, fraction }) => {
+            $("status").textContent = `Loading: ${stage}`;
+            if (fraction != null) $("bar").value = fraction;
+          },
+        });
+      } catch (error) {
+        $("status").textContent = `Could not load: ${error.message}`;
+        $("load").disabled = false;
+        return;
+      }
+      $("bar").hidden = true;
+      $("load").hidden = true;
+      $("form").hidden = false;
+      $("status").textContent = `Ready: ${ai.name}`;
+    };
+
+    let current;
+    $("form").onsubmit = async (event) => {
+      event.preventDefault();
+      $("answer").textContent = "";
+      $("send").disabled = true;
+      $("stop").hidden = false;
+      current = ai.stream($("prompt").value, { maxTokens: 200 });
+      try {
+        for await (const piece of current) $("answer").textContent += piece;
+        const { stats, finishReason } = await current.result;
+        $("stats").textContent = `${finishReason}: ${stats.newTokens} tokens, ${stats.decodeTokensPerSec.toFixed(1)} tok/s`;
+      } catch (error) {
+        $("stats").textContent = `Failed: ${error.message}`;
+      }
+      $("send").disabled = false;
+      $("stop").hidden = true;
+    };
+    $("stop").onclick = () => current?.abort();
+  </script>
+</body>
+</html>

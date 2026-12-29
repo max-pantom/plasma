@@ -1,0 +1,28 @@
+import { Pulse, type PulseModel, type Stream, type GenerateResult } from "@primitive8/pulse";
+import { usePulse } from "@primitive8/pulse/react";
+import { Cell, type Tokenizer } from "@primitive8/cell";
+
+async function main() {
+  if (!Pulse.supported()) return;
+  const check = await Pulse.checkModel("qwen2.5-0.5b");
+  const reason: string | null = check.reason;
+  const ai: PulseModel = await Pulse.load("qwen2.5-0.5b", { worker: true, onProgress: (p) => console.log(p.stage, p.fraction) });
+  const s: Stream = ai.stream("hi", { maxTokens: 10, system: "x" });
+  for await (const piece of s) { const t: string = piece; console.log(t); }
+  const r: GenerateResult = await s.result;
+  console.log(r.finishReason, r.stats.decodeTokensPerSec, reason);
+  const chat = ai.chat({ system: "be brief" });
+  const answer: string = await chat.send("hello", { maxTokens: 5 }).text();
+  console.log(answer, chat.messages.length);
+  await Pulse.load("https://example.com/m.gguf", { tiedOutput: true });
+  const saved = await Pulse.listSavedModels();
+  await Pulse.deleteSavedModel(saved[0]?.id ?? "qwen2.5-0.5b");
+  ai.dispose();
+  const tok: Tokenizer = await Cell.load("gpt2");
+  const ids: Uint32Array = tok.encode("x");
+  console.log(tok.count("x"), tok.decode(ids));
+  // @ts-expect-error maxTokens is a number
+  ai.stream("x", { maxTokens: "a" });
+}
+export function Component() { const { status, ai, load } = usePulse("qwen2.5-0.5b", { autoLoad: true }); return [status, ai?.name, load]; }
+main();

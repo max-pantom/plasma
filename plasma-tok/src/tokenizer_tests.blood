@@ -323,23 +323,3 @@ test "a pre-tokenizer pattern that fails to compile in a lazily compiled tokeniz
     k.encode_into(std.bytes.of_str("plain ascii text").view_of(), Options.default(k), mut out, mut s)?
     assert out.len() > 0
 }
-
-test "compiled image header: engine format version and vocabulary hash are enforced, the table digest is recorded" {
-    let f: Vec<u8> = tiny_file()
-    let t: Tokenizer = Tokenizer.from_tiktoken(f.view_of(), "gpt2-tiny.tiktoken")?
-    let p: Packed = t.pack()
-    let sha: Vec<u8> = Vec.filled<u8>(32, 9)
-    let tsha: Vec<u8> = Vec.filled<u8>(32, 5)
-    let bytes: Vec<u8> = []
-    pcv_serialize(p, sha.view_of(), TableMeta { len: 1234, sha: tsha }, mut bytes)
-    let back: Packed = pcv_parse(bytes.view_of(), sha.view_of())?
-    assert back.hdr.len() == p.hdr.len() && back.b64.len() == p.b64.len() && back.pattern()? == PAT_GPT2
-    assert std.bytes.load_u64_le(bytes.view_of(), 40) == ENGINE_FORMAT_VERSION
-    assert std.bytes.load_u64_le(bytes.view_of(), 80) == 1234 && bytes[48] == 5 && bytes[79] == 5
-    let other: Vec<u8> = Vec.filled<u8>(32, 8)
-    let r1: str = try { pcv_parse(bytes.view_of(), other.view_of())?; "" } catch { LoadError { msg } => { msg } }
-    assert r1.contains("different vocabulary")
-    bytes[40] = bytes[40] + 1
-    let r2: str = try { pcv_parse(bytes.view_of(), sha.view_of())?; "" } catch { LoadError { msg } => { msg } }
-    assert r2.contains("another version of the engine")
-}

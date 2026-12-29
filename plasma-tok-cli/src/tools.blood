@@ -1,10 +1,10 @@
-namespace plasma_tok
+namespace plasma_tok_cli
 
 // Build-time and verification tools around the whole-word table: `mktable` (corpus pieces -> .wwt file), `verify-table` (every entry against the
 // merge path), `tablestats` (hit rate on a text file). The engine never calls these.
 
 pub struct Loaded {
-    pub t: Tokenizer
+    pub t: plasma_tok.Tokenizer
     pub sha: Vec<u8>
 }
 
@@ -19,12 +19,12 @@ pub fn hex_of(d: [u8]) -> str {
 }
 
 /// Reads a vocabulary file and hashes its full content (SHA-256).
-pub fn read_vocab(path: str) -> Loaded needs { std.sys.Fs } fails { std.sys.IoError, LoadError } {
+pub fn read_vocab(path: str) -> Loaded needs { std.sys.Fs } fails { std.sys.IoError, plasma_tok.LoadError } {
     let data: Vec<u8> = std.sys.Fs.read(path)?
     let h: [u8; 32] = std.crypto.sha256(data.view_of())
     let sha: Vec<u8> = []
     for i in 0..32 { sha.push(h[i]) }
-    Loaded { t: load_tokenizer(data.view_of(), path)?, sha }
+    Loaded { t: plasma_tok.load_tokenizer(data.view_of(), path)?, sha }
 }
 
 /// Which whole-word table file was attached: its length (0 = none) and, when asked for, its SHA-256 (32 zero bytes otherwise).
@@ -40,11 +40,11 @@ pub fn tables_dir() -> str needs { std.sys.Env } {
 
 /// Attaches `<dir>/<sha256 of the vocabulary file>.wwt` when it exists (dir: $PLASMA_TABLES or data/tables). A missing file means "no table";
 /// a present but corrupt or mismatching file is an error (see `wt_parse`). `hash` also computes the SHA-256 of the table file (a compiled image records it).
-pub fn attach_table(mut t: Tokenizer, sha: [u8], hash: bool) -> TableMeta needs { std.sys.Fs, std.sys.Env } fails { LoadError } {
+pub fn attach_table(mut t: plasma_tok.Tokenizer, sha: [u8], hash: bool) -> TableMeta needs { std.sys.Fs, std.sys.Env } fails { plasma_tok.LoadError } {
     let path: str = "${tables_dir()}/${hex_of(sha)}.wwt"
     let none: TableMeta = TableMeta { len: 0, sha: Vec.filled<u8>(32, 0) }
     let bytes: Vec<u8> = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { path: missing, kind } => { return none } }
-    let b: WtBuilt = wt_parse(bytes.view_of(), sha, t.vocab)?
+    let b: plasma_tok.WtBuilt = plasma_tok.wt_parse(bytes.view_of(), sha, t.vocab)?
     t.wt_ents = b.ents
     t.wt_disp = b.disp
     t.wt_nb = b.nb
@@ -69,12 +69,12 @@ pub fn attach_table(mut t: Tokenizer, sha: [u8], hash: bool) -> TableMeta needs 
 
 const PCV_FIXED: u64 = 120
 
-fn pcv_magic() -> u64 { 827081552 + PACK_VERSION * 4294967296 }
+fn pcv_magic() -> u64 { 827081552 + plasma_tok.PACK_VERSION * 4294967296 }
 
-pub fn pcv_serialize(p: Packed, vocab_sha: [u8], wwt: TableMeta, mut out: Vec<u8>) {
+pub fn pcv_serialize(p: plasma_tok.Packed, vocab_sha: [u8], wwt: TableMeta, mut out: Vec<u8>) {
     out.push_u64_le(pcv_magic())
     for i in 0..32 { out.push(vocab_sha[i]) }
-    out.push_u64_le(ENGINE_FORMAT_VERSION)
+    out.push_u64_le(plasma_tok.ENGINE_FORMAT_VERSION)
     for i in 0..32 { out.push(wwt.sha[i]) }
     out.push_u64_le(wwt.len)
     out.push_u64_le(p.hdr.len())
@@ -89,11 +89,11 @@ pub fn pcv_serialize(p: Packed, vocab_sha: [u8], wwt: TableMeta, mut out: Vec<u8
     for i in 0..p.b64.len() { out.push_u64_le(p.b64[i]) }
 }
 
-pub fn pcv_parse(d: [u8], vocab_sha: [u8]) -> Packed fails { LoadError } {
-    if d.len() < PCV_FIXED || std.bytes.load_u64_le(d, 0) != pcv_magic() { fail load_error("plasma-tok: not a compiled vocabulary image of this version") }
-    for i in 0..32 { if d[8 + i] != vocab_sha[i] { fail load_error("plasma-tok: compiled vocabulary image was built for a different vocabulary file") } }
+pub fn pcv_parse(d: [u8], vocab_sha: [u8]) -> plasma_tok.Packed fails { plasma_tok.LoadError } {
+    if d.len() < PCV_FIXED || std.bytes.load_u64_le(d, 0) != pcv_magic() { fail plasma_tok.load_error("plasma-tok: not a compiled vocabulary image of this version") }
+    for i in 0..32 { if d[8 + i] != vocab_sha[i] { fail plasma_tok.load_error("plasma-tok: compiled vocabulary image was built for a different vocabulary file") } }
     let engine: u64 = std.bytes.load_u64_le(d, 40)
-    if engine != ENGINE_FORMAT_VERSION { fail load_error("plasma-tok: compiled vocabulary image was built by another version of the engine (format $engine, this is ${ENGINE_FORMAT_VERSION})") }
+    if engine != plasma_tok.ENGINE_FORMAT_VERSION { fail plasma_tok.load_error("plasma-tok: compiled vocabulary image was built by another version of the engine (format $engine, this is ${plasma_tok.ENGINE_FORMAT_VERSION})") }
     let nh: u64 = std.bytes.load_u64_le(d, 88)
     let n8: u64 = std.bytes.load_u64_le(d, 96)
     let n32: u64 = std.bytes.load_u64_le(d, 104)
@@ -101,7 +101,7 @@ pub fn pcv_parse(d: [u8], vocab_sha: [u8]) -> Packed fails { LoadError } {
     let o8: u64 = PCV_FIXED + nh * 8
     let o32: u64 = (o8 + n8 + 7) / 8 * 8
     let o64: u64 = (o32 + n32 * 4 + 7) / 8 * 8
-    if nh > 1000 || o64 + n64 * 8 != d.len() { fail load_error("plasma-tok: compiled vocabulary image has the wrong size") }
+    if nh > 1000 || o64 + n64 * 8 != d.len() { fail plasma_tok.load_error("plasma-tok: compiled vocabulary image has the wrong size") }
     let hdr: Vec<u64> = Vec.with_capacity<u64>(nh)
     for i in 0..nh { hdr.push(std.bytes.load_u64_le(d, PCV_FIXED + 8 * i)) }
     let b8: Vec<u8> = Vec.filled<u8>(n8, 0)
@@ -110,14 +110,14 @@ pub fn pcv_parse(d: [u8], vocab_sha: [u8]) -> Packed fails { LoadError } {
     for i in 0..n32 { b32.push(std.bytes.load_u32_le(d, o32 + 4 * i)) }
     let b64: Vec<u64> = Vec.with_capacity<u64>(n64)
     for i in 0..n64 { b64.push(std.bytes.load_u64_le(d, o64 + 8 * i)) }
-    Packed { hdr, b8, b32, b64 }
+    plasma_tok.Packed { hdr, b8, b32, b64 }
 }
 
 /// Why a well-formed image (right pack version, full header) must not be used, or "" when it may be. Cheap: no table file is read or hashed, only its
 /// length and modification time are looked at (two `stat` calls).
 fn pcv_stale(d: [u8], img_path: str, wwt_path: str) -> str needs { std.sys.Fs } {
     let engine: u64 = std.bytes.load_u64_le(d, 40)
-    if engine != ENGINE_FORMAT_VERSION { return "it was built by another version of the engine (format $engine, this is ${ENGINE_FORMAT_VERSION})" }
+    if engine != plasma_tok.ENGINE_FORMAT_VERSION { return "it was built by another version of the engine (format $engine, this is ${plasma_tok.ENGINE_FORMAT_VERSION})" }
     let built_len: u64 = std.bytes.load_u64_le(d, 80)
     let w: Option<std.sys.Stat> = try { .Some(std.sys.Fs.stat(wwt_path)?) } catch { std.sys.IoError { path: missing, kind } => { .None } }
     if w is .Some(ws) {
@@ -131,7 +131,7 @@ fn pcv_stale(d: [u8], img_path: str, wwt_path: str) -> str needs { std.sys.Fs } 
 
 /// A loaded vocabulary ready to encode: its packed arrays and where they came from.
 pub struct Image {
-    pub p: Packed
+    pub p: plasma_tok.Packed
     pub compiled: bool
 }
 
@@ -139,7 +139,7 @@ pub struct Image {
 /// (the vocabulary file is still read and hashed in full, so the image is only chosen for a byte-identical vocabulary); otherwise the file is parsed and the
 /// whole-word table, if any, is attached. The two paths agree on names: a .tiktoken file gets the pre-tokenizer its own name selects, or the same error the
 /// parser gives for a name that selects none, and an image built under another name than the one that is loading now is ignored.
-pub fn load_image(path: str) -> Image needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, LoadError } {
+pub fn load_image(path: str) -> Image needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, plasma_tok.LoadError } {
     let data: Vec<u8> = std.sys.Fs.read(path)?
     let h: [u8; 32] = std.crypto.sha256(data.view_of())
     let sha: Vec<u8> = []
@@ -152,39 +152,39 @@ pub fn load_image(path: str) -> Image needs { std.sys.Fs, std.sys.Env, std.sys.S
         let d: [u8] = b.view_of()
         // an image written by another pack version is not an error: it is ignored (with a notice) and the vocabulary is parsed
         if d.len() >= 8 && std.bytes.load_u64_le(d, 0) != pcv_magic() && (std.bytes.load_u64_le(d, 0) & 4294967295) == 827081552 {
-            std.sys.Stdio.eprintln("plasma-tok: ignoring compiled vocabulary image $img: it has another pack version (${std.bytes.load_u64_le(d, 0) >> 32}, this is $PACK_VERSION); parsing the vocabulary file instead (rebuild images with scripts/wordtable/build_tables.sh)")
+            std.sys.Stdio.eprintln("plasma-tok: ignoring compiled vocabulary image $img: it has another pack version (${std.bytes.load_u64_le(d, 0) >> 32}, this is ${plasma_tok.PACK_VERSION}); parsing the vocabulary file instead (rebuild images with scripts/wordtable/build_tables.sh)")
         }
         if d.len() >= 8 && std.bytes.load_u64_le(d, 0) == pcv_magic() {
-            if d.len() < PCV_FIXED { fail load_error("plasma-tok: compiled vocabulary image is truncated") }
+            if d.len() < PCV_FIXED { fail plasma_tok.load_error("plasma-tok: compiled vocabulary image is truncated") }
             let why: str = pcv_stale(d, img, "$dir/$hex.wwt")
-            let hf: bool = is_hf_file(data.view_of(), path)
+            let hf: bool = plasma_tok.is_hf_file(data.view_of(), path)
             // the parser picks a .tiktoken pre-tokenizer (and special tokens) from the name, or rejects the name before it reads anything: so does this path
-            let want: str = if hf { "" } else { tiktoken_pattern(base_name(path))? }
+            let want: str = if hf { "" } else { plasma_tok.tiktoken_pattern(plasma_tok.base_name(path))? }
             if why == "" {
-                let p: Packed = pcv_parse(d, sha.view_of())?
+                let p: plasma_tok.Packed = pcv_parse(d, sha.view_of())?
                 if hf || p.pattern()? == want { return Image { p, compiled: true } }
-                why = "it was built for a different pre-tokenizer than the file name '${base_name(path)}' selects"
+                why = "it was built for a different pre-tokenizer than the file name '${plasma_tok.base_name(path)}' selects"
             }
             std.sys.Stdio.eprintln("plasma-tok: ignoring compiled vocabulary image $img: $why; parsing the vocabulary file instead (rebuild images with scripts/wordtable/build_tables.sh)")
         }
     }
-    let t: Tokenizer = load_tokenizer(data.view_of(), path)?
+    let t: plasma_tok.Tokenizer = plasma_tok.load_tokenizer(data.view_of(), path)?
     attach_table(mut t, sha.view_of(), false)?
     Image { p: t.pack(), compiled: false }
 }
 
-pub fn run_compile(mut l: Loaded, out_path: str) -> str needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError, LoadError } {
+pub fn run_compile(mut l: Loaded, out_path: str) -> str needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError, plasma_tok.LoadError } {
     let meta: TableMeta = attach_table(mut l.t, l.sha.view_of(), true)?
-    let p: Packed = l.t.pack()
+    let p: plasma_tok.Packed = l.t.pack()
     let bytes: Vec<u8> = []
     pcv_serialize(p, l.sha.view_of(), meta, mut bytes)
     std.sys.Fs.write_atomic(out_path, bytes.view_of())?
-    "{\"image_bytes\": ${bytes.len()}, \"whole_word_table\": ${l.t.wt_m != 0}, \"vocab_sha256\": \"${hex_of(l.sha.view_of())}\", \"engine_format_version\": $ENGINE_FORMAT_VERSION}"
+    "{\"image_bytes\": ${bytes.len()}, \"whole_word_table\": ${l.t.wt_m != 0}, \"vocab_sha256\": \"${hex_of(l.sha.view_of())}\", \"engine_format_version\": ${plasma_tok.ENGINE_FORMAT_VERSION}}"
 }
 
 /// Rebuilds the image of `l` from its vocabulary file and its whole-word table file with this engine and compares it, byte for byte, with the image file at
 /// `<dir>/<sha>.pcv`. Returns the JSON report (`"identical": true` when they match; a missing image is a mismatch). Hashes the table file, so it is a build/test step, not a load step.
-pub fn run_check_image(mut l: Loaded) -> str needs { std.sys.Fs, std.sys.Env } fails { LoadError } {
+pub fn run_check_image(mut l: Loaded) -> str needs { std.sys.Fs, std.sys.Env } fails { plasma_tok.LoadError } {
     let meta: TableMeta = attach_table(mut l.t, l.sha.view_of(), true)?
     let bytes: Vec<u8> = []
     pcv_serialize(l.t.pack(), l.sha.view_of(), meta, mut bytes)
@@ -193,16 +193,16 @@ pub fn run_check_image(mut l: Loaded) -> str needs { std.sys.Fs, std.sys.Env } f
     let same: bool = false
     let present: bool = false
     if have is .Some(hb) { present = true; same = hb.view_of().eq(bytes.view_of()) }
-    "{\"image\": \"$img\", \"present\": $present, \"identical\": $same, \"image_bytes\": ${bytes.len()}, \"engine_format_version\": $ENGINE_FORMAT_VERSION}"
+    "{\"image\": \"$img\", \"present\": $present, \"identical\": $same, \"image_bytes\": ${bytes.len()}, \"engine_format_version\": ${plasma_tok.ENGINE_FORMAT_VERSION}}"
 }
 
-pub fn run_mktable(l: Loaded, pieces_path: str, out_path: str, top: u64, load_pct: u64, lam10: u64) -> str needs { std.sys.Fs } fails { std.sys.IoError, LoadError } {
-    let packed: Packed = l.t.pack()
-    let t: Tok = Tok.from_packed(packed)?
+pub fn run_mktable(l: Loaded, pieces_path: str, out_path: str, top: u64, load_pct: u64, lam10: u64) -> str needs { std.sys.Fs } fails { std.sys.IoError, plasma_tok.LoadError } {
+    let packed: plasma_tok.Packed = l.t.pack()
+    let t: plasma_tok.Tok = plasma_tok.Tok.from_packed(packed)?
     let pf: Vec<u8> = std.sys.Fs.read(pieces_path)?
     let d: [u8] = pf.view_of()
     let words: Vec<u64> = []
-    let s: Scratch = Scratch.new()
+    let s: plasma_tok.Scratch = plasma_tok.Scratch.new()
     let out: Vec<u32> = []
     let at: u64 = 0
     let kept: u64 = 0
@@ -212,32 +212,32 @@ pub fn run_mktable(l: Loaded, pieces_path: str, out_path: str, top: u64, load_pc
         let n: u64 = d[at + 4].to_u64()
         let piece: [u8] = d[at + 5..at + 5 + n]
         at += 5 + n
-        if n < 1 || n > WT_MAX_LEN { skipped_len += 1; continue }
+        if n < 1 || n > plasma_tok.WT_MAX_LEN { skipped_len += 1; continue }
         out.clear()
-        encode_piece_merge(t.vocab, t.shortcut, piece, mut out, mut s)
-        if out.len() > WT_MAX_IDS { skipped_ids += 1; continue }
-        wt_pack_entry(piece, out.view_of(), mut words)
+        plasma_tok.encode_piece_merge(t.vocab, t.shortcut, piece, mut out, mut s)
+        if out.len() > plasma_tok.WT_MAX_IDS { skipped_ids += 1; continue }
+        plasma_tok.wt_pack_entry(piece, out.view_of(), mut words)
         kept += 1
     }
     let load: u64 = load_pct
-    let built: Option<WtBuilt> = .None
+    let built: Option<plasma_tok.WtBuilt> = .None
     while load >= 50 {
-        let r: Option<WtBuilt> = try { .Some(wt_build(words.view_of(), load, lam10)?) } catch { LoadError { msg } => { .None } }
+        let r: Option<plasma_tok.WtBuilt> = try { .Some(plasma_tok.wt_build(words.view_of(), load, lam10)?) } catch { plasma_tok.LoadError { msg } => { .None } }
         if r is .Some(b) { built = .Some(b); break }
         load -= 5
     }
-    let .Some(b) = built else { fail load_error("plasma-tok: could not build a perfect hash for the whole-word table") }
+    let .Some(b) = built else { fail plasma_tok.load_error("plasma-tok: could not build a perfect hash for the whole-word table") }
     let bytes: Vec<u8> = Vec.with_capacity<u8>(b.m * 32 + b.nb * 4 + 64)
-    wt_serialize(b, l.sha.view_of(), mut bytes)
+    plasma_tok.wt_serialize(b, l.sha.view_of(), mut bytes)
     std.sys.Fs.write_atomic(out_path, bytes.view_of())?
     "{\"entries\": ${b.n}, \"slots\": ${b.m}, \"buckets\": ${b.nb}, \"load_pct\": $load, \"skipped_too_many_ids\": $skipped_ids, \"skipped_too_long\": $skipped_len, \"file_bytes\": ${bytes.len()}, \"vocab_sha256\": \"${hex_of(l.sha.view_of())}\"}"
 }
 
 /// Checks every table entry against the merge path and against its own lookup.
-pub fn run_verify(t: Tok) -> str fails { LoadError } {
-    let w: WtV = t.wt
-    if w.m == 0 { fail load_error("plasma-tok: no whole-word table attached to this vocabulary") }
-    let s: Scratch = Scratch.new()
+pub fn run_verify(t: plasma_tok.Tok) -> str fails { plasma_tok.LoadError } {
+    let w: plasma_tok.WtV = t.wt
+    if w.m == 0 { fail plasma_tok.load_error("plasma-tok: no whole-word table attached to this vocabulary") }
+    let s: plasma_tok.Scratch = plasma_tok.Scratch.new()
     let ids: Vec<u32> = []
     let got: Vec<u32> = []
     let key: Vec<u8> = []
@@ -251,10 +251,10 @@ pub fn run_verify(t: Tok) -> str fails { LoadError } {
         entries += 1
         key.clear()
         w.key_bytes(slot, mut key)
-        let k: PKey = piece_key(key.view_of(), 0, key.len())
+        let k: plasma_tok.PKey = plasma_tok.piece_key(key.view_of(), 0, key.len())
         if w.find(k) != slot { bad_lookup += 1 }
         ids.clear()
-        encode_piece_merge(t.vocab, t.shortcut, key.view_of(), mut ids, mut s)
+        plasma_tok.encode_piece_merge(t.vocab, t.shortcut, key.view_of(), mut ids, mut s)
         got.clear()
         w.push_ids(slot, mut got)
         let same: bool = ids.len() == got.len()
@@ -268,7 +268,7 @@ pub fn run_verify(t: Tok) -> str fails { LoadError } {
 }
 
 /// Table hit rate on a text file cut into 64 KiB documents at newlines, like the benchmark does (pieces from the same splitter as the encoder).
-pub fn run_stats(t: Tok, data: [u8]) -> str {
+pub fn run_stats(t: plasma_tok.Tok, data: [u8]) -> str {
     let pieces: u64 = 0
     let hits: u64 = 0
     let bytes_hit: u64 = 0
@@ -292,7 +292,7 @@ pub fn run_stats(t: Tok, data: [u8]) -> str {
         while p < n {
             let e: u64 = 0
             if t.fast != 0 && t.block && p + 64 <= n {
-                let blk: Block = block_starts(t.fast, d, p)
+                let blk: plasma_tok.Block = plasma_tok.block_starts(t.fast, d, p)
                 let lim: u64 = blk.risk.trailing_zeros()
                 let bits: u64 = (blk.starts & ~1) & (if lim >= 64 { ~0 } else { (1 << lim) - 1 })
                 if bits != 0 {
@@ -303,8 +303,8 @@ pub fn run_stats(t: Tok, data: [u8]) -> str {
                         pieces += 1
                         block_pieces += 1
                         let ln: u64 = b - prev
-                        if ln > WT_MAX_LEN { long += 1 } else if t.wt.m != 0 {
-                            if t.wt.find(piece_key(d, p + prev, ln)) != WT_MISS { hits += 1; bytes_hit += ln }
+                        if ln > plasma_tok.WT_MAX_LEN { long += 1 } else if t.wt.m != 0 {
+                            if t.wt.find(plasma_tok.piece_key(d, p + prev, ln)) != plasma_tok.WT_MISS { hits += 1; bytes_hit += ln }
                         }
                         prev = b
                     }
@@ -312,12 +312,12 @@ pub fn run_stats(t: Tok, data: [u8]) -> str {
                     continue
                 }
             }
-            let fe: u64 = if t.fast != 0 { fast_end(t.fast, d, p) } else { 0 }
+            let fe: u64 = if t.fast != 0 { plasma_tok.fast_end(t.fast, d, p) } else { 0 }
             e = if fe != 0 { fe } else { regex.end(t.scanner, d, p) }
             let ln2: u64 = e - p
             pieces += 1
-            if ln2 > WT_MAX_LEN { long += 1 } else if t.wt.m != 0 {
-                if t.wt.find(piece_key(d, p, ln2)) != WT_MISS { hits += 1; bytes_hit += ln2 }
+            if ln2 > plasma_tok.WT_MAX_LEN { long += 1 } else if t.wt.m != 0 {
+                if t.wt.find(plasma_tok.piece_key(d, p, ln2)) != plasma_tok.WT_MISS { hits += 1; bytes_hit += ln2 }
             }
             p = e
         }
@@ -328,16 +328,16 @@ pub fn run_stats(t: Tok, data: [u8]) -> str {
 // ---- splitcheck: the piece boundaries of the block splitter + scalar fast path must equal the regular expression's, byte for byte.
 
 /// Boundaries (end offsets) of the pieces of `d` the way `encode_pieces` finds them (block splitter, then scalar fast path, then regex).
-fn split_ends(t: Tok, d: [u8], mut ends: Vec<u64>) {
+fn split_ends(t: plasma_tok.Tok, d: [u8], mut ends: Vec<u64>) {
     let p: u64 = 0
     let n: u64 = d.len()
     if t.fast != 0 && t.block {
         while p + 64 <= n {
-            let blk: Block = block_starts(t.fast, d, p)
+            let blk: plasma_tok.Block = plasma_tok.block_starts(t.fast, d, p)
             let lim: u64 = blk.risk.trailing_zeros()
             let bits: u64 = (blk.starts & ~1) & (if lim >= 64 { ~0 } else { (1 << lim) - 1 })
             if bits == 0 {
-                let fe: u64 = fast_end(t.fast, d, p)
+                let fe: u64 = plasma_tok.fast_end(t.fast, d, p)
                 let e: u64 = if fe != 0 { fe } else { regex.end(t.scanner, d, p) }
                 ends.push(e)
                 p = e
@@ -354,14 +354,14 @@ fn split_ends(t: Tok, d: [u8], mut ends: Vec<u64>) {
         }
     }
     while p < n {
-        let fe: u64 = if t.fast != 0 { fast_end(t.fast, d, p) } else { 0 }
+        let fe: u64 = if t.fast != 0 { plasma_tok.fast_end(t.fast, d, p) } else { 0 }
         let e: u64 = if fe != 0 { fe } else { regex.end(t.scanner, d, p) }
         ends.push(e)
         p = e
     }
 }
 
-fn ref_ends(t: Tok, d: [u8], mut ends: Vec<u64>) {
+fn ref_ends(t: plasma_tok.Tok, d: [u8], mut ends: Vec<u64>) {
     let p: u64 = 0
     while p < d.len() {
         let e: u64 = regex.end(t.scanner, d, p)
@@ -386,7 +386,7 @@ fn atoms() -> Vec<str> {
     a
 }
 
-pub fn run_splitcheck(t: Tok, data: [u8], n_random: u64, seed: u64) -> str {
+pub fn run_splitcheck(t: plasma_tok.Tok, data: [u8], n_random: u64, seed: u64) -> str {
     let docs: u64 = 0
     let bad: u64 = 0
     let pieces: u64 = 0
