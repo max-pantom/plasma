@@ -212,10 +212,20 @@ async function compare(engine, fixtures) {
 
 async function checkSavedKv(load, options, promptIds) {
   const { clearSavedKv, savedKvBytes } = await import("/pulse-wasm/js/pulse.js");
-  const { identity, DEFAULT_LIMIT } = await import("/pulse-wasm/js/kv.js");
+  const { identity, codeHash, DEFAULT_LIMIT } = await import("/pulse-wasm/js/kv.js");
   const key = (size, etag) => identity(options.modelUrl, size, etag, true, 24, 512);
   if (key(10, "a") === key(11, "a") || key(10, "a") === key(10, "b")) throw Error("Stale model identity");
   if (DEFAULT_LIMIT !== 256 * 1024 ** 2) throw Error("Wrong default KV limit");
+  const version = async (byte, manifest, shader) => identity(options.modelUrl, 10, "a", true, 24, 512,
+    await codeHash(Uint8Array.of(byte), [manifest, shader]));
+  const versions = await Promise.all([version(1, "a", "b"), version(2, "a", "b"),
+    version(1, "c", "b"), version(1, "a", "c")]);
+  if (new Set(versions).size !== 4) throw Error("Code changes did not invalidate KV identity");
+  for (const saveKv of [null, 1, "on", [], ...[0, -1, 1.5, 2 ** 53, "10", null].map(maxBytes => ({ maxBytes }))]) {
+    try { await load({ ...options, saveKv }); }
+    catch (error) { if (error instanceof RangeError) continue; throw error; }
+    throw Error("Accepted invalid saveKv");
+  }
   await clearSavedKv();
   const engine = await load({ ...options, saveKv: true });
   const run = () => engine.generate({ promptIds, maxTokens: 2, ignoreEos: true });
@@ -232,8 +242,40 @@ async function checkSavedKv(load, options, promptIds) {
     const cache = await caches.open("plasma-pulse-kv");
     const index = "/.pulse-kv/index";
     const entries = await (await cache.match(index)).json();
-    entries[0].digest = "damaged";
-    await cache.put(index, new Response(JSON.stringify(entries)));
+    await cache.put(index, new Response("{"));
+    await run();
+    await engine.kvSaved();
+    const repaired = await (await cache.match(index)).json();
+    if (repaired.length !== 1 || await cache.match(entries[0].key)) throw Error("Failed to rebuild KV index");
+
+    // Hold the writer while three distinct prompts compete for the waiting slot.
+    let release, entered;
+    const blocked = new Promise(resolve => { release = resolve; });
+    const writing = new Promise(resolve => { entered = resolve; });
+    const writes = [];
+    Cache.prototype.put = async function (key, response) {
+      if (key === index) {
+        writes.push((await response.clone().json()).at(-1).ids[0]);
+        entered();
+        await blocked;
+      }
+      return put.call(this, key, response);
+    };
+    const request = id => engine.generate({ promptIds: Uint32Array.of(id, 23, 45), maxTokens: 1 });
+    try {
+      await request(101);
+      await writing;
+      for (const id of [102, 103, 104]) await request(id);
+      await engine.logits(promptIds);
+    } finally { release(); }
+    await engine.kvSaved();
+    Cache.prototype.put = put;
+    if (writes.join() !== "101,104") throw Error("Unexpected save queue " + writes);
+    if ((await request(104)).stats.reusedTokens !== 2) throw Error("Lost latest waiting snapshot");
+    await engine.kvSaved();
+    const current = await (await cache.match(index)).json();
+    current[0].digest = "damaged";
+    await cache.put(index, new Response(JSON.stringify(current)));
     await engine.logits(promptIds);
     if ((await run()).stats.reusedTokens) throw Error("Trusted damaged metadata");
     if (!await clearSavedKv()) throw Error("Clear failed");

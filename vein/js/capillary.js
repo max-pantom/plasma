@@ -21,6 +21,7 @@ export async function createDevice(
     optionalFeatures = [],
     bindingLimit,
     onLost,
+    sources,
   } = {},
 ) {
   check(
@@ -54,7 +55,9 @@ export async function createDevice(
   )
   try {
     const url = new URL(manifestUrl, location.href)
-    const manifest = await (await source(url)).json()
+    const text = await (await source(url)).text()
+    if (sources) sources[0] = text
+    const manifest = JSON.parse(text)
     const seen = new Set()
     const specs = []
     for (const k of manifest.kernels ?? manifest) {
@@ -70,10 +73,11 @@ export async function createDevice(
       seen.add(k.id)
       specs.push(k)
     }
-    const compiled = await Promise.all(specs.map(async (k) => {
+    const compiled = await Promise.all(specs.map(async (k, index) => {
       const fields = k.params?.length ?? 0
       const count = k.bindings.length - Number(fields > 0)
       const code = await (await source(new URL(k.file, url))).text()
+      if (sources) sources[index + 1] = code
       const optional = k.requires?.length
       let module, validation
       if (optional) device.pushErrorScope('validation')

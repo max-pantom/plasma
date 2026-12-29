@@ -11,8 +11,13 @@ export function common(a, b) {
   return i;
 }
 
-export function identity(url, size, etag, tied, layers, stride) {
-  return JSON.stringify(["f32-v1", url, size, etag, tied, layers, stride]);
+export async function codeHash(binary, sources) {
+  const bytes = await new Blob([binary, JSON.stringify(sources)]).arrayBuffer();
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)).join(".");
+}
+
+export function identity(url, size, etag, tied, layers, stride, code) {
+  return JSON.stringify(["f32-v1", url, size, etag, tied, layers, stride, code]);
 }
 
 // The index is small enough to read without loading the KV payloads. Writers
@@ -26,11 +31,11 @@ const total = entries => entries.length ? entries.reduce((s, e) => s + e.bytes, 
 async function index(cache) {
   const response = await cache.match(INDEX);
   if (!response) return [];
-  const entries = await response.json();
+  const entries = await response.json().catch(() => null);
   if (!Array.isArray(entries) || !entries.every(e =>
-    typeof e.model === "string" && Array.isArray(e.ids) && typeof e.digest === "string" &&
+    e && typeof e.model === "string" && Array.isArray(e.ids) && e.ids.every(Number.isSafeInteger) && typeof e.digest === "string" &&
     /^\/\.pulse-kv\/[0-9a-f-]{36}$/.test(e.key) && Number.isSafeInteger(e.bytes) && e.bytes > 0))
-    throw Error("Invalid Pulse KV index");
+    return [];
   return entries;
 }
 
@@ -96,7 +101,7 @@ async function touch(cache, key) {
 export function persistence(gpu, graph, options) {
   const { kv, stride, model } = graph;
   const limit = options.maxBytes ?? DEFAULT_LIMIT;
-  const pending = new Set();
+  let active, waiting;
   const row = stride * kv.length;
 
   async function restore(prompt, memory) {
@@ -128,9 +133,8 @@ export function persistence(gpu, graph, options) {
     }
   }
 
-  async function snapshot(tokens) {
+  async function snapshot(tokens, job) {
     const length = tokens.length * row;
-    if (!Number.isSafeInteger(limit) || length > limit || length > gpu.limits.maxBufferSize) return;
     const device = gpu.device;
     const size = tokens.length * stride;
     // Submit before returning control to the caller. Later generations may
@@ -149,7 +153,11 @@ export function persistence(gpu, graph, options) {
         validation = device.popErrorScope();
         oom = device.popErrorScope();
       }
+      // Register both slots before returning so clear waits for both. A
+      // superseded copy can be destroyed without mapping or writing it.
+      job.drop = () => { stage.destroy(); job.start(false); };
       await navigator.locks.request(NAME, { mode: "shared" }, async () => {
+        if (!await job.ready) return;
         if (await validation || await oom) return;
         await stage.mapAsync(GPUMapMode.READ);
         const data = new Uint8Array(stage.getMappedRange());
@@ -169,9 +177,26 @@ export function persistence(gpu, graph, options) {
   return {
     restore,
     save(tokens) {
-      const work = snapshot(tokens).catch(() => {}).finally(() => pending.delete(work));
-      pending.add(work);
+      if (tokens.length * row > Math.min(limit, gpu.limits.maxBufferSize)) return;
+      waiting?.drop?.();
+      const job = {};
+      job.ready = new Promise(resolve => { job.start = resolve; });
+      if (active) waiting = job;
+      else {
+        active = job;
+        job.start(true);
+      }
+      job.work = snapshot(tokens, job).catch(() => {}).finally(() => {
+        if (waiting === job) waiting = undefined;
+        if (active === job) {
+          active = waiting;
+          waiting = undefined;
+          active?.start(true);
+        }
+      });
     },
-    async done() { await Promise.all(pending); },
+    async done() {
+      while (waiting || active) await (waiting ?? active).work;
+    },
   };
 }

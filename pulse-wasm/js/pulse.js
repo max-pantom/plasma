@@ -1,6 +1,6 @@
 import { createDevice } from "../../vein/js/capillary.js";
 
-import { common, identity, persistence } from "./kv.js";
+import { common, codeHash, identity, persistence } from "./kv.js";
 export { clearSavedKv, savedKvBytes } from "./kv.js";
 
 const CACHE = "plasma-pulse-weights-v1";
@@ -482,7 +482,7 @@ async function streamModel(wasm, io, gpu, options, progress, err) {
       await gpu.device.queue.onSubmittedWorkDone();
       gpu.ready();
       ok = true;
-      graph.model = identity(url, source.size || downloaded, source.etag, tiedOutput, layers, graph.stride);
+      graph.model = identity(url, source.size || downloaded, source.etag, tiedOutput, layers, graph.stride, await options.code);
       graph.cached = source.cached;
       graph.cacheAvailable = await source.finish(true);
       graph.downloadBytes = downloaded + (source.discarded ?? 0);
@@ -512,6 +512,10 @@ export async function load({
   for (const [name, value] of Object.entries({ contextLength, prefillBatchSize })) {
     if (!Number.isInteger(value) || value < 1 || value > 32768) throw RangeError(`Invalid Pulse ${name}`);
   }
+  if (typeof saveKv !== "boolean" && (!saveKv || typeof saveKv !== "object" || Array.isArray(saveKv) ||
+      ("maxBytes" in saveKv && (!Number.isSafeInteger(saveKv.maxBytes) || saveKv.maxBytes <= 0))))
+    throw RangeError("Invalid Pulse saveKv or maxBytes");
+  const sources = reuseKv && saveKv ? [] : undefined;
   const loadedAt = performance.now();
   const progress = (stage, loaded = 0, total = 0) => onProgress?.({ stage, loaded, total });
   progress("wasm");
@@ -522,7 +526,7 @@ export async function load({
   let lose;
   const lost = new Promise(resolve => { lose = resolve; });
   const gpu = await createDevice(wasm.memory, {
-    manifestUrl: kernelsUrl, maxCommands: MAX_COMMANDS, bindingLimit,
+    manifestUrl: kernelsUrl, sources, maxCommands: MAX_COMMANDS, bindingLimit,
     optionalFeatures: [...(subgroups === false ? [] : ["subgroups"]), ...(f16 ? ["shader-f16"] : []), ...(profile ? ["timestamp-query"] : [])],
     onLost(error) { lose(error); onDeviceLost?.(error); },
   });
@@ -536,13 +540,15 @@ export async function load({
     if (gpu.kernels.has(halfFast)) gpu.kernels.set(fast, gpu.kernels.get(halfFast));
   }
   try {
+    // Hash in parallel with the weights stream. Missing crypto disables saving.
+    const code = sources && codeHash(binary, sources).catch(() => null);
     const err = io.alloc(1024);
     const graph = await streamModel(wasm, io, gpu, {
-      modelUrl, contextLength, prefillBatchSize, cacheWeights, tiedOutput,
+      modelUrl, contextLength, prefillBatchSize, cacheWeights, tiedOutput, code,
     }, progress, err);
     progress("tokenizer");
     const tokenizer = await loadText(wasm, io, tokenizerUrl, err, graph.context);
-    const engine = makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile, reuseKv, saveKv);
+    const engine = makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile, reuseKv, await code && saveKv);
     if (subgroups !== false) await engine.verifySubgroups(subgroups === true);
     engine.loadMs = performance.now() - loadedAt;
     engine.wasmBytes = binary.byteLength;
