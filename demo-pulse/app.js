@@ -1,7 +1,7 @@
 import { ICONS } from "./src/icons.js";
-import { MODELS } from "./models.js";
+import { MODELS, SOURCE_URL } from "./models.js";
 import { renderMarkdown } from "./markdown.js";
-import { mountFigures, slab } from "./figures.js";
+import { mountFigures, slab, stackSlab, fillStack, coreMark } from "./figures.js";
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -153,25 +153,36 @@ function renderShelf() {
     const usable = offered(m);
     const saved = savedFor(m);
     const loaded = state.engineModel === m && state.engine;
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "model";
+    // A model that is not offered yet is information, not a control.
+    const button = document.createElement(usable ? "button" : "div");
+    button.className = usable ? "model" : "model soon";
     button.dataset.key = m.id;
-    button.disabled = !usable || Boolean(state.loading && state.loading.model !== m);
-    button.setAttribute("aria-pressed", String(state.selected === m));
+    if (usable) {
+      button.type = "button";
+      button.disabled = Boolean(state.loading && state.loading.model !== m);
+      button.setAttribute("aria-pressed", String(state.selected === m));
+    }
     const tag = !usable ? "" : loaded ? "Running" : saved?.complete ? "Saved" : saved ? `Partly saved, ${fmtShort(saved.bytes)}` : "";
     button.innerHTML = `${slab(m.downloadBytes)}<span class="model-text"><span class="model-name"></span><span class="model-use"></span><span class="model-meta"></span></span>`;
     button.querySelector(".model-name").textContent = m.name;
     button.querySelector(".model-use").textContent = m.use;
     const meta = button.querySelector(".model-meta");
-    meta.textContent = `${usable && m.status === "ready" ? "" : "about "}${fmtShort(m.downloadBytes)} download · ${fmtShort(m.gpuBytes)} memory`;
+    const column = (label, value) => {
+      const cell = document.createElement("span");
+      cell.append(Object.assign(document.createElement("span"), { className: "meta-label", textContent: label }), " ", value);
+      return cell;
+    };
+    meta.append(
+      column("Download", `${usable && m.status === "ready" ? "" : "about "}${fmtShort(m.downloadBytes)}`), " ",
+      column("GPU memory", `about ${fmtShort(m.gpuBytes)}`),
+    );
     if (tag) {
       const chip = document.createElement("span");
       chip.className = "chip";
       chip.textContent = tag;
-      meta.append(" ", chip);
+      meta.after(chip);
     }
-    button.addEventListener("click", () => select(m));
+    if (usable) button.addEventListener("click", () => select(m));
     li.append(button);
     if (!usable) button.querySelector(".model-use").remove();
     if (saved) {
@@ -191,7 +202,7 @@ function renderShelf() {
   if (soon >= 0) {
     const head = document.createElement("li");
     head.className = "soon-head";
-    head.textContent = "Coming soon: not checked here yet";
+    head.textContent = "Coming soon. Not available to download yet.";
     list.children[soon].before(head);
   }
   if (keep) list.querySelector(`[data-key="${keep}"]`)?.focus();
@@ -210,15 +221,20 @@ function fact(label, value) {
   return div;
 }
 
+// The block on the stage: one plate per model layer, filled by the bytes that have really arrived.
 function renderArt() {
   const m = state.selected;
   const load = state.loading;
   const saved = savedFor(m);
-  const fraction = load ? (load.total ? load.bytes / load.total : 0) : saved ? (saved.complete ? 1 : saved.bytes / m.downloadBytes) : 0;
-  const key = `${m.id}:${fraction.toFixed(2)}`;
-  if ($("stage-art").dataset.key === key) return;
-  $("stage-art").dataset.key = key;
-  $("stage-art").innerHTML = slab(m.downloadBytes, fraction, { large: true });
+  const host = $("stage-art");
+  if (host.dataset.key !== m.id) {
+    host.dataset.key = m.id;
+    host.innerHTML = stackSlab(m.downloadBytes, m.layers);
+  }
+  const arrived = load && (load.stage === "gpu" || load.stage === "tokenizer") ? 1
+    : load ? (load.total ? load.bytes / load.total : 0)
+    : saved ? (saved.complete ? 1 : saved.bytes / m.downloadBytes) : 0;
+  fillStack(host.firstElementChild, arrived);
 }
 
 function renderStage() {
@@ -281,6 +297,7 @@ function renderStage() {
 const otherModel = () => Boolean(state.engine) && state.selected !== state.engineModel;
 
 function renderControls() {
+  $("core").hidden = !state.engine;
   const ready = Boolean(state.engine) && !state.generating && !otherModel();
   $("send").disabled = !ready;
   $("send").hidden = Boolean(state.generating);
@@ -373,7 +390,8 @@ async function startLoad(model, { save = true, auto = false } = {}) {
     if (state.loading) return;
   }
   dropEngine();
-  const load = { model, ctrl: new AbortController(), bytes: saved?.bytes || 0, total: model.downloadBytes, samples: [], stage: "wasm" };
+  // A saved copy is read again from the start, so the meter and the block count it from zero.
+  const load = { model, ctrl: new AbortController(), bytes: complete ? 0 : saved?.bytes || 0, total: model.downloadBytes, samples: [], stage: "wasm" };
   state.loading = load;
   $("load-stage").textContent = "Starting the engine";
   $("load-numbers").textContent = "";
@@ -532,7 +550,13 @@ function renderEmpty() {
   h.textContent = "Ready. Ask it something.";
   const p = document.createElement("p");
   p.textContent = "It runs on this device, so it keeps working however many times you ask. It is a small model: check anything that matters.";
-  empty.append(h, p, examples());
+  const art = document.createElement("div");
+  art.className = "empty-art";
+  art.setAttribute("aria-hidden", "true");
+  art.innerHTML = stackSlab(state.engineModel.downloadBytes, state.engineModel.layers);
+  fillStack(art.firstElementChild, 1);
+  art.firstElementChild.classList.add("settled");
+  empty.append(art, h, p, examples());
   list.replaceChildren(empty);
 }
 
@@ -576,17 +600,31 @@ $("transcript").addEventListener("scroll", () => { $("jump").hidden = atBottom()
 $("jump").addEventListener("click", () => { toBottom(); $("transcript").focus({ preventScroll: true }); });
 
 // ------------------------------------------------------------------ the pulse trace: one spike per token
-let beats = [];
-function trace(interval) {
-  if (interval === null) beats = [];
-  else beats.push(Math.max(0.12, Math.min(1, 18 / Math.max(interval, 1))));
-  beats = beats.slice(-16);
+// Tokens only add to a list here. Drawing waits for the next paint, so it never holds up generation.
+let beats = [], traceFrame = 0, lastBeat = 0;
+const moving = () => root.dataset.motion !== "off" && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+$("core").innerHTML = coreMark() + coreMark();
+
+function drawTrace() {
+  traceFrame = 0;
   let d = `M0 13H${96 - beats.length * 6}`;
   for (const [i, v] of beats.entries()) {
     const x = 96 - (beats.length - i) * 6;
     d += `H${x + 2}L${x + 3} ${f1(13 - v * 12)}L${x + 4} 15L${x + 5} 13H${x + 6}`;
   }
   $("trace").firstElementChild.setAttribute("d", d);
+  // The block in the status bar beats while tokens arrive: at most three times a second.
+  const now = performance.now();
+  if (beats.length && moving() && now - lastBeat > 340) {
+    lastBeat = now;
+    $("core").lastElementChild.animate([{ opacity: 1, transform: "translateY(-2px)" }, { opacity: 0, transform: "none" }], { duration: 320, easing: "ease-out" });
+  }
+}
+function trace(interval) {
+  if (interval === null) beats = [];
+  else beats.push(Math.max(0.12, Math.min(1, 18 / Math.max(interval, 1))));
+  beats = beats.slice(-16);
+  if (!traceFrame) traceFrame = requestAnimationFrame(drawTrace);
 }
 const f1 = (n) => Math.round(n * 10) / 10;
 
@@ -641,6 +679,7 @@ async function answer() {
           first = now;
           $("s-ttft").textContent = fmtMs(now - start);
           $("run-note").textContent = "Writing…";
+          trace(60);
         } else {
           trace(now - previous);
           if (now > first) $("s-tps").textContent = ((count - 1) / ((now - first) / 1000)).toFixed(1);
@@ -854,7 +893,7 @@ $("licence-table").querySelector("tbody").replaceChildren(...MODELS.map((m) => {
   a.textContent = m.name;
   name.append(a);
   const status = document.createElement("td");
-  status.textContent = m.status === "ready" ? "Checked" : "Coming soon";
+  status.textContent = m.status === "ready" ? "Available" : "Coming soon";
   const licence = document.createElement("td");
   const l = document.createElement("a");
   l.href = m.licenceUrl;
@@ -863,6 +902,13 @@ $("licence-table").querySelector("tbody").replaceChildren(...MODELS.map((m) => {
   tr.append(name, status, licence);
   return tr;
 }));
+
+// Links into the repository stay hidden until it is public.
+for (const node of document.querySelectorAll("[data-source]")) {
+  node.hidden = !SOURCE_URL;
+  if (SOURCE_URL && node.tagName === "A") node.href = SOURCE_URL + node.dataset.source;
+}
+for (const node of document.querySelectorAll("[data-no-source]")) node.hidden = Boolean(SOURCE_URL);
 
 $("copy-snippet").addEventListener("click", (e) => copyText($("snippet").textContent, e.currentTarget));
 $("copy-agents").addEventListener("click", async (e) => {

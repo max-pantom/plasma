@@ -29,6 +29,9 @@ for asset in index.html style.css boot.js app.js models.js markdown.js figures.j
   cp "demo-pulse/$asset" "$DIST/"
 done
 cp demo-pulse/src/icons.js "$DIST/src/"
+# The repository link is added only once SOURCE_URL in models.js names a public one.
+SOURCE_URL=$(sed -n 's/^export const SOURCE_URL = "\(.*\)";.*/\1/p' demo-pulse/models.js)
+[ -z "$SOURCE_URL" ] || printf '\nSource: %s\n' "$SOURCE_URL" >> "$DIST/llms.txt"
 # Self-hosted Geist Sans and Commit Mono (SIL OFL), with their licences.
 cp demo-pulse/fonts/*.woff2 demo-pulse/fonts/LICENSE-*.txt "$DIST/fonts/"
 
