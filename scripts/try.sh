@@ -9,7 +9,7 @@ BAD=$(git diff --name-status --no-renames "$LOCK" -- bench tests/locked | grep -
 BADW=$(git status --porcelain -- bench tests/locked | grep -v '^??' || true)
 [ -z "$BAD$BADW" ] || { echo "LOCK CHANGED:"; echo "$BAD$BADW"; exit 3; }
 sh scripts/wish-lock-check.sh --base "$LOCK" || { echo "LOCK CHECK FAILED"; exit 3; }
-blood build plasma_tok.main -o build/plasma-tok 2>&1 | grep -v "^ok" ; 
+blood build plasma_tok_cli.main -o build/plasma-tok 2>&1 | grep -v "^ok" ; 
 PY=data/venv/bin/python
 $PY tests/locked/test_golden.py 2>&1 | tail -1
 PLASMA_DIFF_N=${DIFF_N:-2000} $PY tests/locked/test_differential.py 2>&1 | tail -1

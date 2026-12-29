@@ -45,7 +45,7 @@ if [ $yes = 0 ]; then
   fi
 fi
 
-[ -x build/plasma-tok ] || { mkdir -p build; blood build plasma_tok.main -o build/plasma-tok; }
+[ -x build/plasma-tok ] || { mkdir -p build; blood build plasma_tok_cli.main -o build/plasma-tok; }
 echo "== 1/4 corpus (skips what is already downloaded)"
 python3 -I scripts/wordtable/fetch_corpus.py
 echo "== 2/4 piece counts"

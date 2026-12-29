@@ -1,4 +1,4 @@
-namespace plasma_tok
+namespace plasma_tok_cli
 
 const VERSION: str = "plasma-tok 0.1.0 (Blood 0.0.23)"
 const USAGE: str = "usage: plasma-tok <encode|decode|count|bench|inspect|batch> --vocab FILE [options] [FILE|-]\n  encode  [--special allow|text|deny] [--no-add-special] [--json] [FILE|-]   print token ids\n  decode  [FILE|-]                                                  ids (text) -> bytes\n  count   [--special ..] [FILE|-]                                   print the token count\n  inspect                                                           describe the vocabulary\n  bench   --input FILE --mode throughput|latency|load|allocs [--threads N] [--repeat N] [--warmup N] [--limit-bytes N] --json\n  batch   [--op encode|decode] [--threads N] [--special ..]         length-framed docs on stdin/stdout"
@@ -15,9 +15,9 @@ fn flag_value(args: Vec<str>, name: str) -> Option<str> {
     .None
 }
 
-fn flag_u64(args: Vec<str>, name: str, fallback: u64) -> u64 fails { LoadError } {
+fn flag_u64(args: Vec<str>, name: str, fallback: u64) -> u64 fails { plasma_tok.LoadError } {
     let .Some(s) = flag_value(args, name) else { return fallback }
-    try { std.num.parse_u64(s)? } catch { _ => { fail load_error("plasma-tok: $name needs a non-negative integer, got '$s'") } }
+    try { std.num.parse_u64(s)? } catch { _ => { fail plasma_tok.load_error("plasma-tok: $name needs a non-negative integer, got '$s'") } }
 }
 
 /// The first operand that is not a flag or a flag's value.
@@ -32,23 +32,23 @@ fn operand(args: Vec<str>) -> Option<str> {
     .None
 }
 
-fn parse_special(args: Vec<str>, fallback: u8) -> u8 fails { LoadError } {
+fn parse_special(args: Vec<str>, fallback: u8) -> u8 fails { plasma_tok.LoadError } {
     let .Some(s) = flag_value(args, "--special") else { return fallback }
-    if s == "allow" { return SPECIAL_ALLOW }
-    if s == "text" { return SPECIAL_TEXT }
-    if s == "deny" { return SPECIAL_DENY }
-    fail load_error("plasma-tok: --special must be allow, text or deny, got '$s'")
+    if s == "allow" { return plasma_tok.SPECIAL_ALLOW }
+    if s == "text" { return plasma_tok.SPECIAL_TEXT }
+    if s == "deny" { return plasma_tok.SPECIAL_DENY }
+    fail plasma_tok.load_error("plasma-tok: --special must be allow, text or deny, got '$s'")
 }
 
 /// Encode options for the CLI: the tokenizer's defaults, then `--special` and `--no-add-special`.
-fn encode_options(t: Tok, args: Vec<str>) -> Options fails { LoadError } {
-    let o: Options = Options.default(t)
+fn encode_options(t: plasma_tok.Tok, args: Vec<str>) -> plasma_tok.Options fails { plasma_tok.LoadError } {
+    let o: plasma_tok.Options = plasma_tok.Options.default(t)
     o.special = parse_special(args, o.special)?
     if has_flag(args, "--no-add-special") { o.add_special = false }
     o
 }
 
-fn load_vocab(path: str) -> Tokenizer needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError, LoadError } {
+fn load_vocab(path: str) -> plasma_tok.Tokenizer needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError, plasma_tok.LoadError } {
     let l: Loaded = read_vocab(path)?
     attach_table(mut l.t, l.sha.view_of(), false)?
     l.t
@@ -67,39 +67,39 @@ fn rd_u32(d: [u8], at: u64) -> u32 {
 }
 
 /// Parses `u32le count, (u32le len, bytes)*` into doc end offsets over a flat copy of the payloads.
-fn parse_frames(d: [u8], mut flat: Vec<u8>, mut ends: Vec<u64>) fails { LoadError } {
-    if d.len() < 4 { fail load_error("plasma-tok: batch input is too short") }
+fn parse_frames(d: [u8], mut flat: Vec<u8>, mut ends: Vec<u64>) fails { plasma_tok.LoadError } {
+    if d.len() < 4 { fail plasma_tok.load_error("plasma-tok: batch input is too short") }
     let n: u64 = rd_u32(d, 0).to_u64()
     let at: u64 = 4
     for i in 0..n {
-        if at + 4 > d.len() { fail load_error("plasma-tok: truncated batch input") }
+        if at + 4 > d.len() { fail plasma_tok.load_error("plasma-tok: truncated batch input") }
         let l: u64 = rd_u32(d, at).to_u64()
         at += 4
-        if at + l > d.len() { fail load_error("plasma-tok: truncated batch input") }
+        if at + l > d.len() { fail plasma_tok.load_error("plasma-tok: truncated batch input") }
         for k in 0..l { flat.push(d[at + k]) }
         at += l
         ends.push(flat.len())
     }
 }
 
-fn run_batch(t: Tok, args: Vec<str>) needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, LoadError } {
+fn run_batch(t: plasma_tok.Tok, args: Vec<str>) needs { std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, plasma_tok.LoadError } {
     let input: std.bytes.Bytes = std.sys.Stdio.read_all_bytes(std.u64.MAX)?
     let op: str = flag_value(args, "--op") ?? "encode"
     let threads: u64 = flag_u64(args, "--threads", 1)?
     let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(input.len() * 2 + 16)
     if op == "decode" {
         let d: [u8] = input.view_of()
-        if d.len() < 4 { fail load_error("plasma-tok: batch input is too short") }
+        if d.len() < 4 { fail plasma_tok.load_error("plasma-tok: batch input is too short") }
         let n: u64 = rd_u32(d, 0).to_u64()
         out.push_u32_le(n.to_u32())
         let at: u64 = 4
         let ids: Vec<u32> = []
         let bytes: Vec<u8> = []
         for i in 0..n {
-            if at + 4 > d.len() { fail load_error("plasma-tok: truncated batch input") }
+            if at + 4 > d.len() { fail plasma_tok.load_error("plasma-tok: truncated batch input") }
             let l: u64 = rd_u32(d, at).to_u64()
             at += 4
-            if at + l > d.len() || l % 4 != 0 { fail load_error("plasma-tok: bad decode document") }
+            if at + l > d.len() || l % 4 != 0 { fail plasma_tok.load_error("plasma-tok: bad decode document") }
             ids.clear()
             bytes.clear()
             for k in 0..l / 4 { ids.push(rd_u32(d, at + 4 * k)) }
@@ -112,8 +112,8 @@ fn run_batch(t: Tok, args: Vec<str>) needs { std.sys.Stdio, std.tasks.Tasks } fa
         let flat: Vec<u8> = []
         let ends: Vec<u64> = []
         parse_frames(input.view_of(), mut flat, mut ends)?
-        let o: Options = encode_options(t, args)?
-        let b: Batch = t.encode_batch(flat.view_of(), ends.view_of(), o, threads)?
+        let o: plasma_tok.Options = encode_options(t, args)?
+        let b: plasma_tok.Batch = t.encode_batch(flat.view_of(), ends.view_of(), o, threads)?
         out.push_u32_le(ends.len().to_u32())
         let prev: u64 = 0
         for i in 0..b.ends.len() {
@@ -123,14 +123,14 @@ fn run_batch(t: Tok, args: Vec<str>) needs { std.sys.Stdio, std.tasks.Tasks } fa
             prev = e
         }
     } else {
-        fail load_error("plasma-tok: --op must be encode or decode, got '$op'")
+        fail plasma_tok.load_error("plasma-tok: --op must be encode or decode, got '$op'")
     }
     std.sys.Stdio.write_out(out.view_of())?
 }
 
-fn run_encode(t: Tok, args: Vec<str>, count_only: bool) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, LoadError } {
+fn run_encode(t: plasma_tok.Tok, args: Vec<str>, count_only: bool) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, plasma_tok.LoadError } {
     let input: std.bytes.Bytes = read_input(args)?
-    let o: Options = encode_options(t, args)?
+    let o: plasma_tok.Options = encode_options(t, args)?
     let ids: Vec<u32> = t.encode(input.view_of(), o)?
     let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(ids.len() * 7 + 16)
     if count_only { out.push_u64(ids.len()) } else if has_flag(args, "--json") {
@@ -150,7 +150,7 @@ fn run_encode(t: Tok, args: Vec<str>, count_only: bool) needs { std.sys.Fs, std.
     std.sys.Stdio.write_out(out.view_of())?
 }
 
-fn run_decode(t: Tok, args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, LoadError } {
+fn run_decode(t: plasma_tok.Tok, args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, plasma_tok.LoadError } {
     let input: std.bytes.Bytes = read_input(args)?
     let d: [u8] = input.view_of()
     let ids: Vec<u32> = []
@@ -163,12 +163,12 @@ fn run_decode(t: Tok, args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails 
             if !have { tok_start = i }
             let dig: u64 = (c - '0').to_u64()
             // ids are u32: reject anything above 4294967295 before the u64 accumulator can wrap or silently truncate
-            if cur > 429496729 || (cur == 429496729 && dig > 5) { fail load_error("plasma-tok: token id starting at byte $tok_start is above 4294967295 (ids are u32)") }
+            if cur > 429496729 || (cur == 429496729 && dig > 5) { fail plasma_tok.load_error("plasma-tok: token id starting at byte $tok_start is above 4294967295 (ids are u32)") }
             cur = cur * 10 + dig
             have = true
         }
         else if c == ' ' || c == '\n' || c == '\r' || c == '\t' || c == ',' { if have { ids.push(cur.to_u32()); cur = 0; have = false } }
-        else { fail load_error("plasma-tok: decode input must be whitespace-separated non-negative integer token ids (bad byte at offset $i)") }
+        else { fail plasma_tok.load_error("plasma-tok: decode input must be whitespace-separated non-negative integer token ids (bad byte at offset $i)") }
     }
     if have { ids.push(cur.to_u32()) }
     let out: Vec<u8> = []
@@ -176,9 +176,9 @@ fn run_decode(t: Tok, args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails 
     std.sys.Stdio.write_out(out.view_of())?
 }
 
-fn run_inspect(t: Tokenizer, path: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
-    let v: Vocab = t.vocab
-    let o: str = "vocabulary: ${t.name}\ntokens: ${v.ntokens}\nmerge pairs: ${v.pcount}\nmax token id: ${v.tlen.len() - 1}\nspecial tokens (added): ${t.sp_all.ids.len()}\nspecial tokens matched in text mode: ${t.sp_text.ids.len()}\nprefix ids: ${t.prefix.len()}\nnormalizer NFC: ${t.nfc}\nignore_merges / direct token lookup: ${t.shortcut}\ndefault special handling: ${if t.default_special == SPECIAL_ALLOW { "allow" } else { "deny" }}\n"
+fn run_inspect(t: plasma_tok.Tokenizer, path: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let v: plasma_tok.Vocab = t.vocab
+    let o: str = "vocabulary: ${t.name}\ntokens: ${v.ntokens}\nmerge pairs: ${v.pcount}\nmax token id: ${v.tlen.len() - 1}\nspecial tokens (added): ${t.sp_all.ids.len()}\nspecial tokens matched in text mode: ${t.sp_text.ids.len()}\nprefix ids: ${t.prefix.len()}\nnormalizer NFC: ${t.nfc}\nignore_merges / direct token lookup: ${t.shortcut}\ndefault special handling: ${if t.default_special == plasma_tok.SPECIAL_ALLOW { "allow" } else { "deny" }}\n"
     std.sys.Stdio.write_out(std.bytes.of_str(o).view_of())?
 }
 
@@ -191,14 +191,14 @@ fn median(v: Vec<u64>) -> u64 {
 
 fn secs(ns: u64) -> f64 { ns.to_f64() / 1000000000.0 }
 
-fn run_bench(t: Tok, vocab_path: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, LoadError } {
+fn run_bench(t: plasma_tok.Tok, vocab_path: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, plasma_tok.LoadError } {
     let mode: str = flag_value(args, "--mode") ?? "throughput"
     let repeat: u64 = flag_u64(args, "--repeat", 5)?
     let warmup: u64 = flag_u64(args, "--warmup", 1)?
     let threads: u64 = flag_u64(args, "--threads", 1)?
     let path: str = flag_value(args, "--input") ?? ""
     // like the rival harness: tiktoken is run as encode_ordinary, so special-token matching is off for .tiktoken vocabularies
-    let o: Options = Options { special: parse_special(args, if t.default_special == SPECIAL_DENY { SPECIAL_TEXT } else { t.default_special })?, add_special: true }
+    let o: plasma_tok.Options = plasma_tok.Options { special: parse_special(args, if t.default_special == plasma_tok.SPECIAL_DENY { plasma_tok.SPECIAL_TEXT } else { t.default_special })?, add_special: true }
     let out: str = ""
     if mode == "throughput" {
         let limit: u64 = flag_u64(args, "--limit-bytes", 0)?
@@ -232,7 +232,7 @@ fn run_bench(t: Tok, vocab_path: str, args: Vec<str>) needs { std.sys.Fs, std.sy
                 let rel: Vec<u64> = Vec.with_capacity<u64>(b1 - b0)
                 for k in b0..b1 { rel.push(ends[k] - base) }
                 let t0: u64 = std.perf.now_ns()
-                let res: Batch = t.encode_batch(data[base..ends[b1 - 1]], rel.view_of(), o, threads)?
+                let res: plasma_tok.Batch = t.encode_batch(data[base..ends[b1 - 1]], rel.view_of(), o, threads)?
                 ns += std.perf.now_ns() - t0
                 total += res.ids.len()
                 b0 = b1
@@ -259,7 +259,7 @@ fn run_bench(t: Tok, vocab_path: str, args: Vec<str>) needs { std.sys.Fs, std.sy
             at += 4 + l
         }
         let ids: Vec<u32> = Vec.with_capacity<u32>(4096)
-        let s: Scratch = Scratch.with_cache()
+        let s: plasma_tok.Scratch = plasma_tok.Scratch.with_cache()
         for i in 0..n { ids.clear(); t.encode_into(d[starts[i]..starts[i] + lens[i]], o, mut ids, mut s)? }
         let lat: Vec<u64> = []
         for r in 0..repeat {
@@ -282,7 +282,7 @@ fn run_bench(t: Tok, vocab_path: str, args: Vec<str>) needs { std.sys.Fs, std.sy
             let t0: u64 = std.perf.now_ns()
             let im: Image = load_image(vocab_path)?
             compiled = im.compiled
-            let _tk: Tok = Tok.from_packed(im.p)?
+            let _tk: plasma_tok.Tok = plasma_tok.Tok.from_packed(im.p)?
             let dt: u64 = std.perf.now_ns() - t0
             if r >= warmup { runs.push(dt) }
         }
@@ -294,7 +294,7 @@ fn run_bench(t: Tok, vocab_path: str, args: Vec<str>) needs { std.sys.Fs, std.sy
         let d: [u8] = all.view_of()
         let n: u64 = rd_u32(d, 0).to_u64()
         let ids: Vec<u32> = Vec.with_capacity<u32>(4096)
-        let s: Scratch = Scratch.with_cache()
+        let s: plasma_tok.Scratch = plasma_tok.Scratch.with_cache()
         let starts: Vec<u64> = []
         let lens: Vec<u64> = []
         let at: u64 = 4
@@ -305,12 +305,12 @@ fn run_bench(t: Tok, vocab_path: str, args: Vec<str>) needs { std.sys.Fs, std.sy
         let a1: u64 = std.perf.heap_allocs()
         out = "{\"allocs_per_call\": ${(a1 - a0).to_f64() / n.to_f64()}, \"buffer_copies_per_call\": 0}"
     } else {
-        fail load_error("plasma-tok: --mode must be throughput, latency, load or allocs, got '$mode'")
+        fail plasma_tok.load_error("plasma-tok: --mode must be throughput, latency, load or allocs, got '$mode'")
     }
     std.sys.Stdio.write_out(std.bytes.of_str("$out\n").view_of())?
 }
 
-pub fn run() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, LoadError } {
+pub fn run() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, plasma_tok.LoadError } {
     let args: Vec<str> = std.os.args()
     if args.len() == 0 || args[0] == "--help" || args[0] == "-h" {
         std.sys.Stdio.eprintln(USAGE)
@@ -322,11 +322,11 @@ pub fn run() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tas
         return 0
     }
     let known: bool = cmd == "mktable" || cmd == "splitcheck" || cmd == "compile" || cmd == "check-image" || cmd == "verify-table" || cmd == "tablestats" || cmd == "encode" || cmd == "decode" || cmd == "count" || cmd == "bench" || cmd == "inspect" || cmd == "batch"
-    if !known { fail load_error("plasma-tok: unknown command '$cmd'\n$USAGE") }
+    if !known { fail plasma_tok.load_error("plasma-tok: unknown command '$cmd'\n$USAGE") }
     let vp: str = flag_value(args, "--vocab") ?? ""
-    if vp == "" { fail load_error("plasma-tok: --vocab FILE is required (a tokenizer.json or a .tiktoken file)") }
+    if vp == "" { fail plasma_tok.load_error("plasma-tok: --vocab FILE is required (a tokenizer.json or a .tiktoken file)") }
     let fmt: str = flag_value(args, "--format") ?? ""
-    if fmt != "" && fmt != "tokenizer.json" && fmt != "tiktoken" { fail load_error("plasma-tok: --format must be tokenizer.json or tiktoken, got '$fmt'") }
+    if fmt != "" && fmt != "tokenizer.json" && fmt != "tiktoken" { fail plasma_tok.load_error("plasma-tok: --format must be tokenizer.json or tiktoken, got '$fmt'") }
     if cmd == "mktable" {
         let l: Loaded = read_vocab(vp)?
         let pieces: str = flag_value(args, "--pieces") ?? ""
@@ -350,14 +350,14 @@ pub fn run() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tas
     if cmd == "inspect" { run_inspect(load_vocab(vp)?, vp)?; return 0 }
     let im: Image = load_image(vp)?
     if cmd == "splitcheck" {
-        let t3: Tok = Tok.from_packed(im.p)?
+        let t3: plasma_tok.Tok = plasma_tok.Tok.from_packed(im.p)?
         let data: Vec<u8> = if (flag_value(args, "--input")) is .Some(f) { std.sys.Fs.read(f)? } else { [] }
         let rep: str = run_splitcheck(t3, data.view_of(), flag_u64(args, "--random", 0)?, flag_u64(args, "--seed", 1)?)
         std.sys.Stdio.write_out(std.bytes.of_str("$rep\n").view_of())?
         return if rep.contains("\"mismatching_documents\": 0,") { 0 } else { 1 }
     }
     if cmd == "verify-table" || cmd == "tablestats" {
-        let t2: Tok = Tok.from_packed(im.p)?
+        let t2: plasma_tok.Tok = plasma_tok.Tok.from_packed(im.p)?
         if cmd == "verify-table" {
             let rep: str = run_verify(t2)?
             std.sys.Stdio.write_out(std.bytes.of_str("$rep\n").view_of())?
@@ -372,7 +372,7 @@ pub fn run() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.tasks.Tas
         std.sys.Stdio.write_out(std.bytes.of_str("$rep\n").view_of())?
         return 0
     }
-    let t: Tok = Tok.from_packed(im.p)?
+    let t: plasma_tok.Tok = plasma_tok.Tok.from_packed(im.p)?
     if (std.sys.Env.var_non_empty("PLASMA_NO_BLOCK")) is .Some(_) { t.block = false }
     if cmd == "encode" { run_encode(t, args, false)? }
     else if cmd == "count" { run_encode(t, args, true)? }
@@ -386,7 +386,7 @@ pub fn main() -> u8 {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         try { run()? } catch {
             std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("plasma-tok: cannot read or write '$path'"); 1 }
-            LoadError { msg } => { std.sys.Stdio.eprintln(msg); 1 }
+            plasma_tok.LoadError { msg } => { std.sys.Stdio.eprintln(msg); 1 }
         }
     }
 }

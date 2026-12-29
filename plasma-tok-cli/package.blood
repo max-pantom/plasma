@@ -1,0 +1,6 @@
+Package {
+    name: "plasma_tok_cli"
+    version: "0.1.0"
+    entry: "plasma_tok_cli.main"
+    deps: [Dep { name: "plasma_tok", source: .Path { path: "../plasma-tok" } }]
+}
