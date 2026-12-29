@@ -37,15 +37,22 @@ export interface ModelInfo {
   licenceUrl: string;
 }
 
+export type ModelSource = string | URL | Blob;
+export type SupportedQuant = "Q4_0" | "Q8_0" | "F16" | "BF16" | "F32";
+
 export interface LoadOptions {
   signal?: AbortSignal;
   onProgress?: (progress: LoadProgress) => void;
   /** true runs the engine in a module Web Worker; or pass your own Worker running the package's worker.js. */
   worker?: boolean | Worker;
-  /** Required for a model loaded by URL. true when the GGUF has no separate output.weight tensor. */
+  /** Skip downloading a separate output.weight tensor when true. Defaults to the catalog setting, or false for custom URLs/files. */
   tiedOutput?: boolean;
-  /** Tokens of context (prompt plus answer). Default: the model's, 4096 for a URL. */
+  /** Tokens of context (prompt plus answer). Default: the model's, 4096 for a custom URL/file. */
   contextLength?: number;
+  /** Optional Hugging Face access token for gated or private models. Attached to live requests only; never stored. */
+  hfToken?: string;
+  /** Preferred weight format when resolving a Hugging Face repo (e.g. "Q4_0" or "Q8_0"). */
+  preferQuant?: SupportedQuant;
   assets?: Assets;
 }
 
@@ -53,6 +60,8 @@ export interface CheckOptions {
   signal?: AbortSignal;
   tiedOutput?: boolean;
   contextLength?: number;
+  hfToken?: string;
+  preferQuant?: SupportedQuant;
   assets?: Assets;
 }
 
@@ -61,12 +70,15 @@ export type CheckReason = "no-webgpu" | "gpu-limits" | "storage" | "unsupported-
 export interface CheckResult {
   ok: boolean;
   reason: CheckReason | null;
+  detail: string | null;
   name: string;
   contextLength: number;
   downloadBytes: number;
   gpuBytes: number;
   cachedBytes: number;
   storageFree: number | null;
+  maxBufferSize: number | null;
+  maxStorageBufferBindingSize: number | null;
 }
 
 export interface SavedModel {
@@ -130,6 +142,8 @@ export interface Chat {
   /** A copy of the conversation so far, including the system message. */
   readonly messages: Message[];
   send(text: string, options?: Omit<GenerateOptions, "system">): Stream;
+  /** Same as send(): returns an async iterable Stream of text pieces. */
+  stream(text: string, options?: Omit<GenerateOptions, "system">): Stream;
   reset(): void;
 }
 
@@ -152,10 +166,10 @@ export interface PulseModel {
 export declare const DEFAULT_MODEL: "qwen2.5-0.5b";
 export declare function supported(): boolean;
 export declare function models(): ModelInfo[];
-export declare function load(model?: string | URL, options?: LoadOptions): Promise<PulseModel>;
-export declare function checkModel(model?: string | URL, options?: CheckOptions): Promise<CheckResult>;
+export declare function load(model?: ModelSource, options?: LoadOptions): Promise<PulseModel>;
+export declare function checkModel(model?: ModelSource, options?: CheckOptions): Promise<CheckResult>;
 export declare function listSavedModels(): Promise<SavedModel[]>;
-export declare function deleteSavedModel(model: string | URL): Promise<boolean>;
+export declare function deleteSavedModel(model: ModelSource, options?: Pick<CheckOptions, "hfToken" | "preferQuant" | "signal">): Promise<boolean>;
 
 export declare const Pulse: {
   readonly DEFAULT_MODEL: typeof DEFAULT_MODEL;

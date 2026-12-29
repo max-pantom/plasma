@@ -31,7 +31,7 @@ export interface VocabularyInfo {
   licence: string;
 }
 
-export type VocabularySource = "gpt2" | "qwen2.5" | "cl100k" | "o200k" | (string & {}) | URL | Response | ArrayBuffer | ArrayBufferView;
+export type VocabularySource = "gpt2" | "qwen2.5" | "cl100k" | "o200k" | "gpt-4o" | "gpt-4" | "gpt-3.5" | (string & {}) | URL | Response | ArrayBuffer | ArrayBufferView;
 
 export declare function load(source: VocabularySource, options?: CellOptions): Promise<Tokenizer>;
 export declare const Cell: { load: typeof load; vocabularies(): VocabularyInfo[] };

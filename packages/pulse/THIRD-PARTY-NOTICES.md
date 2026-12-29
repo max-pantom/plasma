@@ -1,6 +1,6 @@
 # Third-party notices: @primitive8/pulse
 
-This package's own code is licensed "MIT OR Apache-2.0" (see LICENSE-MIT and LICENSE-APACHE). It also ships the following files that are not Primitive 8's work.
+This package's own code is licensed under MIT (see LICENSE). It also ships the following files that are not Primitive 8's work.
 
 ## Qwen 2.5 tokenizer (`dist/qwen2.5.tokenizer.json`)
 
@@ -8,7 +8,7 @@ This package's own code is licensed "MIT OR Apache-2.0" (see LICENSE-MIT and LIC
 - Source: https://huggingface.co/Qwen/Qwen2.5-0.5B/resolve/060db6499f32faf8b98477b0a26969ef7d8b9987/tokenizer.json
 - SHA-256: `c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539`
 - Copyright: Alibaba Cloud (the Qwen team)
-- Licence: Apache License 2.0. The full text is in LICENSE-APACHE.
+- License: Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
 
 The model weights are not part of this package. They are downloaded from Hugging Face when a model is loaded; Qwen2.5-0.5B-Instruct is Apache-2.0 (https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF).
 

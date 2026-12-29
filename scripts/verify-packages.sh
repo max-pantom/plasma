@@ -30,19 +30,24 @@ step() { printf '\n== %s\n' "$*"; }
 sha256() { shasum -a 256 "$1" | cut -d' ' -f1; }
 
 step "build and pack, twice, and compare (reproducibility)"
-scripts/build-packages.sh | tee /tmp/verify-packages-build.$$ | tail -2
+scripts/build-packages.sh | tee /tmp/verify-packages-build.$$ | tail -3
 cp build/packages/primitive8-pulse-0.1.0.tgz build/packages/first-pulse.tgz.keep
-cp build/packages/primitive8-cell-0.1.0.tgz build/packages/first-cell.tgz.keep
+cp build/packages/primitive8-cell-1.0.0.tgz build/packages/first-cell.tgz.keep
+cp build/packages/create-pulse-0.1.0.tgz build/packages/first-create.tgz.keep
 scripts/build-packages.sh >/dev/null
 cmp build/packages/primitive8-pulse-0.1.0.tgz build/packages/first-pulse.tgz.keep
-cmp build/packages/primitive8-cell-0.1.0.tgz build/packages/first-cell.tgz.keep
+cmp build/packages/primitive8-cell-1.0.0.tgz build/packages/first-cell.tgz.keep
+cmp build/packages/create-pulse-0.1.0.tgz build/packages/first-create.tgz.keep
 rm -f build/packages/*.keep /tmp/verify-packages-build.$$
 echo "second build is byte-identical"
 PULSE_TGZ=$ROOT/build/packages/primitive8-pulse-0.1.0.tgz
-CELL_TGZ=$ROOT/build/packages/primitive8-cell-0.1.0.tgz
-echo "pulse: $(wc -c < "$PULSE_TGZ" | tr -d ' ') bytes packed, $(tar -tzf "$PULSE_TGZ" | wc -l | tr -d ' ') files"
-echo "cell:  $(wc -c < "$CELL_TGZ" | tr -d ' ') bytes packed, $(tar -tzf "$CELL_TGZ" | wc -l | tr -d ' ') files"
-tar -tzf "$PULSE_TGZ" | grep -E "LICENSE|NOTICES|README" ; tar -tzf "$CELL_TGZ" | grep -E "LICENSE|NOTICES|README"
+CELL_TGZ=$ROOT/build/packages/primitive8-cell-1.0.0.tgz
+CREATE_TGZ=$ROOT/build/packages/create-pulse-0.1.0.tgz
+echo "pulse:  $(wc -c < "$PULSE_TGZ" | tr -d ' ') bytes packed, $(tar -tzf "$PULSE_TGZ" | wc -l | tr -d ' ') files"
+echo "cell:   $(wc -c < "$CELL_TGZ" | tr -d ' ') bytes packed, $(tar -tzf "$CELL_TGZ" | wc -l | tr -d ' ') files"
+echo "create: $(wc -c < "$CREATE_TGZ" | tr -d ' ') bytes packed, $(tar -tzf "$CREATE_TGZ" | wc -l | tr -d ' ') files"
+tar -tzf "$PULSE_TGZ" | grep -E "LICENSE|NOTICES|README" ; tar -tzf "$CELL_TGZ" | grep -E "LICENSE|NOTICES|README" ; tar -tzf "$CREATE_TGZ" | grep -E "LICENSE|README|bin.js"
+node --test packages/pulse/test/hf.test.mjs
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/pulse-verify.XXXXXX")
 PIDS=""

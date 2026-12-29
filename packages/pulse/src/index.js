@@ -1,6 +1,7 @@
-// @primitive8/pulse: run a small language model in the browser, on the GPU, with no server.
+// @primitive8/pulse: run a language model in the browser, on the GPU, with no server.
 // This file is the friendly API. The engine itself (engine/pulse-wasm/js/pulse.js) is Pulse's own code, unchanged.
-import { DEFAULT_MODEL, MODELS, resolveModel } from "./models.js";
+import { DEFAULT_MODEL, MODELS, resolveModelSpec } from "./models.js";
+import { formatPulseError } from "./hf.js";
 import { packageAssets } from "./urls.js";
 import { withKernels } from "./assets.js";
 
@@ -76,7 +77,7 @@ async function startWorker(request, spec, assets, { signal, onProgress }) {
       kernels: assets.kernels ?? null,
       options: {
         wasmUrl: assets.wasm, tokenizerUrl: assets.tokenizer, modelUrl: spec.url,
-        tiedOutput: spec.tiedOutput, contextLength: spec.contextLength,
+        tiedOutput: spec.tiedOutput, contextLength: spec.contextLength, headers: spec.headers,
       },
     }, { signal, onProgress });
     return {
@@ -95,7 +96,8 @@ async function startDirect(spec, assets, { signal, onProgress }) {
   const pulse = await loadEngine();
   const engine = await withKernels(assets.kernels, (kernelsUrl) => pulse.load({
     wasmUrl: assets.wasm, tokenizerUrl: assets.tokenizer, kernelsUrl,
-    modelUrl: spec.url, tiedOutput: spec.tiedOutput, contextLength: spec.contextLength, signal, onProgress,
+    modelUrl: spec.url, tiedOutput: spec.tiedOutput, contextLength: spec.contextLength,
+    headers: spec.headers, signal, onProgress,
   }));
   return { info: () => engine.info(), lost: engine.lost, generate: (options) => engine.generate(options), unload: () => engine.unload() };
 }
@@ -213,41 +215,43 @@ function makeModel(backend, spec) {
     chat({ system, ...defaults } = {}) {
       const history = [];
       const all = () => [...(system ? [{ role: "system", content: system }] : []), ...history];
+      function send(text, options = {}) {
+        if (typeof text !== "string" || !text) throw new TypeError("Pulse: chat.send needs a non-empty string");
+        const user = { role: "user", content: text };
+        const before = history.length;
+        history.push(user);
+        const shrink = () => {
+          // Keep the newest message. Drop the oldest user message and the answer to it.
+          if (history.length < 2) return false;
+          history.splice(0, history[1]?.role === "assistant" ? 2 : 1);
+          return history.length > 0 && history[history.length - 1] === user;
+        };
+        let stream;
+        try {
+          stream = generate(all, { ...defaults, ...options }, shrink);
+        } catch (error) {
+          history.length = before;
+          throw error;
+        }
+        const result = stream.result.then(
+          (r) => {
+            if (r.text || r.finishReason !== "abort") history.push({ role: "assistant", content: r.text });
+            else history.pop();
+            return r;
+          },
+          (error) => {
+            const at = history.indexOf(user);
+            if (at >= 0) history.splice(at);
+            throw error;
+          },
+        );
+        result.catch(() => {});
+        return Object.assign(Object.create(stream), { result, text: () => result.then((r) => r.text) });
+      }
       return {
         get messages() { return all().map((m) => ({ ...m })); },
-        send(text, options = {}) {
-          if (typeof text !== "string" || !text) throw new TypeError("Pulse: chat.send needs a non-empty string");
-          const user = { role: "user", content: text };
-          const before = history.length;
-          history.push(user);
-          const shrink = () => {
-            // Keep the newest message. Drop the oldest user message and the answer to it.
-            if (history.length < 2) return false;
-            history.splice(0, history[1]?.role === "assistant" ? 2 : 1);
-            return history.length > 0 && history[history.length - 1] === user;
-          };
-          let stream;
-          try {
-            stream = generate(all, { ...defaults, ...options }, shrink);
-          } catch (error) {
-            history.length = before;
-            throw error;
-          }
-          const result = stream.result.then(
-            (r) => {
-              if (r.text || r.finishReason !== "abort") history.push({ role: "assistant", content: r.text });
-              else history.pop();
-              return r;
-            },
-            (error) => {
-              const at = history.indexOf(user);
-              if (at >= 0) history.splice(at);
-              throw error;
-            },
-          );
-          result.catch(() => {});
-          return Object.assign(Object.create(stream), { result, text: () => result.then((r) => r.text) });
-        },
+        send,
+        stream: send,
         reset() {
           if (busy) throw new Error("Pulse is generating; abort the stream before reset()");
           history.length = 0;
@@ -267,29 +271,43 @@ function makeModel(backend, spec) {
 
 // ---- static API ---------------------------------------------------------------------------------------------------
 
+function rethrowFriendly(error) {
+  if (error?.name === "AbortError" || error instanceof TypeError || error instanceof RangeError) throw error;
+  const friendly = formatPulseError(error);
+  if (friendly !== error?.message) throw new Error(friendly, { cause: error });
+  throw error;
+}
+
 async function load(model, options = {}) {
   const { signal, onProgress, worker = false } = options;
   signal?.throwIfAborted?.();
   if (!supported()) throw new Error("Pulse needs WebGPU, in a secure context (HTTPS or localhost). Check Pulse.supported() first.");
-  const spec = resolveModel(model, options);
+  const spec = await resolveModelSpec(model, options);
   const assets = assetsFrom(options);
   const progress = onProgress && ((p) => onProgress({ ...p, fraction: p.total > 0 ? Math.min(1, p.loaded / p.total) : p.stage === "ready" ? 1 : null }));
   if (worker && typeof Worker === "undefined") throw new Error("Pulse: this environment has no Web Workers");
-  const backend = worker
-    ? await startWorker(worker, spec, assets, { signal, onProgress: progress })
-    : await startDirect(spec, assets, { signal, onProgress: progress });
+  let backend;
+  try {
+    backend = worker
+      ? await startWorker(worker, spec, assets, { signal, onProgress: progress })
+      : await startDirect(spec, assets, { signal, onProgress: progress });
+  } catch (error) {
+    rethrowFriendly(error);
+  }
   if (signal?.aborted) { backend.unload(); throw abortError(); }
   return makeModel(backend, spec);
 }
 
 async function checkModel(model, options = {}) {
-  const spec = resolveModel(model, options);
+  const spec = await resolveModelSpec(model, options);
   const assets = assetsFrom(options);
   const pulse = await loadEngine();
-  return withKernels(assets.kernels, (kernelsUrl) => pulse.checkModel({
+  const res = await withKernels(assets.kernels, (kernelsUrl) => pulse.checkModel({
     modelUrl: spec.url, tiedOutput: spec.tiedOutput, contextLength: spec.contextLength,
-    wasmUrl: assets.wasm, kernelsUrl, signal: options.signal,
+    wasmUrl: assets.wasm, kernelsUrl, headers: spec.headers, signal: options.signal,
   }));
+  if (res.detail) res.detail = formatPulseError(res.detail, { maxGpuBytes: res.maxBufferSize });
+  return res;
 }
 
 async function listSavedModels() {
@@ -298,8 +316,9 @@ async function listSavedModels() {
   return (await pulse.listSavedModels()).map((copy) => ({ ...copy, id: byUrl.get(copy.url) ?? null }));
 }
 
-async function deleteSavedModel(model) {
-  const { url } = resolveModel(model, {}, false);
+async function deleteSavedModel(model, options = {}) {
+  const { url } = await resolveModelSpec(model, options);
+  if (typeof url !== "string") return false;
   return (await loadEngine()).deleteSavedModel(url);
 }
 

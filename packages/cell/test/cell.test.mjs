@@ -26,12 +26,18 @@ for (const name of ["gpt2", "qwen2.5", "cl100k", "o200k"]) {
   });
 }
 
-test("known ids: Qwen 2.5 and GPT-2 on 'Hello, world!'", { skip: !network && "CELL_NETWORK=0" }, async () => {
+test("known ids: Qwen 2.5, GPT-2, and GPT-4o/4 aliases on 'Hello, world!'", { skip: !network && "CELL_NETWORK=0" }, async () => {
   const qwen = await Cell.load("qwen2.5");
   assert.deepEqual(Array.from(qwen.encode("Hello, world!")), [9707, 11, 1879, 0]);
   const gpt2 = await Cell.load("gpt2");
   assert.deepEqual(Array.from(gpt2.encode("Hello, world!")), [15496, 11, 995, 0]);
-  qwen.free(); gpt2.free();
+  const gpt4o = await Cell.load("gpt-4o");
+  const o200k = await Cell.load("o200k");
+  assert.deepEqual(Array.from(gpt4o.encode("Hello, world!")), Array.from(o200k.encode("Hello, world!")));
+  const gpt4 = await Cell.load("gpt-4");
+  const cl100k = await Cell.load("cl100k");
+  assert.deepEqual(Array.from(gpt4.encode("Hello, world!")), Array.from(cl100k.encode("Hello, world!")));
+  qwen.free(); gpt2.free(); gpt4o.free(); o200k.free(); gpt4.free(); cl100k.free();
 });
 
 test("bytes, a Response and a URL give the same ids; special options", { skip: !network && "CELL_NETWORK=0" }, async () => {

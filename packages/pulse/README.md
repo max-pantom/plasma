@@ -13,12 +13,11 @@ if (Pulse.supported()) {
 }
 ```
 
-- **No asset URLs.** The engine (`pulse.wasm`), the GPU kernels and the Qwen 2.5 tokenizer file ship inside the package. You pass a model name.
-- **Private.** The text never leaves the page. The only download is the model file, from Hugging Face, once.
-- **One tested model.** Qwen2.5-0.5B-Instruct, 4-bit (Q4_0): 284 MB to download, then it loads from the browser's storage in about one to one and a half seconds (Apple M4).
-- **Small.** 0.30 MB of engine, gzipped. No other dependencies.
+- **No asset URLs.** The engine (`pulse.wasm`), the GPU kernels and the Qwen 2.5 tokenizer file ship inside the package. Pass a built-in name, an `hf:owner/repo` string, a `.gguf` URL, or a local `File`.
+- **Private.** The text never leaves the page. Weights download once and stay in browser storage.
+- **Small.** 0.30 MB of engine, gzipped. Zero runtime dependencies.
 
-Licence: MIT OR Apache-2.0. Pulse is part of Plasma, together with [Cell](../cell) (the tokenizer, `@primitive8/cell`).
+License: MIT. Pulse is part of Plasma, together with [Cell](../cell) (`@primitive8/cell`) and [`create-pulse`](../create-pulse).
 
 ## Requirements
 
@@ -98,14 +97,16 @@ True when `navigator.gpu` exists in a secure context. It says nothing about the 
 
 ### `Pulse.load(model?, options?): Promise<PulseModel>`
 
-`model` is a short name (default `"qwen2.5-0.5b"`) or the URL of a GGUF file (see [Models](#models)).
+`model` is a short name (default `"qwen2.5-0.5b"`), a Hugging Face reference (`"hf:Qwen/Qwen2.5-1.5B-Instruct-GGUF"` or `"hf:owner/repo/file.gguf"`), a direct GGUF URL, or a local `File`/`Blob`.
 
 | option | |
 |---|---|
 | `onProgress({ stage, loaded, total, fraction })` | `stage` is `"wasm"`, then the download and upload stages, `"tokenizer"` and `"ready"`. `fraction` is `loaded / total` or `null` when unknown. `loaded` includes bytes saved by an earlier, interrupted download. |
 | `signal` | An `AbortSignal`. Aborting rejects with an `AbortError` and frees the GPU. Bytes already saved stay, and the next load resumes. |
 | `worker` | `true` runs the engine in a module Web Worker, so loading and generating never block the page. You can pass your own `Worker` that runs `dist/worker.js`. Default `false`. |
-| `tiedOutput` | Required for a model loaded by URL. Not allowed to differ from the short name's setting. |
+| `hfToken` | Optional Hugging Face token for gated or private repos. Sent on live requests only; never stored. |
+| `preferQuant` | Preferred quant when resolving an `hf:owner/repo` (`"Q4_0"`, `"Q8_0"`, `"F16"`, `"BF16"`, `"F32"`). Defaults to `"Q4_0"`. |
+| `tiedOutput` | Skip downloading a separate `output.weight` tensor when `true`. Defaults to the catalog setting, or `false` for custom URLs/files. |
 | `contextLength` | Tokens of memory for prompt plus answer. Default 4096 (1 to 32768). |
 | `assets` | `{ wasm, tokenizer, kernels }`: URLs that replace the files inside the package, for hosting them elsewhere. `kernels` is a `manifest.json` with the `.wgsl` files beside it (the folder `vein/kernels` of this repository). |
 
@@ -117,16 +118,16 @@ True when `navigator.gpu` exists in a secure context. It says nothing about the 
   - `stats`: `promptTokens`, `reusedTokens`, `newTokens`, `ttftMs`, `prefillMs`, `decodeMs`, `decodeTokensPerSec`.
 - `ai.generate(prompt, options?)` is `ai.stream(...).result`.
 - Options for both: `system`, `maxTokens` (default 512), `temperature` (default 0, greedy), `topP`, `topK`, `seed`, `signal`.
-- `ai.chat({ system, maxTokens, temperature, ... })` returns `{ send(text, options?), messages, reset() }`. `send` returns a stream and adds both sides of the turn to the history when it ends. An aborted turn keeps the text produced so far. A failed turn is taken out of the history. When the history no longer fits the context, the oldest turns are dropped; a single message that is too long for the context rejects with a `RangeError`.
+- `ai.chat({ system, maxTokens, temperature, ... })` returns `{ send(text, options?), stream(text, options?), messages, reset() }`. `send` and `stream` return a stream and add both sides of the turn to the history when it ends. An aborted turn keeps the text produced so far. A failed turn is taken out of the history. When the history no longer fits the context, the oldest turns are dropped; a single message that is too long for the context rejects with a `RangeError`.
 - `ai.info()` describes the model, the adapter and the memory in use. In worker mode it is the snapshot taken when the load finished.
 - `ai.lost` is a promise that settles with an error if the GPU device is lost. The model cannot be used afterwards; load it again.
 - `ai.dispose()` frees the GPU memory (and ends the worker). The same as `ai.unload()`.
 
 One request runs at a time. Starting a second stream while one is running throws; abort the first or wait for it. A request that continues the previous conversation starts almost at once, because the engine keeps the shared part of the prompt in memory.
 
-### `Pulse.checkModel(model?, { signal, tiedOutput, contextLength, assets }): Promise<Check>`
+### `Pulse.checkModel(model?, { signal, tiedOutput, contextLength, hfToken, preferQuant, assets }): Promise<Check>`
 
-Reads only the file's header. Resolves with `{ ok, reason, name, contextLength, downloadBytes, gpuBytes, cachedBytes, storageFree }`. `reason` is `null` or `"no-webgpu"`, `"gpu-limits"`, `"storage"`, `"unsupported-model"` or `"network"`. It cannot know how much GPU memory is free, so compare `gpuBytes` with what you know.
+Reads only the file's header. Resolves with `{ ok, reason, detail, name, contextLength, downloadBytes, gpuBytes, cachedBytes, storageFree, maxBufferSize, maxStorageBufferBindingSize }`. `reason` is `null` or `"no-webgpu"`, `"gpu-limits"`, `"storage"`, `"unsupported-model"` or `"network"`.
 
 ### `Pulse.listSavedModels()` and `Pulse.deleteSavedModel(model)`
 
@@ -144,15 +145,18 @@ TypeScript types are included (`dist/index.d.ts`, `dist/react.d.ts`).
 |---|---|---|---|---|
 | `qwen2.5-0.5b` | [Qwen2.5-0.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF), Q4_0 | 284 MB | 429 MB | Apache-2.0 |
 
-The URL is pinned to a revision, and the engine does not verify the file's SHA-256 (it is `7671c0c304e6ce5a7fc577bcb12aba01e2c155cc2efd29b2213c95b18edaf6ed`). The download is smaller than the file because Pulse reads the 4-bit embedding as the output layer and skips the separate output weights.
+The URL is pinned to a revision (`7671c0c304e6ce5a7fc577bcb12aba01e2c155cc2efd29b2213c95b18edaf6ed`). The download is smaller than the file because Pulse reads the 4-bit embedding as the output layer and skips the separate output weights.
 
-Only a model that has been loaded and run with Pulse gets a short name. Others can be loaded by URL, at your own risk:
+Bring your own `qwen2` model (`Q4_0`, `Q8_0`, `F16`, `BF16`, or `F32`) from Hugging Face, any CORS-enabled URL, or a local `File`:
 
 ```js
-await Pulse.load("https://example.com/qwen2.5-1.5b-instruct-q4_0.gguf", { tiedOutput: true });
+await Pulse.load("hf:Qwen/Qwen2.5-1.5B-Instruct-GGUF");
+await Pulse.load("hf:bartowski/Qwen2.5-7B-Instruct-GGUF/Qwen2.5-7B-Instruct-Q4_0.gguf");
+await Pulse.load("https://example.com/qwen2.5-1.5b-instruct-q4_0.gguf");
+await Pulse.load(fileInput.files[0]);
 ```
 
-What a file must be: the `qwen2` architecture, Q4_0 weights, the Qwen 2.5 vocabulary and chat format (the tokenizer in the package is Qwen 2.5's), and a server that sends CORS headers and supports HTTP Range requests. Set `tiedOutput: true` when the file has no separate `output.weight` tensor, `false` when it has one. **Nothing but Qwen2.5-0.5B-Instruct has been run through this package.**
+Pulse reads the GGUF header first and fails fast with a clear message if the architecture, weight format, or GPU memory does not fit. Llama and `Q4_K_M` K-quants are planned next. **Only Qwen2.5-0.5B-Instruct has been verified end-to-end so far.**
 
 ## Browser support and limits
 
@@ -186,4 +190,4 @@ Reading a long prompt is not faster than WebLLM: about 94% of Pulse's prefill ti
 
 `dist/index.js` and friends (the API above), `dist/engine/` (the engine's own JavaScript, unchanged, and `pulse.wasm` built from [Blood](https://github.com/anomalyco/blood) source), `dist/kernels.js` (the WGSL kernels as strings), `dist/qwen2.5.tokenizer.json` (7 MB, Apache-2.0) and `dist/worker.js`. About 2.3 MB packed, 8.1 MB unpacked, almost all of it the tokenizer.
 
-Licences: [LICENSE-MIT](LICENSE-MIT) or [LICENSE-APACHE](LICENSE-APACHE), at your choice. Third-party files are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+Licence: [LICENSE](LICENSE) (MIT, Primitive 8). Third-party files are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

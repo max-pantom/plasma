@@ -27,7 +27,7 @@ const results = await page.evaluate(async ({ modulePath, modelUrl, worker }) => 
   check("supported() is true", Pulse.supported());
   check("models() lists qwen2.5-0.5b", Pulse.models().some((m) => m.id === "qwen2.5-0.5b"));
   check("unknown name is refused", (await throws(() => Pulse.load("gpt-9")))?.message.includes("unknown model"));
-  check("a URL needs tiedOutput", (await throws(() => Pulse.load(modelUrl)))?.message.includes("tiedOutput"));
+  check("checkModel works on a plain URL without tiedOutput", (await Pulse.checkModel(modelUrl)).ok);
 
   const controller = new AbortController();
   const early = new AbortController(); early.abort();
@@ -85,11 +85,12 @@ const results = await page.evaluate(async ({ modulePath, modelUrl, worker }) => 
   // prompt validation
   check("bad prompt is refused", (await throws(() => ai.stream(42)))?.name === "TypeError");
 
-  // chat with history
+  // chat with history (send and stream)
   const chat = ai.chat({ system: "You are brief." });
   const first = await chat.send("My name is Zed.", { maxTokens: 30 }).text();
-  const second = await chat.send("What is my name?", { maxTokens: 30 }).text();
-  check("chat remembers the first turn", /zed/i.test(second), second);
+  let streamedSecond = "";
+  for await (const piece of chat.stream("What is my name?", { maxTokens: 30 })) streamedSecond += piece;
+  check("chat remembers the first turn via chat.stream()", /zed/i.test(streamedSecond), streamedSecond);
   check("chat.messages has system + 2 turns", chat.messages.length === 5 && chat.messages[0].role === "system", chat.messages.map((m) => m.role).join());
   chat.reset();
   check("reset clears history", chat.messages.length === 1);

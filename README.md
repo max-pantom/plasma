@@ -1,36 +1,39 @@
 # Plasma
 
-Language-model tools that run in the browser, with no server. Two npm packages come out of this repository:
+Language-model tools that run in the browser, with no server. Three npm packages come out of this repository:
 
-| package | what it does | size (packed) |
-|---|---|---|
-| [`@primitive8/pulse`](packages/pulse) | Runs a 4-bit Qwen 2.5 language model on the visitor's GPU (WebAssembly + WebGPU) and streams text. | 2.3 MB, almost all of it the tokenizer file |
-| [`@primitive8/cell`](packages/cell) | Turns text into token ids and back, in the browser and Node. Same ids as Hugging Face `tokenizers` and `tiktoken`. | 0.26 MB |
+| package | version | what it does | size (packed) |
+|---|---|---|---|
+| [`@primitive8/pulse`](packages/pulse) | `0.1.0` | Runs `qwen2` GGUF language models (`Q4_0`, `Q8_0`, `F16`, `BF16`, `F32`) on the visitor's GPU (WebAssembly + WebGPU) and streams text. | ~2.3 MB, almost all of it the tokenizer file |
+| [`@primitive8/cell`](packages/cell) | `1.0.0` | Turns text into token ids and back, in the browser and Node. Same ids as Hugging Face `tokenizers` and `tiktoken`. | ~0.26 MB |
+| [`create-pulse`](packages/create-pulse) | `0.1.0` | Scaffolds a local Vite chat app (`npm create pulse@latest my-chat`). | ~3 KB |
 
-Both are written in [Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly, with a small JavaScript layer on top. Plasma is the whole stack: **Cell** (tokenizer), **Pulse** (browser inference engine), **Vein** (the WebGPU kernels) and **Capillary** (the thin JavaScript WebGPU bridge).
-
-Nothing is published yet. Until it is, build the packages from this repository (see [Build](#build-the-packages)).
+Both engines are written in [Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly, with a small JavaScript layer on top. Plasma is the whole stack: **Cell** (tokenizer), **Pulse** (browser inference engine), **Vein** (the WebGPU kernels) and **Capillary** (the thin JavaScript WebGPU bridge).
 
 ## Pulse in 10 lines
 
 ```sh
 npm install @primitive8/pulse
+# or scaffold a starter app:
+npm create pulse@latest my-chat
 ```
 
 ```js
 import { Pulse } from "@primitive8/pulse";
 
 if (Pulse.supported()) {
-  const ai = await Pulse.load("qwen2.5-0.5b", { onProgress: (p) => console.log(p.stage, p.fraction) });
-  for await (const text of ai.stream("Why is the sky blue?")) document.body.append(text);
-
+  // Short name, Hugging Face repo/file, plain GGUF URL, or a local File:
+  const ai = await Pulse.load("hf:Qwen/Qwen2.5-1.5B-Instruct-GGUF", {
+    worker: true,
+    onProgress: (p) => console.log(p.stage, p.fraction),
+  });
   const chat = ai.chat({ system: "You are brief." });   // history is kept for you
-  console.log(await chat.send("My name is Zed.").text());
+  for await (const word of chat.stream("My name is Zed.")) document.body.append(word);
   console.log(await chat.send("What is my name?").text());
 }
 ```
 
-The engine, the GPU kernels and the tokenizer file are inside the package: you pass a model name, not asset URLs. The 284 MB model is downloaded from Hugging Face on first use and kept in the browser's storage. There is a React hook (`@primitive8/pulse/react`), a Web Worker mode (`{ worker: true }`), cancellation, resumable downloads, `Pulse.checkModel()`, saved-model management and TypeScript types. Read the [Pulse README](packages/pulse/README.md).
+The engine, the GPU kernels and the Qwen 2.5 tokenizer file are inside the package: you pass a model name, `hf:owner/repo`, a GGUF URL, or a local file, not asset URLs. Weights download from Hugging Face on first use with resume and are cached in the browser. There is a React hook (`@primitive8/pulse/react`), a Web Worker mode (`{ worker: true }`), cancellation, `Pulse.checkModel()`, saved-model management and TypeScript types. Read the [Pulse README](packages/pulse/README.md).
 
 ## Cell in 5 lines
 
@@ -40,7 +43,7 @@ npm install @primitive8/cell
 
 ```js
 import { Cell } from "@primitive8/cell";
-const tok = await Cell.load("qwen2.5");          // gpt2, qwen2.5, cl100k and o200k are downloaded by name; or pass a URL, a path or bytes
+const tok = await Cell.load("qwen2.5");          // gpt2, qwen2.5, gpt-4o, o200k, cl100k; or a URL, path or bytes
 tok.encode("Hello, world!");                     // Uint32Array [9707, 11, 1879, 0]
 tok.count("Hello, world!");                      // 4
 tok.decode([9707, 11, 1879, 0]);                 // "Hello, world!"
@@ -50,13 +53,14 @@ No vocabulary is bundled: they are downloaded and checked against a SHA-256, bec
 
 ## Examples
 
+- [`packages/create-pulse`](packages/create-pulse): starter template (`npm create pulse@latest my-chat`).
 - [`examples/html/pulse.html`](examples/html/pulse.html) and [`examples/html/cell.html`](examples/html/cell.html): one file each, no build step.
 - [`examples/vite`](examples/vite): a Vite + React chat that uses `usePulse`, `chat.send` and a live token count from Cell.
 
 ## What works, and where
 
 - **Needs:** a browser with WebGPU, on HTTPS or `localhost` (Pulse); any current browser or Node 18+ (Cell).
-- **Model:** one model has been run: Qwen2.5-0.5B-Instruct, Q4_0 GGUF (the `qwen2` architecture). The loader accepts only that architecture and format. Other Qwen 2.5 files can be tried by URL; nothing else is claimed.
+- **Models:** Pulse accepts the `qwen2` architecture in `Q4_0`, `Q8_0`, `F16`, `BF16`, or `F32` single-file GGUF format (using the Qwen 2.5 vocabulary). **Verified:** Qwen2.5-0.5B-Instruct (`Q4_0`). **Should work:** any other `qwen2` model in a supported format that fits GPU memory (`hf:Qwen/Qwen2.5-1.5B-Instruct-GGUF`, Qwen2.5 Coder, DeepSeek-R1-Distill-Qwen, Qwen2.5 fine-tunes). Llama and `Q4_K_M` K-quants are next.
 - **Measured:** Chromium 158 on one Apple M4 MacBook. **Not tested:** Safari, Firefox, other GPUs, Windows, Linux, phones and tablets.
 - **One request at a time** per loaded model. No server fallback: a browser without WebGPU cannot run Pulse (Cell still works).
 - The page's Content Security Policy must allow `'wasm-unsafe-eval'` and `blob:` in `connect-src` ([details](packages/pulse/README.md#browser-support-and-limits)).
@@ -94,13 +98,13 @@ The build is reproducible: a second run gives byte-identical tarballs (the scrip
 
 | folder | |
 |---|---|
-| `packages/` | the npm packages: hand-written sources and tests (`dist/` is generated) |
+| `packages/` | the npm packages (`pulse`, `cell`, `create-pulse`): hand-written sources and tests (`dist/` is generated) |
 | `examples/` | plain HTML pages and a Vite app |
-| `plasma-tok/`, `plasma-tok-wasm/`, `plasma-tok-cli/` | Cell: the Blood library (no host access), its WebAssembly exports and wrapper, the command line tool |
+| `plasma-tok/`, `plasma-tok-wasm/`, `plasma-tok-cli/` | Cell: the Blood library (`caps: []`), its WebAssembly exports and wrapper, the command line tool |
 | `pulse/`, `pulse-text/`, `pulse-wasm/`, `vein/` | Pulse: plan and model loading, chat template and sampling, WebAssembly exports and JS, the WebGPU kernels and Capillary |
 | `docs/engineering.md` | how Plasma is built, tested and measured (the tokenizer CLI, Blood library, locked tests, benchmarks) |
 | `bench/`, `tests/locked/` | the locked proof and benchmarks |
 
 ## Licence
 
-MIT OR Apache-2.0, at your choice: [LICENSE-MIT](LICENSE-MIT) and [LICENSE-APACHE](LICENSE-APACHE). Copyright 2026 Primitive 8. The WebAssembly files include code compiled from Blood's standard library; the packages carry their third-party notices ([Pulse](packages/pulse/THIRD-PARTY-NOTICES.md), [Cell](packages/cell/THIRD-PARTY-NOTICES.md)). The Qwen 2.5 tokenizer file inside Pulse is Apache-2.0 (Alibaba Cloud). The model weights are not part of any package; Qwen2.5-0.5B-Instruct is Apache-2.0.
+MIT: [LICENSE](LICENSE). Copyright 2026 Primitive 8. The WebAssembly files include code compiled from Blood's standard library; the packages carry their third-party notices ([Pulse](packages/pulse/THIRD-PARTY-NOTICES.md), [Cell](packages/cell/THIRD-PARTY-NOTICES.md)). The Qwen 2.5 tokenizer file inside Pulse is Apache-2.0 (Alibaba Cloud). The model weights are not part of any package; Qwen2.5-0.5B-Instruct is Apache-2.0.

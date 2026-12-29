@@ -1,9 +1,9 @@
 {
   "name": "@primitive8/cell",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "A byte-level BPE tokenizer in WebAssembly for the browser and Node. Same token ids as Hugging Face tokenizers and tiktoken.",
   "keywords": ["tokenizer", "bpe", "tiktoken", "huggingface", "gpt2", "qwen", "token-count", "webassembly", "wasm"],
-  "license": "MIT OR Apache-2.0",
+  "license": "MIT",
   "author": "Primitive 8",
   "type": "module",
   "sideEffects": false,
@@ -17,8 +17,7 @@
   "files": [
     "dist",
     "README.md",
-    "LICENSE-MIT",
-    "LICENSE-APACHE",
+    "LICENSE",
     "THIRD-PARTY-NOTICES.md"
   ],
   "engines": { "node": ">=18" },

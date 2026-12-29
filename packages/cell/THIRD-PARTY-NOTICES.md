@@ -1,6 +1,6 @@
 # Third-party notices: @primitive8/cell
 
-This package's own code is licensed "MIT OR Apache-2.0" (see LICENSE-MIT and LICENSE-APACHE). No vocabulary file is bundled. Cell downloads vocabularies when you ask for them:
+This package's own code is licensed under MIT (see LICENSE). No vocabulary file is bundled. Cell downloads vocabularies when you ask for them:
 
 | name | source | licence |
 |---|---|---|

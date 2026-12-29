@@ -41,7 +41,7 @@ node scripts/build-packages.mjs "$OUT/wasm" "$VOCAB"
 
 if [ "$PACK" = "1" ]; then
   rm -f "$OUT"/*.tgz
-  for pkg in pulse cell; do
+  for pkg in pulse cell create-pulse; do
     (cd "packages/$pkg" && npm pack --silent --pack-destination "../../$OUT" >/dev/null)
   done
   for f in "$OUT"/*.tgz; do printf '%s  %s bytes  sha256 %s\n' "$f" "$(wc -c < "$f" | tr -d ' ')" "$(sha256 "$f")"; done

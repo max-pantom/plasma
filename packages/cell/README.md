@@ -13,7 +13,7 @@ tok.decode([9707, 11, 1879, 0]);  // "Hello, world!"
 
 Use it to count tokens before sending a prompt, to cut text to a token budget, or to feed a model that runs in the page (it is the tokenizer step of [Plasma](../..), and `@primitive8/pulse` ships its own copy of the Qwen 2.5 vocabulary).
 
-Licence: MIT OR Apache-2.0.
+Licence: MIT (Primitive 8).
 
 ## Install
 
@@ -31,7 +31,7 @@ Works in current browsers and in Node 18 or later, as an ES module. No dependenc
 
 | source | what happens |
 |---|---|
-| `"gpt2"`, `"qwen2.5"`, `"cl100k"`, `"o200k"` | The vocabulary is **downloaded** (Hugging Face at a pinned revision, or OpenAI's storage for the two tiktoken files) and its SHA-256 is checked. |
+| `"gpt2"`, `"qwen2.5"`, `"cl100k"`, `"o200k"`, `"gpt-4o"`, `"gpt-4"`, `"gpt-3.5"` | The vocabulary is **downloaded** (Hugging Face at a pinned revision, or OpenAI's storage for the two tiktoken files) and its SHA-256 is checked. `"gpt-4o"` aliases `"o200k"`; `"gpt-4"` and `"gpt-3.5"` alias `"cl100k"`. |
 | a URL or a file path | A `tokenizer.json` (Hugging Face) or a `.tiktoken` file. In Node a path or `file:` URL is read from disk. |
 | `Uint8Array` / `ArrayBuffer` | The bytes of a vocabulary file. |
 | `Response` | A fetched vocabulary file. |
@@ -62,8 +62,8 @@ Cell **does not bundle any vocabulary**. The names above fetch these files, each
 |---|---|---|
 | `gpt2` | [openai-community/gpt2](https://huggingface.co/openai-community/gpt2) `tokenizer.json` | MIT |
 | `qwen2.5` | [Qwen/Qwen2.5-0.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct) `tokenizer.json` | Apache-2.0 |
-| `cl100k` | `cl100k_base.tiktoken` from `openaipublic.blob.core.windows.net/encodings`, the file `tiktoken` downloads | not stated by OpenAI |
-| `o200k` | `o200k_base.tiktoken`, same place | not stated by OpenAI |
+| `cl100k` (`gpt-4`, `gpt-3.5`) | `cl100k_base.tiktoken` from `openaipublic.blob.core.windows.net/encodings`, the file `tiktoken` downloads | not stated by OpenAI |
+| `o200k` (`gpt-4o`) | `o200k_base.tiktoken`, same place | not stated by OpenAI |
 
 The two tiktoken files have no licence text of their own (the `tiktoken` library is MIT; the data files are not covered by a statement I could find), which is why Cell downloads them for you instead of shipping them. Any other vocabulary the engine can read works by URL, path or bytes. The Llama 3 `tokenizer.json` also passed the project's tests with Cell, but it is under the Llama 3 Community License, so it is neither bundled nor given a name; fetch it under its own terms.
 
@@ -90,4 +90,4 @@ In WebAssembly Cell runs at 0.17x to 0.33x of its native speed; the project's ow
 
 `dist/index.js` (the API above), `dist/engine/plasma-tok.js` (the engine's own wrapper, unchanged) and `dist/cell.wasm` (built from [Blood](https://github.com/anomalyco/blood) source), 0.73 MB unpacked, 0.26 MB packed.
 
-Licences: [LICENSE-MIT](LICENSE-MIT) or [LICENSE-APACHE](LICENSE-APACHE), at your choice. Third-party notices: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+Licence: [LICENSE](LICENSE) (MIT, Primitive 8). Third-party notices: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

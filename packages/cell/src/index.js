@@ -1,7 +1,7 @@
 // @primitive8/cell: a byte-level BPE tokenizer in WebAssembly. Same token ids as Hugging Face `tokenizers`
 // and `tiktoken`, in the browser and in Node. The engine (engine/plasma-tok.js and cell.wasm) is Cell's own code, unchanged.
 import { load as loadEngine } from "./engine/plasma-tok.js";
-import { VOCABULARIES } from "./vocabularies.js";
+import { ALIASES, VOCABULARIES } from "./vocabularies.js";
 
 const isNode = typeof process !== "undefined" && !!process.versions?.node && typeof window === "undefined";
 const isHttp = (s) => /^https?:\/\//i.test(s);
@@ -36,7 +36,7 @@ const toBytes = (data) => data instanceof Uint8Array ? data : ArrayBuffer.isView
 const looksLikePath = (s) => /^([a-z][a-z0-9+.-]*:|\.{0,2}\/|[A-Za-z]:[\\/])/i.test(s);
 
 /**
- * Cell.load("gpt2" | "qwen2.5")             a named vocabulary, downloaded and checked
+ * Cell.load("gpt2" | "qwen2.5" | "gpt-4o")  a named vocabulary, downloaded and checked
  * Cell.load("https://…/tokenizer.json")     a URL (or a file path in Node)
  * Cell.load(bytes, { name: "x.tiktoken" })  the bytes of a vocabulary file
  * Cell.load(await fetch(url))               a Response
@@ -46,14 +46,16 @@ export async function load(source, options = {}) {
   let bytes, fileName = name;
   if (typeof source === "string" || source instanceof URL) {
     const text = source instanceof URL ? source.href : source;
-    const known = typeof source === "string" && Object.hasOwn(VOCABULARIES, text) ? VOCABULARIES[text] : null;
+    const key = typeof source === "string" && Object.hasOwn(ALIASES, text) ? ALIASES[text] : text;
+    const known = typeof source === "string" && Object.hasOwn(VOCABULARIES, key) ? VOCABULARIES[key] : null;
     if (known) {
       bytes = await fetchBytes(known.url, `the ${text} vocabulary`, signal);
       const actual = await sha256Hex(bytes);
       if (actual && actual !== known.sha256) throw new Error(`Cell: the download of ${text} does not match its checksum (got ${actual})`);
       fileName ??= known.file;
     } else if (typeof source === "string" && !looksLikePath(text)) {
-      throw new Error(`Cell: unknown vocabulary "${text}". Names that work: ${Object.keys(VOCABULARIES).join(", ")}. Or pass a URL, a file path (Node) or the bytes of a vocabulary file.`);
+      const names = [...Object.keys(VOCABULARIES), ...Object.keys(ALIASES)];
+      throw new Error(`Cell: unknown vocabulary "${text}". Names that work: ${names.join(", ")}. Or pass a URL, a file path (Node) or the bytes of a vocabulary file.`);
     } else {
       bytes = await fetchBytes(source, "the vocabulary", signal);
       fileName ??= decodeURIComponent(text.split(/[?#]/)[0].split(/[\\/]/).pop() || "");

@@ -28,3 +28,9 @@ export const VOCABULARIES = Object.freeze({
     licence: "not stated by OpenAI (fetched, never bundled)",
   }),
 });
+
+export const ALIASES = Object.freeze({
+  "gpt-4o": "o200k",
+  "gpt-4": "cl100k",
+  "gpt-3.5": "cl100k",
+});

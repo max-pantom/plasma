@@ -13,12 +13,15 @@ async function main() {
   console.log(r.finishReason, r.stats.decodeTokensPerSec, reason);
   const chat = ai.chat({ system: "be brief" });
   const answer: string = await chat.send("hello", { maxTokens: 5 }).text();
-  console.log(answer, chat.messages.length);
-  await Pulse.load("https://example.com/m.gguf", { tiedOutput: true });
+  for await (const word of chat.stream("and again?", { maxTokens: 5 })) console.log(word);
+  console.log(answer, chat.messages.length, check.detail);
+  await Pulse.load("https://example.com/m.gguf");
+  await Pulse.load("hf:Qwen/Qwen2.5-1.5B-Instruct-GGUF", { hfToken: "hf_xxx", preferQuant: "Q4_0" });
+  await Pulse.load(new Blob([]));
   const saved = await Pulse.listSavedModels();
   await Pulse.deleteSavedModel(saved[0]?.id ?? "qwen2.5-0.5b");
   ai.dispose();
-  const tok: Tokenizer = await Cell.load("gpt2");
+  const tok: Tokenizer = await Cell.load("gpt-4o");
   const ids: Uint32Array = tok.encode("x");
   console.log(tok.count("x"), tok.decode(ids));
   // @ts-expect-error maxTokens is a number
