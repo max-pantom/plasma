@@ -28,6 +28,61 @@ async function checkTied({ fileBytes, standaloneBytes }) {
   const identical = (a, b, what) => assert(peak(a, b) === 0 && a.ids === b.ids, `${what}: logits differ by ${peak(a, b)}`);
 
   await clearWeightsCache();
+  const { checkModel, listSavedModels, deleteSavedModel } = await import("/pulse-wasm/js/pulse.js");
+  const modelUrl = new URL("/version.gguf", location.href).href;
+  const estimate = await checkModel({ ...options, modelUrl });
+  assert(estimate.ok && estimate.downloadBytes === RANGE_BYTES && estimate.cachedBytes === 0,
+    "bad preflight " + JSON.stringify(estimate));
+  assert((await requests()).every(r => Number(r.range?.split("-")[1]) < 7 * 1024 ** 2), "preflight fetched payload");
+  const controller = new AbortController();
+  try {
+    await load({ ...options, modelUrl, cacheWeights: true, signal: controller.signal,
+      onProgress({ stage, loaded }) {
+        if (stage === "download" && loaded > 20 * 1024 ** 2) controller.abort();
+      } });
+    throw Error("abort ignored");
+  } catch (e) { assert(e.name === "AbortError", String(e)); }
+  const [part] = await listSavedModels();
+  assert(part?.bytes > 0 && !part.complete && part.tiedOutput, "missing abort checkpoint");
+  const savedFetch = window.fetch;
+  let cut = false;
+  window.fetch = async (...args) => {
+    const response = await savedFetch(...args);
+    if (args[0] !== modelUrl || !args[1]?.headers?.Range) return response;
+    assert(args[1].headers.Range.startsWith("bytes=" + (150590816 + part.bytes - 6029312) + "-"),
+      "resume requested the wrong offset");
+    let received = 0;
+    const body = response.body.pipeThrough(new TransformStream({
+      transform(chunk, out) {
+        received += chunk.length;
+        if (received > 20 * 1024 ** 2) { cut = true; throw Error("connection cut"); }
+        out.enqueue(chunk);
+      },
+    }));
+    return new Response(body, { status: response.status, headers: response.headers });
+  };
+  try {
+    await load({ ...options, modelUrl, cacheWeights: true });
+    throw Error("connection cut ignored");
+  } catch (e) { assert(cut && /connection cut/.test(e.message), String(e)); }
+  finally { window.fetch = savedFetch; }
+  const [more] = await listSavedModels();
+  assert(more.bytes > part.bytes && !more.complete, "cut discarded saved chunks");
+  const resumed = await probe(modelUrl, { cacheWeights: true });
+  assert(resumed.gpuBytes === estimate.gpuBytes && resumed.requests.length === 1 &&
+    resumed.requests[0].range.startsWith("bytes=" + (150590816 + more.bytes - 6029312) + "-"),
+    "resume or GPU estimate mismatch " + JSON.stringify([estimate, resumed.gpuBytes, resumed.requests]));
+  assert((await listSavedModels())[0].complete, "resume did not commit");
+  assert(await deleteSavedModel(modelUrl) && !await deleteSavedModel(modelUrl), "delete result");
+  assert(!(await listSavedModels()).length, "deleted chunks remain");
+  const put = Cache.prototype.put;
+  Cache.prototype.put = async () => { throw new DOMException("full", "QuotaExceededError"); };
+  try {
+    identical(resumed, await probe(modelUrl, { cacheWeights: true }), "quota fallback");
+    assert(!(await listSavedModels()).length, "quota saved a copy");
+  } finally { Cache.prototype.put = put; }
+  console.log("Preflight, abort, resume after disconnect, deletion and quota passed");
+
   for (const path of ["/changed.gguf", "/version.gguf"]) {
     let error;
     try {

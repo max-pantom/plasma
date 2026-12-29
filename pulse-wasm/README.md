@@ -57,3 +57,13 @@ tests/unit/pulse/run.sh --demo
 ```
 
 The wrapper holds the shared machine lock for each invocation (both build and browser run). Chromium is launched without `--enable-unsafe-webgpu`. The demo exercise serves the same GGUF over loopback HTTP and saves `build/pulse-real-output.png`.
+
+## Model checks and resumable downloads
+
+Call `checkModel({ modelUrl, tiedOutput, contextLength, kernelsUrl, signal })` before load. It uses the same layout as the engine. By default the WASM URL is relative to the deployed module at `../../pulse.wasm`. Pass `wasmUrl` for another location. The result includes `ok`, `reason`, `name`, `contextLength`, `downloadBytes`, `cachedBytes`, `gpuBytes` and `storageFree`. GPU bytes cover weights, KV, plan buffers, uniforms, selection and readback at the requested batch size. The estimate excludes driver overhead, pending queue writes and optional KV snapshots. WebGPU cannot report free memory. Storage estimates can be unavailable. A storage warning still allows streaming.
+
+Pass an AbortSignal as `load({ signal, ... })`. Cache Storage checkpoints are 16 MiB each. A retry streams the committed prefix and requests the remaining ranges if the model has a strong ETag or a pinned Hugging Face revision. Quota failures disable further saves for that load. `listSavedModels()` reports absolute URLs, `tiedOutput`, logical bytes and completion. `deleteSavedModel(url)` removes both variants, including checkpoints. These operations concern weights only. Use `clearSavedKv()` for conversations.
+
+For Qwen2.5 1.5B use tied output. For 7B set `tiedOutput: false`. Pulse reads the separate Q6_K projection and supports Q4_1 down projections. Cell limits sampling to the tokenizer's IDs while `logits()` retains all GGUF rows. Split files are unsupported.
+
+With an approved local file, run `tests/unit/pulse/real.sh MODEL.gguf [--tied]` from the repository root. This requires Homebrew llama.cpp and ggml, the Chromium setup for the tied suite, and temporary disk space for a tied copy if requested. It compares a fixed prompt's full first-step logits and up to 32 greedy IDs with llama.cpp on CPU.
