@@ -264,7 +264,7 @@ export async function run(file, { timing }) {
   }
 
   for (const [qh, kh, dim, rotary, position, tokens] of [
-    [1, 1, 1, 0, 0, 1], [6, 2, 11, 8, 3, 5], [4, 2, 129, 128, 17, 3],
+    [28, 4, 128, 128, 37, 3], [12, 2, 128, 128, 13, 4], [1, 1, 1, 0, 0, 1], [6, 2, 11, 8, 3, 5], [4, 2, 129, 128, 17, 3],
     [qHeads, kvHeads, headDim, headDim, 0, 17], [2, 1, 64, 64, 63, 3], [qHeads, kvHeads, 64, 64, 62, 130],
     [qHeads, kvHeads, headDim, headDim, 127, 1],
     [qHeads, kvHeads, headDim, headDim, 1023, 1],
