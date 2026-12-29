@@ -16,7 +16,7 @@ Listed but not yet checked: Qwen2.5 1.5B, Coder 1.5B, 7B, Coder 7B.
 
 ## Measured (one Apple M4, Chromium 158, 27 December 2026, provisional)
 Against WebLLM 0.2.89, same model in 4-bit:
-- Writing: 1.68 to 1.89 times faster.
+- Writing: 1.68 to 1.89 times as fast.
 - Reading prompts: not faster (0.87 to 1.02 times, lower when run alone).
 - Peak memory: 725 MB against 1258 MB.
 - Engine code: 0.30 MB gzipped against 3.05 MB.

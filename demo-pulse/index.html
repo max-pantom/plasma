@@ -209,19 +209,19 @@
 
     <section id="measured">
       <h2><span class="n">03</span>Measured, including the miss</h2>
-      <p>Pulse against <a href="https://github.com/mlc-ai/web-llm">WebLLM</a> 0.2.89, both running Qwen2.5 0.5B in 4-bit, on <b>one Apple M4 Mac in Chromium 158</b>, 27 December 2026. It writes answers faster and uses less memory. <b>It does not read prompts faster.</b></p>
+      <p>Pulse against <a href="https://github.com/mlc-ai/web-llm">WebLLM</a> 0.2.89, both running Qwen2.5 0.5B in 4-bit, on <b>one Apple M4 Mac in Chromium 158</b>, 27 December 2026. It writes answers faster and uses less memory than WebLLM. <b>It does not read prompts faster.</b></p>
 
       <div class="win chart">
         <div class="win-bar"><span class="win-title">Pulse and WebLLM, Apple M4</span></div>
         <div class="chart-body">
           <p class="legend"><span class="key pulse"></span>Pulse <span class="key other"></span>WebLLM</p>
           <div class="measure">
-            <h3>Writing, 128-token prompt <span class="verdict">Pulse 1.68 to 1.82× faster</span></h3>
+            <h3>Writing, 128-token prompt <span class="verdict">Pulse 1.68 to 1.82× as fast</span></h3>
             <div class="bar pulse" style="--w:.97"><span>136–140 tok/s</span></div>
             <div class="bar other" style="--w:.55"><span>77–81</span></div>
           </div>
           <div class="measure">
-            <h3>Writing, 512-token prompt <span class="verdict">Pulse 1.86 to 1.89× faster</span></h3>
+            <h3>Writing, 512-token prompt <span class="verdict">Pulse 1.86 to 1.89× as fast</span></h3>
             <div class="bar pulse" style="--w:.91"><span>128–129 tok/s</span></div>
             <div class="bar other" style="--w:.49"><span>68–70</span></div>
           </div>
