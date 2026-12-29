@@ -39,7 +39,7 @@
     <a href="#private">Privacy</a>
     <a href="#measured">Measured</a>
     <a href="#use">Use it</a>
-    <a href="https://github.com/max-pantom/plasma">Source</a>
+    <a data-source="" hidden>Source</a>
   </nav>
   <div class="tools">
     <button id="theme" class="menu-btn" type="button" aria-label="Switch colour theme"><span class="ico"></span></button>
@@ -59,7 +59,7 @@
       <label><input type="radio" name="pref-text" value="2"><span>Larger</span></label>
     </fieldset>
     <nav class="panel-nav" aria-label="Jump to">
-      <a href="#how">How it works</a><a href="#private">Privacy</a><a href="#measured">Measured</a><a href="#use">Use it</a><a href="https://github.com/max-pantom/plasma">Source</a>
+      <a href="#how">How it works</a><a href="#private">Privacy</a><a href="#measured">Measured</a><a href="#use">Use it</a><a data-source="" hidden>Source</a>
     </nav>
   </div>
 </div>
@@ -171,6 +171,7 @@
       <span class="opt"><b id="s-load">–</b> load</span>
       <span class="opt"><b id="s-size">–</b> weights</span>
       <span class="opt" id="load-detail"></span>
+      <span id="core" aria-hidden="true" hidden></span>
       <svg id="trace" viewBox="0 0 96 16" preserveAspectRatio="none" aria-hidden="true"><path d="M0 13H96"/></svg>
     </div>
   </section>
@@ -209,8 +210,7 @@
 
     <section id="measured">
       <h2><span class="n">03</span>Measured, including the miss</h2>
-      <p>Pulse against <a href="https://github.com/mlc-ai/web-llm">WebLLM</a> 0.2.89, both running Qwen2.5 0.5B in 4-bit, on <b>one Apple M4 Mac in Chromium 158</b>, 27 December 2026. It writes answers faster and uses less memory than WebLLM. <b>It does not read prompts faster.</b></p>
-
+      <p>Pulse writes answers faster than <a href="https://github.com/mlc-ai/web-llm">WebLLM</a> and uses less memory. <b>It does not read prompts faster.</b></p>
       <div class="win chart">
         <div class="win-bar"><span class="win-title">Pulse and WebLLM, Apple M4</span></div>
         <div class="chart-body">
@@ -243,41 +243,49 @@
         </div>
       </div>
 
-      <div class="table-scroll" tabindex="0" role="region" aria-label="More measurements">
-        <table>
-          <thead><tr><th>Also measured</th><th>Pulse</th><th>WebLLM</th></tr></thead>
-          <tbody>
-            <tr><th>First token, 128-token prompt (miss)</th><td>83–93 ms</td><td>80–81 ms</td></tr>
-            <tr><th>Engine code, gzipped</th><td>0.30 MB</td><td>3.05 MB</td></tr>
-            <tr><th>Weights downloaded (miss, by 2%)</th><td>284.2 MB</td><td>278.0 MB</td></tr>
-            <tr><th>Load to ready, saved model</th><td>about 1.53 s</td><td>1.80–1.86 s</td></tr>
-            <tr><th>Raw load</th><td>1.44 s</td><td>1.17 s</td></tr>
-          </tbody>
-        </table>
-      </div>
+      <p class="note">WebLLM 0.2.89, both running Qwen2.5 0.5B in 4-bit, on <b>one Apple M4 Mac in Chromium 158</b>, 27 December 2026. Pulse answers in Safari on the same Mac, but speeds were measured only in Chromium; no other GPU has been tried.</p>
 
-      <ul class="plain">
-        <li>These are provisional: Low Power Mode was on and the Mac was doing other work. The speeds are the range of two runs, each the median of five alternating rounds.</li>
-        <li>Run alone instead of taking turns, WebLLM's lead in reading is larger: Pulse is at 0.76 to 0.90× of its speed.</li>
-        <li>Asking again about the same 2,000-token prompt is much quicker, because Pulse keeps what it has read: the first token took 14 ms in the latest run, against about 1.4 s before this was added. New prompts got no faster.</li>
-        <li>The small download skips the model's separate output layer. That makes its next-word prediction a little worse: perplexity is 1.9 to 6.1% higher on four text samples.</li>
-        <li>Tested with one model on one machine. Safari has not been tested by hand, and no other GPU has been tried.</li>
-      </ul>
-      <p class="note">Sources: <a href="https://github.com/max-pantom/plasma/blob/main/docs/step-2-report.md">step 2 report</a> and the prompt-reuse log in the repository.</p>
+      <details class="more">
+        <summary>All measurements and caveats</summary>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="More measurements">
+          <table>
+            <thead><tr><th>Also measured</th><th>Pulse</th><th>WebLLM</th></tr></thead>
+            <tbody>
+              <tr><th>First token, 128-token prompt (miss)</th><td>83–93 ms</td><td>80–81 ms</td></tr>
+              <tr><th>Engine code, gzipped</th><td>0.30 MB</td><td>3.05 MB</td></tr>
+              <tr><th>Weights downloaded (miss, by 2%)</th><td>284.2 MB</td><td>278.0 MB</td></tr>
+              <tr><th>Load to ready, saved model</th><td>about 1.53 s</td><td>1.80–1.86 s</td></tr>
+              <tr><th>Raw load</th><td>1.44 s</td><td>1.17 s</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <ul class="plain">
+          <li>These are provisional: Low Power Mode was on and the Mac was doing other work. The speeds are the range of two runs, each the median of five alternating rounds.</li>
+          <li>Run alone instead of taking turns, WebLLM's lead in reading is larger: Pulse is at 0.76 to 0.90× of its speed.</li>
+          <li>Asking again about the same 2,000-token prompt is much quicker, because Pulse keeps what it has read: the first token took 14 ms in the latest run, against about 1.4 s before this was added. New prompts got no faster.</li>
+          <li>The small download skips the model's separate output layer. That makes its next-word prediction a little worse: perplexity is 1.9 to 6.1% higher on four text samples.</li>
+                </ul>
+        <p class="note" data-source="" hidden>Sources: <a data-source="/blob/main/docs/step-2-report.md" hidden>step 2 report</a> and the prompt-reuse log in the repository.</p>
+      </details>
     </section>
 
     <section id="use">
       <h2><span class="n">04</span>Use it in your app</h2>
-      <p>Pulse is plain files: a WebAssembly module, two small JavaScript files and the GPU kernels. Build them with <code>scripts/deploy-pulse-demo.sh --build-only</code>, serve the folder, and keep its layout.</p>
+      <p>Pulse is plain files: a WebAssembly module, two small JavaScript files and the GPU kernels. Serve them from your own site and keep the folder layout. <span data-source="" hidden>Build them with <code>scripts/deploy-pulse-demo.sh --build-only</code>.</span> <span data-no-source>The source is not published yet.</span></p>
       <div class="win snippet">
         <div class="win-bar"><span class="win-title">app.js</span></div>
         <pre tabindex="0" aria-label="Code sample"><code id="snippet">import { load } from "./pulse-wasm/js/pulse.js";
+
+const repo = "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF";
+const revision = "9217f5db79a29953eb74d5343926648285ec7e67";
+const file = "qwen2.5-0.5b-instruct-q4_0.gguf";
 
 const engine = await load({
   wasmUrl: "pulse.wasm",
   tokenizerUrl: "vocab/qwen2.5.tokenizer.json",
   kernelsUrl: "vein/kernels/manifest.json",
-  modelUrl: "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_0.gguf",
+  modelUrl: `${repo}/resolve/${revision}/${file}`,
   onProgress: ({ stage, loaded, total }) =&gt; console.log(stage, loaded, total),
   onDeviceLost: error =&gt; console.error(error.message),
 });
@@ -295,12 +303,12 @@ engine.unload();</code></pre>
       </div>
       <p><button id="copy-snippet" class="btn sm" type="button"><span class="ico" data-icon="copy"></span><span class="label">Copy code</span></button>
         <button id="copy-agents" class="btn sm" type="button"><span class="ico" data-icon="copy"></span><span class="label">Copy page for agents</span></button></p>
-      <p class="note">WebGPU needs HTTPS or localhost. <a href="https://github.com/max-pantom/plasma/blob/main/pulse-wasm/README.md">Engine guide</a>.</p>
+      <p class="note">WebGPU needs HTTPS or localhost. <a data-source="/blob/main/pulse-wasm/README.md" hidden>Engine guide</a></p>
     </section>
 
     <section id="models">
       <h2><span class="n">05</span>Models and credits</h2>
-      <p>The models are the Qwen team's work at Alibaba Cloud, published under Apache-2.0 and fetched unchanged from their Hugging Face repositories, at a fixed revision. A model is offered only after it has been run and checked here.</p>
+      <p>The models are the Qwen team's work at Alibaba Cloud, published under Apache-2.0 and fetched unchanged from their Hugging Face repositories, at a fixed revision. A model is offered only after it has been tested with Pulse.</p>
       <div class="table-scroll" tabindex="0" role="region" aria-label="Models and licences">
         <table id="licence-table">
           <thead><tr><th>Model</th><th>Status</th><th>Licence</th></tr></thead>
@@ -317,7 +325,7 @@ engine.unload();</code></pre>
 </main>
 
 <footer>
-  <p><span>Pulse, by Primitive 8</span><a href="https://github.com/max-pantom/plasma">Source</a><a href="llms.txt">llms.txt</a></p>
+  <p><span>Pulse, by Primitive 8</span><a data-source="" hidden>Source</a><a href="llms.txt">llms.txt</a></p>
 </footer>
 
 <dialog id="confirm" class="win" aria-labelledby="confirm-title">

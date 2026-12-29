@@ -12,7 +12,7 @@ visitor presses download, and the browser keeps it.
 
 ## Models
 Offered and checked: Qwen2.5-0.5B-Instruct Q4_0 (284 MB download, Apache-2.0).
-Listed but not yet checked: Qwen2.5 1.5B, Coder 1.5B, 7B, Coder 7B.
+Coming soon, not downloadable yet: Qwen2.5 1.5B, Coder 1.5B, 7B, Coder 7B.
 
 ## Measured (one Apple M4, Chromium 158, 27 December 2026, provisional)
 Against WebLLM 0.2.89, same model in 4-bit:
@@ -20,7 +20,8 @@ Against WebLLM 0.2.89, same model in 4-bit:
 - Reading prompts: not faster (0.87 to 1.02 times, lower when run alone).
 - Peak memory: 725 MB against 1258 MB.
 - Engine code: 0.30 MB gzipped against 3.05 MB.
-Safari has not been tested by hand. No other GPU has been tried.
+Pulse answers in Safari on the same Mac, but speeds were measured only in Chromium.
+No other GPU has been tried.
 
 ## Use it
     import { load } from "./pulse-wasm/js/pulse.js";
@@ -29,5 +30,3 @@ Safari has not been tested by hand. No other GPU has been tried.
     const result = await engine.generate({ messages: [{ role: "user", content: "Hello" }],
       maxTokens: 64, onToken: ({ text }) => console.log(text) });
     engine.unload();
-
-Source: https://github.com/max-pantom/plasma
