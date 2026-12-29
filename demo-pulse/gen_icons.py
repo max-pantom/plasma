@@ -19,8 +19,18 @@ SLUGS = {
     "download": "v02",
     "refresh": "v01",
     "warning": "v01",
-    "gpu": "v01",
     "settings": "v01",
+    "close": "v01",
+    "chevron-down": "v01",
+    "external-link": "v01",
+    "lock": "v01",
+    "play": "v01",
+    "pause": "v01",
+    "edit": "v01",
+    "cpu": "v01",
+    "accessibility": "v01",
+    "plus": "v01",
+    "info": "v01",
 }
 
 

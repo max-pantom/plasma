@@ -1,0 +1,33 @@
+# Pulse, by Primitive 8
+
+Pulse runs language models inside the browser, on the visitor's own GPU (WebGPU).
+Prompts and answers stay on the device. The model file comes from Hugging Face after the
+visitor presses download, and the browser keeps it.
+
+## Parts
+- Cell: tokenizer (text to tokens).
+- Pulse: inference engine, written in Blood, compiled to WebAssembly.
+- Capillary: thin JavaScript bridge to WebGPU.
+- Vein: hand-written WGSL GPU kernels.
+
+## Models
+Offered and checked: Qwen2.5-0.5B-Instruct Q4_0 (284 MB download, Apache-2.0).
+Listed but not yet checked: Qwen2.5 1.5B, Coder 1.5B, 7B, Coder 7B.
+
+## Measured (one Apple M4, Chromium 158, 27 December 2026, provisional)
+Against WebLLM 0.2.89, same model in 4-bit:
+- Writing: 1.68 to 1.89 times as fast.
+- Reading prompts: not faster (0.87 to 1.02 times, lower when run alone).
+- Peak memory: 725 MB against 1258 MB.
+- Engine code: 0.30 MB gzipped against 3.05 MB.
+Safari has not been tested by hand. No other GPU has been tried.
+
+## Use it
+    import { load } from "./pulse-wasm/js/pulse.js";
+    const engine = await load({ wasmUrl: "pulse.wasm", tokenizerUrl: "vocab/qwen2.5.tokenizer.json",
+      kernelsUrl: "vein/kernels/manifest.json", modelUrl });
+    const result = await engine.generate({ messages: [{ role: "user", content: "Hello" }],
+      maxTokens: 64, onToken: ({ text }) => console.log(text) });
+    engine.unload();
+
+Source: https://github.com/max-pantom/plasma

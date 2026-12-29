@@ -21,11 +21,16 @@ PROJECT=plasma-pulse-demo
 
 DIST=demo-pulse/dist
 rm -rf "$DIST"
-mkdir -p "$DIST/src" "$DIST/vocab"
+mkdir -p "$DIST/src" "$DIST/fonts" "$DIST/vocab"
 
 # Static page assets and mock engine (?mock=1)
-cp demo-pulse/index.html demo-pulse/style.css demo-pulse/app.js demo-pulse/cache.js demo-pulse/mock-engine.js "$DIST/"
+for asset in index.html style.css boot.js app.js models.js markdown.js figures.js cache.js mock-engine.js \
+  favicon.svg apple-touch-icon.png og.png llms.txt; do
+  cp "demo-pulse/$asset" "$DIST/"
+done
 cp demo-pulse/src/icons.js "$DIST/src/"
+# Self-hosted Geist Sans and Commit Mono (SIL OFL), with their licences.
+cp demo-pulse/fonts/*.woff2 demo-pulse/fonts/LICENSE-*.txt "$DIST/fonts/"
 
 # Qwen 2.5 vocabulary (Apache-2.0, ~7 MB, well under Cloudflare Pages' 25 MB limit). Never Llama 3.
 VOCAB_SRC=""
@@ -63,7 +68,16 @@ find "$DIST" -type f -exec sh -eu -c '
   done
 ' sh "$MAX_BYTES" {} + || exit 3
 
-printf '/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: no-referrer\n/*.wasm\n  Content-Type: application/wasm\n' > "$DIST/_headers"
+# The page may only talk to its own origin and to Hugging Face, where the model lives (which redirects
+# downloads to *.hf.co). Model output is rendered without HTML; the policy is the second line of defence.
+cat > "$DIST/_headers" <<'HEADERS'
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+/*.wasm
+  Content-Type: application/wasm
+HEADERS
 
 if [ "$BUILD_ONLY" = "1" ]; then
   echo "built $DIST"
