@@ -459,6 +459,17 @@ async function streamModel(wasm, io, gpu, options, progress, err) {
         for (let remaining = shard.bytes; remaining;) {
           const take = Math.min(remaining, step);
           await consume(take, input);
+          if (type === 14 || type === 3) {
+            gpu.upload(shard.data, input, take, d);
+            d += take;
+            remaining -= take;
+            queued += take;
+            if (queued >= 32 * CHUNK) {
+              await gpu.device.queue.onSubmittedWorkDone();
+              queued = 0;
+            }
+            continue;
+          }
           const units = take / unit;
           const dataBytes = units * (type === 2 ? 16 : type === 8 ? 32 : 4);
           const scaleBytes = shard.scales ? Math.ceil(units / 2) * 4 : 0;
@@ -588,6 +599,7 @@ async function loadText(wasm, io, url, err, context) {
   let memory, ranges;
   const streamOptions = { stream: true };
   return {
+    count,
     isStop(id) { return id === eot || id === eos; },
     chat(messages) {
       if (!Array.isArray(messages)) throw TypeError("Pulse expects messages or promptIds");
@@ -616,6 +628,13 @@ async function loadText(wasm, io, url, err, context) {
 
 function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile, reuseKv, saveKv) {
   const { vocab, batch, context, ids, logits, selected, lists } = graph;
+  // Keep raw logits for comparisons, but never sample GGUF padding rows.
+  const valid = Math.min(vocab, tokenizer.count);
+  if (valid < vocab) for (const list of lists) {
+    list.tail = wasm.pulse_select(list.ptr + list.words * 4, COMMAND_WORDS - list.words,
+      valid, logits, graph.tiles, selected, 32);
+    if (!list.tail) throw Error("Pulse could not restrict token selection");
+  }
   const limits = Object.fromEntries([
     "maxBufferSize", "maxStorageBufferBindingSize", "maxComputeWorkgroupsPerDimension",
     "minStorageBufferOffsetAlignment",
@@ -676,7 +695,7 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile, reuseKv, sav
     if (!(prompt instanceof Uint32Array)) throw TypeError("Pulse promptIds must be a Uint32Array");
     if (!prompt.length || prompt.length + extra > context)
       throw RangeError(`Pulse context limit is ${context} tokens (prompt ${prompt.length}, completion ${extra})`);
-    for (const id of prompt) if (id >= vocab) throw RangeError(`Pulse token ID ${id} exceeds vocabulary size ${vocab}`);
+    for (const id of prompt) if (id >= valid) throw RangeError(`Pulse token ID ${id} exceeds vocabulary size ${vocab}`);
   }
 
   async function prefill(prompt, signal, mode, k, capture, batchSize = batch, start = 0, track = false) {
@@ -844,10 +863,10 @@ function makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile, reuseKv, sav
           const t = performance.now();
           let id = outputWords[at];
           if (!greedy) {
-            id = wasm.pulse_sample(rng, 1, k ? 0 : output, k ? 0 : vocab, k ? output : 0, k,
+            id = wasm.pulse_sample(rng, 1, k ? 0 : output, k ? 0 : valid, k ? output : 0, k,
               temperature, topP, topK, cands, vocab, prob, vocab) >>> 0;
           }
-          if (id >= vocab) throw Error(`Pulse GPU returned an invalid token ID ${id}`);
+          if (id >= valid) throw Error(`Pulse GPU returned an invalid token ID ${id}`);
           if (!ignoreEos && (id === graph.eos || tokenizer.isStop(id))) { finishReason = "stop"; break; }
           const chunk = tokenizer.decode(id, utf8);
           generated[n++] = id;

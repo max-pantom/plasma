@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 
 // Only the GGUF prefix is present. Offsets model the declared payload without
 // allocating gigabytes of weights for the overflow cases.
-function gguf({ width = 32, heads = 1, vocab = 64, context = 4096, type = 2 } = {}) {
+function gguf({ large = false, width = 32, heads = 1, vocab = 64, context = 4096, type = 2 } = {}) {
   const chunks = [];
   const u32 = n => { const b = Buffer.alloc(4); b.writeUInt32LE(n); chunks.push(b); };
   const u64 = n => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(n)); chunks.push(b); };
@@ -30,6 +30,7 @@ function gguf({ width = 32, heads = 1, vocab = 64, context = 4096, type = 2 } = 
     ["blk.0.ffn_norm.weight", width], ["blk.0.ffn_gate.weight", width, 64],
     ["blk.0.ffn_up.weight", width, 64], ["blk.0.ffn_down.weight", 64, width],
   ];
+  if (large) tensors.push(["output.weight", width, vocab, 14]);
   u32(0x46554747);
   u32(3);
   u64(tensors.length);
@@ -50,7 +51,7 @@ function gguf({ width = 32, heads = 1, vocab = 64, context = 4096, type = 2 } = 
     }
   }
   const pad = n => Math.ceil(n / 32) * 32;
-  let offset = 0;
+  let offset = large ? 2 ** 32 : 0;
   for (const [name, cols, rows, ty = rows ? 2 : 0] of tensors) {
     str(name);
     u32(rows ? 2 : 1);
@@ -59,7 +60,7 @@ function gguf({ width = 32, heads = 1, vocab = 64, context = 4096, type = 2 } = 
     u32(ty);
     u64(offset);
     const elements = cols * (rows ?? 1);
-    offset = pad(offset + (ty === 2 ? elements / 32 * 18 : elements * 4));
+    offset = pad(offset + (ty === 14 ? elements / 256 * 210 : ty === 2 ? elements / 32 * 18 : elements * 4));
   }
   const prefix = Buffer.concat(chunks);
   const bytes = Buffer.alloc(pad(prefix.length));
@@ -78,8 +79,21 @@ function layout(fixture, { context = 4096, batch = 1, limit = 0xffffffff, errSiz
   const name = alloc(nameSize);
   const err = alloc(errSize);
   new Uint8Array(wasm.memory.buffer, prefix, bytes.length).set(bytes);
-  const status = wasm.pulse_layout(prefix, bytes.length, fileBytes, context, batch, limit, 65535, 1,
+  const status = wasm.pulse_layout(prefix, bytes.length, fileBytes, context, batch, limit, 65535, Number(!fixture.large),
     header, 64, shards, 4096, name, nameSize, err, errSize);
+  if (fixture.large) {
+    assert.equal(status, 1);
+    const [vocab,,,,,,count] = new Uint32Array(wasm.memory.buffer, header, 7);
+    assert.equal(vocab, 152064);
+    const table = new Uint32Array(wasm.memory.buffer, shards, count * 9);
+    let outputRows = 0;
+    for (let i = 0; i < table.length; i += 9) {
+      assert.equal(table[i + 5], 1);
+      assert(table[i + 7] <= limit);
+      if (table[i + 1] === 14) outputRows += table[i + 3];
+    }
+    assert.equal(outputRows, vocab);
+  }
   const read = (ptr, length) => {
     if (!length) return "";
     const bytes = new Uint8Array(wasm.memory.buffer, ptr, length);
@@ -94,6 +108,7 @@ function layout(fixture, { context = 4096, batch = 1, limit = 0xffffffff, errSiz
   return result;
 }
 
+layout({ large: true, width: 3584, heads: 28, vocab: 152064 }, { limit: 128 << 20 });
 assert.deepEqual(layout({}, { nameSize: 5 }), { status: 1, name: "Aé", error: "" });
 assert.equal(layout({}, { nameSize: 0 }).status, 1);
 
