@@ -20,69 +20,49 @@
    "metrics": [
     {
      "id": "pulse.decode.p128",
-     "label": "Writing speed, 128-token prompt",
+     "label": "Generation speed, 128-token prompt",
      "unit": "tok/s",
-     "runs": [
-      {
-       "plasma": 139.5,
-       "rival": 76.7,
-       "ratio": 1.82
-      },
-      {
-       "plasma": 135.9,
-       "rival": 81,
-       "ratio": 1.68
-      }
-     ],
      "ratio": {
-      "min": 1.68,
-      "max": 1.82
+      "value": 1.64
      },
      "lowerIsBetter": false,
      "goal": ">= 1.2x",
      "result": "met",
      "display": {
-      "ratio": "1.68–1.82×"
+      "ratio": "1.64×"
      },
      "sources": [
-      "docs/step-2-report.md",
-      "docs/step-2-results/run1.json",
-      "docs/step-2-results/run2.json"
-     ]
+      "docs/step-2-decode.md"
+     ],
+     "plasma": 132.8,
+     "rivalValue": 81.2,
+     "commit": "0782706",
+     "outputHead": "separate 8-bit (Q8_0)"
     },
     {
      "id": "pulse.decode.p512",
-     "label": "Writing speed, 512-token prompt",
+     "label": "Generation speed, 512-token prompt",
      "unit": "tok/s",
-     "runs": [
-      {
-       "plasma": 128.1,
-       "rival": 67.7,
-       "ratio": 1.89
-      },
-      {
-       "plasma": 129.3,
-       "rival": 69.6,
-       "ratio": 1.86
-      }
-     ],
      "ratio": {
-      "min": 1.86,
-      "max": 1.89
+      "value": 1.74
      },
      "lowerIsBetter": false,
      "goal": ">= 1.2x",
      "result": "met",
      "display": {
-      "ratio": "1.86–1.89×"
+      "ratio": "1.74×"
      },
      "sources": [
-      "docs/step-2-report.md"
-     ]
+      "docs/step-2-decode.md"
+     ],
+     "plasma": 122.8,
+     "rivalValue": 70.4,
+     "commit": "0782706",
+     "outputHead": "separate 8-bit (Q8_0)"
     },
     {
      "id": "pulse.decode.live",
-     "label": "Live writing speed on M4 Mac mini",
+     "label": "Live generation speed on M4 Mac mini",
      "unit": "tok/s",
      "result": "todo",
      "display": {
@@ -560,7 +540,7 @@
     },
     {
      "id": "kv.decodeVsMain",
-     "label": "Writing speed vs main",
+     "label": "Generation speed vs main",
      "unit": "tok/s",
      "main": 101.8,
      "kv": 101.7,
@@ -807,6 +787,82 @@
      "sources": [
       "README.md"
      ]
+    },
+    {
+     "id": "cell.native1T.mbs",
+     "label": "Native code, one CPU core",
+     "unit": "MB/s",
+     "rival": "Hugging Face tokenizers 1.0.1, engine only",
+     "result": "missed",
+     "goal": "1.5x",
+     "perVocab": {
+      "GPT-2": {
+       "plasma": 158,
+       "rival": 215
+      },
+      "GPT-2 .tiktoken": {
+       "plasma": 151,
+       "rival": 231
+      },
+      "cl100k": {
+       "plasma": 147,
+       "rival": 180
+      },
+      "o200k": {
+       "plasma": 121,
+       "rival": 145
+      },
+      "Llama 3": {
+       "plasma": 130,
+       "rival": 170
+      },
+      "Qwen 2.5": {
+       "plasma": 124,
+       "rival": 153
+      }
+     },
+     "sources": [
+      "README.md",
+      "bench/results/report-fair.md"
+     ]
+    },
+    {
+     "id": "cell.nativeAll.mbs",
+     "label": "Native code, all CPU cores (10)",
+     "unit": "MB/s",
+     "rival": "Hugging Face tokenizers 1.0.1, engine only",
+     "result": "missed",
+     "goal": "1.5x",
+     "perVocab": {
+      "GPT-2": {
+       "plasma": 1646,
+       "rival": 1597
+      },
+      "GPT-2 .tiktoken": {
+       "plasma": 1098,
+       "rival": 1844
+      },
+      "cl100k": {
+       "plasma": 1356,
+       "rival": 1109
+      },
+      "o200k": {
+       "plasma": 1144,
+       "rival": 1244
+      },
+      "Llama 3": {
+       "plasma": 1196,
+       "rival": 1200
+      },
+      "Qwen 2.5": {
+       "plasma": 1189,
+       "rival": 1011
+      }
+     },
+     "sources": [
+      "README.md",
+      "bench/results/report-fair.md"
+     ]
     }
    ]
   },
@@ -911,7 +967,13 @@
  "site": {
   "repoPublic": false,
   "sourceUrl": "https://github.com/max-pantom/plasma",
-  "licenceProposed": "Apache-2.0"
+  "licenceProposed": "Apache-2.0",
+  "url": "https://pulse.primitive8.cc",
+  "packagesPublished": false,
+  "packages": {
+   "pulse": "@primitive8/pulse",
+   "cell": "@primitive8/cell"
+  }
  },
  "todo": [
   "Live 88–125 tok/s figure from the brief: no source in the repo.",
