@@ -967,12 +967,13 @@
  "site": {
   "repoPublic": false,
   "sourceUrl": "https://github.com/max-pantom/plasma",
-  "licenceProposed": "Apache-2.0",
+  "licenceProposed": "MIT",
   "url": "https://pulse.primitive8.cc",
   "packagesPublished": false,
   "packages": {
    "pulse": "@primitive8/pulse",
-   "cell": "@primitive8/cell"
+   "cell": "@primitive8/cell",
+   "create": "@primitive8/create-pulse"
   }
  },
  "todo": [

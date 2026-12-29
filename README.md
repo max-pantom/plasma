@@ -6,7 +6,7 @@ Language-model tools that run in the browser, with no server. Three npm packages
 |---|---|---|---|
 | [`@primitive8/pulse`](packages/pulse) | `0.1.0` | Runs `qwen2` GGUF language models (`Q4_0`, `Q8_0`, `F16`, `BF16`, `F32`) on the visitor's GPU (WebAssembly + WebGPU) and streams text. | ~2.3 MB, almost all of it the tokenizer file |
 | [`@primitive8/cell`](packages/cell) | `1.0.0` | Turns text into token ids and back, in the browser and Node. Same ids as Hugging Face `tokenizers` and `tiktoken`. | ~0.26 MB |
-| [`@primitive8/create-pulse`](packages/create-pulse) | `0.1.0` | Scaffolds a local Vite chat app (`npm create @primitive8/pulse my-chat`). | ~3 KB |
+| [`@primitive8/create-pulse`](packages/create-pulse) | `0.1.0` | Scaffolds a local Vite chat app (`npm create @primitive8/pulse@latest my-chat`). | ~3 KB |
 
 Both engines are written in [Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly, with a small JavaScript layer on top. Plasma is the whole stack: **Cell** (tokenizer), **Pulse** (browser inference engine), **Vein** (the WebGPU kernels) and **Capillary** (the thin JavaScript WebGPU bridge).
 
@@ -15,7 +15,7 @@ Both engines are written in [Blood](https://github.com/anomalyco/blood) and comp
 ```sh
 npm install @primitive8/pulse
 # or scaffold a starter app:
-npm create @primitive8/pulse my-chat
+npm create @primitive8/pulse@latest my-chat
 ```
 
 ```js
@@ -39,6 +39,8 @@ The engine, the GPU kernels and the Qwen 2.5 tokenizer file are inside the packa
 
 ```sh
 npm install @primitive8/cell
+# or in Blood (zero capabilities, caps: []):
+blood pkg add https://github.com/max-pantom/plasma --name=plasma_tok --path=plasma-tok --tag=cell-v1.0.0
 ```
 
 ```js
@@ -53,7 +55,7 @@ No vocabulary is bundled: they are downloaded and checked against a SHA-256, bec
 
 ## Examples
 
-- [`packages/create-pulse`](packages/create-pulse): starter template (`npm create @primitive8/pulse my-chat`).
+- [`packages/create-pulse`](packages/create-pulse): starter template (`npm create @primitive8/pulse@latest my-chat`).
 - [`examples/html/pulse.html`](examples/html/pulse.html) and [`examples/html/cell.html`](examples/html/cell.html): one file each, no build step.
 - [`examples/vite`](examples/vite): a Vite + React chat that uses `usePulse`, `chat.send` and a live token count from Cell.
 

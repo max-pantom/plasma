@@ -135,9 +135,12 @@ k.decode_into(ids, mut out)?</code></pre></div>
 const cell = await Cell.load("qwen2.5");   // or "gpt-4o", "gpt2", or a URL
 const tokens = cell.count("How many tokens is this sentence?");</code></pre></div>
 <p class="note">MIT licensed under Primitive 8. Same token IDs as Hugging Face tokenizers and tiktoken.</p>
-<h3 class="sub">From the source</h3>
+<h3 class="sub">From Blood</h3>
 <div class="win snippet"><div class="win-bar"><span class="win-title">shell</span></div>
-<pre tabindex="0" aria-label="Command line"><code data-lang="shell">blood build plasma_tok.main -o build/plasma-tok
+<pre tabindex="0" aria-label="Command line"><code data-lang="shell">blood pkg add https://github.com/max-pantom/plasma --name=plasma_tok --path=plasma-tok --tag=cell-v1.0.0
+
+# CLI from the repository:
+blood build plasma_tok_cli.main -o build/plasma-tok
 build/plasma-tok encode --vocab tokenizer.json input.txt
 build/plasma-tok count  --vocab tokenizer.json input.txt</code></pre></div>
 <p class="note"><span data-no-source>The source repository is not public yet.</span></p>

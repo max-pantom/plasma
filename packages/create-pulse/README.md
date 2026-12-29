@@ -3,7 +3,7 @@
 Scaffold a local browser LLM chat app powered by [`@primitive8/pulse`](https://pulse.primitive8.cc) and WebGPU.
 
 ```sh
-npm create @primitive8/pulse my-chat
+npm create @primitive8/pulse@latest my-chat
 cd my-chat
 npm install
 npm run dev
