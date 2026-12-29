@@ -134,21 +134,23 @@ pub fn sample(mut state: [u64], logits: [f32], entries: [pulse_text.Logit], temp
 <pre tabindex="0" aria-label="JavaScript example"><code data-lang="JavaScript">import { Pulse } from "@primitive8/pulse";
 
 if (await Pulse.supported()) {
-  const ai = await Pulse.load("qwen2.5-0.5b", {
+  // Short name, Hugging Face repo/file, direct GGUF URL, or local File:
+  const ai = await Pulse.load("hf:Qwen/Qwen2.5-1.5B-Instruct-GGUF", {
+    worker: true,
     onProgress: (progress) =&gt; console.log(progress),
   });
 
-  // Stream a reply piece by piece.
-  for await (const word of ai.stream("Explain how a GPU works.")) {
-    output.textContent += word;
-  }
-
-  // Or keep a conversation, with a system prompt and a way to stop.
+  // Stream a reply piece by piece in a conversation.
   const controller = new AbortController();
   const chat = ai.chat({ system: "Answer in one paragraph." });
-  await chat.send("What is a token?", { maxTokens: 128, signal: controller.signal });
+  for await (const word of chat.stream("What is a token?", {
+    maxTokens: 128,
+    signal: controller.signal,
+  })) {
+    output.textContent += word;
+  }
 }</code></pre></div>
-<p class="note">This is the planned package interface. The packages are still being built.</p>
+<p class="note">MIT licensed under Primitive 8. Or scaffold a starter app with <code>npm create pulse@latest my-chat</code>.</p>
 <h3 class="sub">From the source, today</h3>
 <div class="win snippet"><div class="win-bar"><span class="win-title">Engine module</span></div>
 <pre tabindex="0" aria-label="JavaScript example"><code data-lang="JavaScript">import { load } from "./pulse-wasm/js/pulse.js";

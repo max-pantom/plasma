@@ -131,7 +131,67 @@ function cacheWriter(cache, key, headers, index = { count: 0, bytes: 0, complete
   };
 }
 
-function replayChunks(cache, key, hit, url, signal) {
+function isBlob(value) {
+  return typeof Blob !== "undefined" && value instanceof Blob;
+}
+
+function fileSource(blob, tiedOutput = true) {
+  const size = blob.size;
+  let offset = 0, parts, partIdx = 0;
+  let end = Math.min(size, FIRST_RANGE);
+  let readingHeader = true;
+  return {
+    size,
+    etag: typeof blob.lastModified === "number" ? String(blob.lastModified) : null,
+    expected: size,
+    discarded: 0,
+    cached: true,
+    at: 0,
+    pause: false,
+    async next() {
+      this.pause = false;
+      if (readingHeader) {
+        if (offset >= size) return null;
+        if (offset >= end) end = Math.min(size, offset + NEXT_RANGE);
+        const to = Math.min(end, offset + CHUNK);
+        const buf = new Uint8Array(await blob.slice(offset, to).arrayBuffer());
+        this.at = offset;
+        offset += buf.length;
+        this.pause = offset === end;
+        return buf;
+      }
+      while (partIdx < parts.length) {
+        const pair = parts[partIdx];
+        if (offset < pair[0]) offset = pair[0];
+        if (offset >= pair[1]) { partIdx++; continue; }
+        const to = Math.min(pair[1], offset + CHUNK);
+        const buf = new Uint8Array(await blob.slice(offset, to).arrayBuffer());
+        this.at = offset;
+        offset += buf.length;
+        return buf;
+      }
+      return null;
+    },
+    async select(ranges) {
+      readingHeader = false;
+      const headerEnd = offset;
+      if (!tiedOutput) ranges = [[0, size]];
+      parts = [];
+      for (let [from, to] of ranges) {
+        from = Math.max(from, headerEnd);
+        if (from >= to) continue;
+        const previous = parts.at(-1);
+        if (previous && from - previous[1] <= 65536) previous[1] = to;
+        else parts.push([from, to]);
+      }
+      this.expected = headerEnd + parts.reduce((sum, [from, to]) => sum + to - from, 0);
+    },
+    async cancel() {},
+    async finish() { return true; },
+  };
+}
+
+function replayChunks(cache, key, hit, url, signal, reqHeaders) {
   const index = indexOfCopy(hit);
   const headers = hit.headers;
   const size = Number(headers.get("x-pulse-size"));
@@ -165,7 +225,7 @@ function replayChunks(cache, key, hit, url, signal) {
       if (skip >= to - from) { skip -= to - from; continue; }
       from += skip;
       skip = 0;
-      const range = await fetchRange(url, from, to, signal);
+      const range = await fetchRange(url, from, to, signal, reqHeaders);
       if (range.size !== size || range.etag !== etag) {
         await range.response.body?.cancel();
         await removeCopy(cache, key);
@@ -225,8 +285,9 @@ function wholeSource(response, save, cached) {
   };
 }
 
-async function fetchRange(url, from, to, signal) {
-  const response = await fetch(url, { signal, cache: "no-store", headers: { Range: `bytes=${from}-${to - 1}` } });
+async function fetchRange(url, from, to, signal, reqHeaders) {
+  const headers = reqHeaders ? { ...reqHeaders, Range: `bytes=${from}-${to - 1}` } : { Range: `bytes=${from}-${to - 1}` };
+  const response = await fetch(url, { signal, cache: "no-store", headers });
   if (!response.ok) throw Error(`Pulse download failed for ${url} (HTTP ${response.status})`);
   if (response.status === 200) return { response };
   const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(response.headers.get("content-range") ?? "");
@@ -240,7 +301,7 @@ async function fetchRange(url, from, to, signal) {
 }
 
 // The header in small ranges, then only the tensor ranges the layout asks for.
-function rangeSource(url, first, cache, signal, tiedOutput = true) {
+function rangeSource(url, first, cache, signal, tiedOutput = true, reqHeaders) {
   const { size, etag } = first;
   let reader = first.response.body.getReader();
   let offset = 0, end = first.end, skip = 0, parts, save;
@@ -253,7 +314,7 @@ function rangeSource(url, first, cache, signal, tiedOutput = true) {
         if (!reader) {
           const [from, to] = parts ? parts.shift() ?? [size, size] : [end, Math.min(size, end + NEXT_RANGE)];
           if (from >= to) return null;
-          const range = await fetchRange(url, from, to, signal);
+          const range = await fetchRange(url, from, to, signal, reqHeaders);
           const length = range.size ?? Number(range.response.headers.get("content-length"));
           if (length !== size || range.response.headers.get("etag") !== etag) {
             await range.response.body?.cancel();
@@ -357,7 +418,8 @@ async function invalidate(cache, key, original, originalUrl) {
   });
 }
 
-async function weightSource(url, cacheWeights, tiedOutput, signal) {
+async function weightSource(url, cacheWeights, tiedOutput, signal, reqHeaders) {
+  if (isBlob(url)) return fileSource(url, tiedOutput);
   const cache = cacheWeights && navigator.locks ? await globalThis.caches?.open(CACHE).catch(() => null) : null;
   const [partial, whole] = cache ? await Promise.all(
     [tiedKey(url), url].map(key => cache.match(key).catch(() => null))) : [];
@@ -369,14 +431,15 @@ async function weightSource(url, cacheWeights, tiedOutput, signal) {
     if (!complete(hit)) {
       const tag = hit.headers.get("etag");
       if ((tag && !tag.startsWith("W/")) || /\/resolve\/[0-9a-f]{40}\//i.test(url))
-        return replayChunks(cache, key, hit, url, signal);
+        return replayChunks(cache, key, hit, url, signal, reqHeaders);
       await removeCopy(cache, key);
-      return weightSource(url, cacheWeights, tiedOutput, signal);
+      return weightSource(url, cacheWeights, tiedOutput, signal, reqHeaders);
     }
-    const source = indexOfCopy(hit) ? replayChunks(cache, key, hit, url, signal) : hit === partial ? partialSource(hit) : wholeSource(hit, null, true);
+    const source = indexOfCopy(hit) ? replayChunks(cache, key, hit, url, signal, reqHeaders) : hit === partial ? partialSource(hit) : wholeSource(hit, null, true);
     // Stream immediately. Even a fast HEAD must wait for this reader to
     // finish before eviction. Offline and failed probes leave both copies alone.
     const probe = fetch(url, { method: "HEAD", cache: "no-store",
+      ...(reqHeaders ? { headers: reqHeaders } : {}),
       signal: AbortSignal.timeout(3000) }).catch(() => null);
     const finish = source.finish;
     source.finish = async ok => {
@@ -394,11 +457,11 @@ async function weightSource(url, cacheWeights, tiedOutput, signal) {
   }
   let response;
   if (tiedOutput || cacheWeights) {
-    const first = await fetchRange(url, 0, FIRST_RANGE, signal);
-    if (first.size !== undefined) return rangeSource(url, first, cache, signal, tiedOutput);
+    const first = await fetchRange(url, 0, FIRST_RANGE, signal, reqHeaders);
+    if (first.size !== undefined) return rangeSource(url, first, cache, signal, tiedOutput, reqHeaders);
     // Range was ignored: stream the whole file and discard what is not needed.
     response = first.response;
-  } else response = await fetchAsset(url, { cache: "no-store", signal });
+  } else response = await fetchAsset(url, { cache: "no-store", signal, ...(reqHeaders ? { headers: reqHeaders } : {}) });
   const size = Number(response.headers.get("content-length"));
   const headers = new Headers();
   if (response.headers.has("etag")) headers.set("etag", response.headers.get("etag"));
@@ -430,39 +493,51 @@ function memoryIO(wasm) {
 // Run the same WASM layout as load, without creating weight buffers or
 // advancing the range reader past the header.
 export async function checkModel({
-  modelUrl, tiedOutput = true, contextLength = 4096, kernelsUrl, signal,
+  modelUrl, tiedOutput = true, contextLength = 4096, kernelsUrl, signal, headers,
   wasmUrl = new URL("../../pulse.wasm", import.meta.url), bindingLimit,
   prefillBatchSize = Math.min(128, contextLength),
 }) {
-  const result = { ok: false, reason: null, name: "", contextLength,
-    downloadBytes: 0, gpuBytes: 0, cachedBytes: 0, storageFree: null };
+  const result = { ok: false, reason: null, detail: null, name: "", contextLength,
+    downloadBytes: 0, gpuBytes: 0, cachedBytes: 0, storageFree: null,
+    maxBufferSize: null, maxStorageBufferBindingSize: null };
   signal?.throwIfAborted();
-  if (!navigator.gpu) return { ...result, reason: "no-webgpu" };
+  if (!navigator.gpu) return { ...result, reason: "no-webgpu", detail: "This browser does not support WebGPU." };
   let gpu, source, reason = "network";
   try {
-    const url = new URL(modelUrl, location.href).href;
+    const local = isBlob(modelUrl);
+    const url = local ? `file://${modelUrl.name || "local.gguf"}` : new URL(modelUrl, location.href).href;
     const binary = await (await fetchAsset(wasmUrl, { signal })).arrayBuffer();
     const { instance: { exports: wasm } } = await WebAssembly.instantiate(binary);
     wasm.__wasm_call_ctors?.();
     const io = memoryIO(wasm);
     reason = "gpu-limits";
     gpu = await createDevice(wasm.memory, { signal, manifestUrl: kernelsUrl, bindingLimit, maxCommands: MAX_COMMANDS });
+    result.maxBufferSize = gpu.limits.maxBufferSize;
+    result.maxStorageBufferBindingSize = gpu.limits.maxStorageBufferBindingSize;
     reason = "network";
-    const first = await fetchRange(url, 0, FIRST_RANGE, signal);
-    source = first.size ? rangeSource(url, first, null, signal) : wholeSource(first.response, null, false);
+    if (local) {
+      source = fileSource(modelUrl, tiedOutput);
+    } else {
+      const first = await fetchRange(url, 0, FIRST_RANGE, signal, headers);
+      source = first.size ? rangeSource(url, first, null, signal, tiedOutput, headers) : wholeSource(first.response, null, false);
+    }
     if (!Number.isInteger(contextLength) || contextLength < 1 || contextLength > 32768) throw RangeError("Invalid Pulse contextLength");
     const estimate = await navigator.storage?.estimate?.().catch(() => null);
     if (estimate?.quota !== undefined) result.storageFree = Math.max(0, estimate.quota - estimate.usage);
     await streamModel(wasm, io, gpu, { signal, modelUrl, contextLength, prefillBatchSize,
-      tiedOutput, source, result }, () => {}, io.alloc(1024));
-    const copies = await listSavedModels().catch(() => []);
-    for (const copy of copies) {
-      if (copy.url !== url || (copy.tiedOutput && !tiedOutput)) continue;
-      if (copy.complete) result.cachedBytes = result.downloadBytes;
-      else if (copy.tiedOutput === tiedOutput) result.cachedBytes = Math.max(result.cachedBytes, copy.bytes);
+      tiedOutput, source, result, headers }, () => {}, io.alloc(1024));
+    if (local) {
+      result.cachedBytes = result.downloadBytes;
+    } else {
+      const copies = await listSavedModels().catch(() => []);
+      for (const copy of copies) {
+        if (copy.url !== url || (copy.tiedOutput && !tiedOutput)) continue;
+        if (copy.complete) result.cachedBytes = result.downloadBytes;
+        else if (copy.tiedOutput === tiedOutput) result.cachedBytes = Math.max(result.cachedBytes, copy.bytes);
+      }
+      if (result.storageFree !== null && result.storageFree < result.downloadBytes - result.cachedBytes)
+        result.reason = "storage";
     }
-    if (result.storageFree !== null && result.storageFree < result.downloadBytes - result.cachedBytes)
-      result.reason = "storage";
     result.ok = result.reason === null;
   } catch (error) {
     signal?.throwIfAborted();
@@ -470,6 +545,7 @@ export async function checkModel({
     else if (/limit|binding|row group/.test(error.message)) reason = "gpu-limits";
     else if (/GGUF|Invalid Pulse/.test(error.message)) reason = "unsupported-model";
     result.reason = reason;
+    result.detail = error.message || String(error);
   } finally {
     await source?.cancel().catch(() => {});
     gpu?.destroy();
@@ -478,9 +554,10 @@ export async function checkModel({
 }
 
 async function streamModel(wasm, io, gpu, options, progress, err) {
-  const { signal, modelUrl, cacheWeights = true, contextLength, prefillBatchSize, tiedOutput } = options;
-  const url = new URL(modelUrl, location.href).href;
-  const source = options.source ?? await weightSource(url, cacheWeights, tiedOutput, signal);
+  const { signal, modelUrl, cacheWeights = true, contextLength, prefillBatchSize, tiedOutput, headers } = options;
+  const local = isBlob(modelUrl);
+  const url = local ? `file://${modelUrl.name || "local.gguf"}` : new URL(modelUrl, location.href).href;
+  const source = options.source ?? await weightSource(local ? modelUrl : url, cacheWeights, tiedOutput, signal, headers);
   const total = source.size;
   const tied = Number(tiedOutput);
   let downloaded = 0, chunk, pos = 0, ok = false;
@@ -725,7 +802,7 @@ async function streamModel(wasm, io, gpu, options, progress, err) {
 const DECODE = 1, MATMUL = 2, ATTENTION = 4;
 
 export async function load({
-  signal, wasmUrl, modelUrl, tokenizerUrl, kernelsUrl, onProgress, onDeviceLost,
+  signal, wasmUrl, modelUrl, tokenizerUrl, kernelsUrl, onProgress, onDeviceLost, headers,
   contextLength = 4096, prefillBatchSize = Math.min(128, contextLength),
   subgroups = "auto", f16 = true, bindingLimit, cacheWeights = true, profile = false,
   // Project logits with the 4-bit embedding; output.weight is never fetched.
@@ -767,10 +844,11 @@ export async function load({
     // Hash in parallel with the weights stream. Missing crypto disables saving.
     const code = sources && codeHash(binary, sources).catch(() => null);
     const err = io.alloc(1024);
-    const stream = () => streamModel(wasm, io, gpu, { signal,
-      modelUrl, contextLength, prefillBatchSize, cacheWeights, tiedOutput, code,
+    const local = isBlob(modelUrl);
+    const stream = () => streamModel(wasm, io, gpu, { signal, headers,
+      modelUrl, contextLength, prefillBatchSize, cacheWeights: local ? false : cacheWeights, tiedOutput, code,
     }, progress, err);
-    const graph = cacheWeights ? await locked(new URL(modelUrl, location.href).href, stream, signal) : await stream();
+    const graph = cacheWeights && !local ? await locked(new URL(modelUrl, location.href).href, stream, signal) : await stream();
     signal?.throwIfAborted();
     progress("tokenizer");
     const tokenizer = await loadText(wasm, io, tokenizerUrl, err, graph.context, signal);

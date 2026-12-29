@@ -132,9 +132,9 @@ k.decode_into(ids, mut out)?</code></pre></div>
 <div class="win snippet"><div class="win-bar"><span class="win-title">Cell</span></div>
 <pre tabindex="0" aria-label="JavaScript example"><code data-lang="JavaScript">import { Cell } from "@primitive8/cell";
 
-const cell = await Cell.load(name);   // name: the vocabulary to load
+const cell = await Cell.load("qwen2.5");   // or "gpt-4o", "gpt2", or a URL
 const tokens = cell.count("How many tokens is this sentence?");</code></pre></div>
-<p class="note">This is the planned package interface. The packages are still being built.</p>
+<p class="note">MIT licensed under Primitive 8. Same token IDs as Hugging Face tokenizers and tiktoken.</p>
 <h3 class="sub">From the source</h3>
 <div class="win snippet"><div class="win-bar"><span class="win-title">shell</span></div>
 <pre tabindex="0" aria-label="Command line"><code data-lang="shell">blood build plasma_tok.main -o build/plasma-tok

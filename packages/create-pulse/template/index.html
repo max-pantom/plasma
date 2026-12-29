@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pulse Chat</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+    .row { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.75rem; }
+    input[type="text"], #custom, #msg { flex: 1; min-width: 180px; padding: 0.4rem 0.6rem; }
+    select, button { padding: 0.4rem 0.75rem; }
+    progress { width: 100%; height: 10px; margin-bottom: 1rem; }
+    #log { min-height: 200px; border: 1px solid #ddd; padding: 0.75rem; margin-bottom: 0.75rem; white-space: pre-wrap; }
+    #log p { margin: 0.5rem 0; }
+  </style>
+</head>
+<body>
+  <div class="row">
+    <select id="model">
+      <option value="qwen2.5-0.5b">Qwen2.5 0.5B · 0.28 GB (verified)</option>
+      <option value="hf:Qwen/Qwen2.5-1.5B-Instruct-GGUF">Qwen2.5 1.5B · ~1 GB (Hugging Face)</option>
+    </select>
+    <input id="custom" placeholder="…or paste hf:owner/repo or any GGUF URL">
+    <input id="file" type="file" accept=".gguf" title="Or pick a local GGUF file">
+    <button id="loadBtn" type="button">Load</button>
+  </div>
+  <progress id="bar" value="0" max="1"></progress>
+  <div id="log"></div>
+  <form id="form" class="row">
+    <input id="msg" autocomplete="off" placeholder="Write a message…" disabled>
+    <button id="sendBtn" type="submit" disabled>Send</button>
+  </form>
+  <script type="module" src="/main.js"></script>
+</body>
+</html>
