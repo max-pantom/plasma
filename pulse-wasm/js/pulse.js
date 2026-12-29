@@ -137,15 +137,26 @@ function replayChunks(cache, key, hit, url, signal) {
   const size = Number(headers.get("x-pulse-size"));
   const etag = headers.get("etag");
   const save = index.complete ? null : cacheWriter(cache, key, headers, { ...index });
-  let active;
+  let active, pending;
   async function* chunks() {
+    // Overlap one Cache Storage lookup with conversion. Read directly from
+    // the response stream so a warm load never materializes a whole part.
+    pending = cache.match(partKey(key, 0));
     for (let i = 0; i < index.count; i++) {
-      const response = await cache.match(partKey(key, i));
+      const response = await pending;
       if (!response) {
         await removeCopy(cache, key);
         throw Error("Pulse saved chunk missing. Retry to reload the model.");
       }
-      yield new Uint8Array(await response.arrayBuffer());
+      pending = i + 1 < index.count ? cache.match(partKey(key, i + 1)).catch(() => null) : null;
+      active = response.body.getReader();
+      for (;;) {
+        const { done, value } = await active.read();
+        if (done) break;
+        yield value;
+      }
+      active.releaseLock();
+      active = null;
     }
     if (!save) return;
     let skip = index.bytes;
@@ -173,15 +184,14 @@ function replayChunks(cache, key, hit, url, signal) {
     }
   }
   const iterator = chunks();
-  const body = new ReadableStream({
-    async pull(controller) {
-      const { value, done } = await iterator.next();
-      if (done) controller.close();
-      else controller.enqueue(value);
+  const source = partialSource(hit, {
+    read: () => iterator.next(),
+    async cancel() {
+      await active?.cancel();
+      await iterator.return();
+      await (await pending)?.body?.cancel();
     },
-    async cancel() { await active?.cancel(); await iterator.return(); },
   });
-  const source = partialSource({ headers, body });
   source.cached = index.complete;
   source.finish = async ok => save ? save.finish(ok) : true;
   return source;
@@ -306,8 +316,7 @@ function rangeSource(url, first, cache, signal, tiedOutput = true) {
 }
 
 // Replays a partial copy saved by rangeSource.
-function partialSource(response) {
-  const reader = response.body.getReader();
+function partialSource(response, reader = response.body.getReader()) {
   const parts = response.headers.get("x-pulse-parts").split(",").map(part => part.split("-").map(Number));
   const expected = parts.reduce((sum, [from, to]) => sum + to - from, 0);
   let part = 0, offset = 0, held;
