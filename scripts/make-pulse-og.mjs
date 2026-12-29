@@ -12,35 +12,38 @@ const data = JSON.parse(await readFile(join(root, "demo-pulse/data/benchmarks.js
 const metric = (id) => Object.values(data.groups).flatMap((g) => g.metrics).find((m) => m.id === id);
 const font = async (name) => (await readFile(join(root, "demo-pulse/fonts", name))).toString("base64");
 
+// Four isometric plates, one for each part, with their names.
 const C = Math.cos(Math.PI / 6);
 const p = (x, y, z) => `${((x - y) * C).toFixed(1)},${((x + y) * 0.5 - z).toFixed(1)}`;
+const face = (points, fill) => `<polygon points="${points.join(" ")}" fill="${fill}" stroke="#fff1ee" stroke-width="1.5" stroke-linejoin="round"/>`;
 let plates = "";
-for (let i = 0; i < 14; i++) {
-  const z = i * 17, w = 170, h = 11;
-  const face = (points, fill) => `<polygon points="${points.join(" ")}" fill="${fill}" stroke="#fff1ee" stroke-width="1.2" stroke-linejoin="round"/>`;
+["Vein", "Capillary", "Pulse", "Cell"].forEach((name, i) => {
+  const z = i * 92, w = 120, h = 22;
   plates += face([p(0, w, z), p(w, w, z), p(w, w, z + h), p(0, w, z + h)], "#8f0a22") +
     face([p(w, 0, z), p(w, w, z), p(w, w, z + h), p(w, 0, z + h)], "#5e0314") +
-    face([p(0, 0, z + h), p(w, 0, z + h), p(w, w, z + h), p(0, w, z + h)], "#a80f2a");
-}
+    face([p(0, 0, z + h), p(w, 0, z + h), p(w, w, z + h), p(0, w, z + h)], "#a80f2a") +
+    `<text x="130" y="${60 - z}" fill="#fff7f5" font-family="M" font-size="24">${name}</text>`;
+});
+const speed = metric("cell.wasmSpeed").ratio;
 const figures = [
-  [metric("pulse.decode.p512").display.ratio, "faster writing than WebLLM"],
-  [metric("kv.repeat2000").display.speedup, "faster repeated prompts"],
-  [metric("pulse.engine").display.plasma, "engine, gzipped"],
+  [`${speed.min}–${speed.max}×`, "Cell (WASM) vs JS tokenizers, Node 22"],
+  [`${metric("pulse.decode.p128").ratio.value}–${metric("pulse.decode.p512").ratio.value}×`, "Pulse generation speed vs WebLLM"],
+  [metric("pulse.memory").display.ratio, "peak memory vs WebLLM"],
 ];
 const html = `<style>
 @font-face { font-family: G; src: url(data:font/woff2;base64,${await font("geist-sans-latin-500-normal.woff2")}); }
 @font-face { font-family: M; src: url(data:font/woff2;base64,${await font("commit-mono-latin-400-normal.woff2")}); }
 body { margin: 0; width: 1200px; height: 630px; background: #d61c3a; color: #fff7f5; font-family: G; position: relative; overflow: hidden; }
-h1 { position: absolute; left: 64px; top: 36px; margin: 0; font-size: 150px; letter-spacing: -0.05em; line-height: 1; }
-h2 { position: absolute; left: 68px; top: 206px; margin: 0; font-size: 46px; letter-spacing: -0.02em; font-weight: 500; }
-ul { position: absolute; left: 68px; bottom: 56px; margin: 0; padding: 0; list-style: none; display: flex; gap: 40px; }
-li { border-top: 2px solid #fff1ee; padding-top: 14px; width: 250px; }
-b { display: block; font-size: 46px; letter-spacing: -0.04em; font-weight: 500; white-space: nowrap; }
+h1 { position: absolute; left: 64px; top: 64px; margin: 0; width: 640px; font-size: 62px; letter-spacing: -0.035em; line-height: 1.08; font-weight: 500; }
+h2 { position: absolute; left: 66px; top: 224px; margin: 0; font: 22px M; }
+ul { position: absolute; left: 68px; bottom: 56px; margin: 0; padding: 0; list-style: none; display: grid; gap: 22px; }
+li { display: flex; align-items: baseline; gap: 20px; }
+b { width: 270px; font-size: 40px; letter-spacing: -0.035em; font-weight: 500; white-space: nowrap; }
 span { font: 18px M; }
-svg { position: absolute; right: 70px; top: 70px; }
+svg { position: absolute; right: 20px; top: 90px; }
 </style>
-<h1>Plasma</h1><h2>written in Blood 🩸</h2>
-<svg width="310" height="410" viewBox="-160 -240 320 420">${plates}</svg>
+<h1>Run a language model in your browser</h1><h2>Plasma · pulse.primitive8.cc</h2>
+<svg width="420" height="440" viewBox="-115 -320 390 410">${plates}</svg>
 <ul>${figures.map(([n, label]) => `<li><b>${n}</b><span>${label}</span></li>`).join("")}</ul>`;
 
 const browser = await chromium.launch({ executablePath: process.env.PULSE_CHROMIUM ?? join(homedir(),

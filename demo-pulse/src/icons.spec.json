@@ -1,0 +1,33 @@
+{
+  "schema": "crate.style-spec/1",
+  "style": "hard-edged monoline",
+  "grid": {
+    "size": 16,
+    "padding": 1.5,
+    "snap": 0.25,
+    "kind": "vector"
+  },
+  "stroke": {
+    "mode": "stroke",
+    "width": 1.5,
+    "cap": "square",
+    "join": "miter"
+  },
+  "corners": {
+    "style": "sharp",
+    "radius": 0
+  },
+  "silhouette": {
+    "weight": 0.3
+  },
+  "palette": {
+    "background": "#d61c3a",
+    "colors": [
+      {
+        "name": "ink",
+        "hex": "#fff7f5"
+      }
+    ]
+  },
+  "notes": "Square, early-Macintosh tool icons to match the site's 1px windows and isometric line art. No curves."
+}
