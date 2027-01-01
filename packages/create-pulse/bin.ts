@@ -67,10 +67,16 @@ const slug = basename(target)
   .replace(/^[-._]+|[-._]+$/g, "") || "pulse-chat";
 pkg.name = slug;
 writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + "\n");
+// Written here because npm leaves .gitignore files out of published packages.
+const ignorePath = resolve(target, ".gitignore");
+if (!existsSync(ignorePath)) writeFileSync(ignorePath, "node_modules\ndist\n*.local\n.DS_Store\n");
+
+// npm, pnpm, yarn and bun all say who they are when they run a create command.
+const manager = /^(pnpm|yarn|bun)\//.exec(process.env.npm_config_user_agent ?? "")?.[1] ?? "npm";
 
 console.log(`Created a Pulse chat app (${template}, TypeScript) in ${dirArg}\n`);
 console.log("Next steps:");
 if (dirArg !== ".") console.log(`  cd ${dirArg}`);
-console.log("  npm install");
-console.log("  npm run dev");
+console.log(`  ${manager} install`);
+console.log(`  ${manager} run dev`);
 console.log("\nThen open http://localhost:5173 (WebGPU works on localhost without HTTPS).");

@@ -1,0 +1,26 @@
+# Changelog
+
+## Unreleased
+
+### @primitive8/pulse 0.1.1
+
+- New: `usePulseChat` for React, a whole chat in one hook. Components that ask for the same model share one copy.
+- New: `@primitive8/pulse/vue`, and `@primitive8/pulse/chat` for Svelte, plain TypeScript and any other framework.
+- New: Hugging Face models by plain `owner/repo` name.
+- Fixed: models larger than the biggest single GPU buffer (7B and up) were refused before loading.
+- Fixed: `Q4_0_4_4` files were mistaken for `Q4_0`.
+- Written in TypeScript. The published types now come from the source.
+
+### @primitive8/cell 1.0.1
+
+- New: `{ hfToken }` also works for `hf:` and URL vocabularies, not only GGUF files.
+- Written in TypeScript.
+
+### @primitive8/create-pulse 0.1.1
+
+- New: Vue, Svelte and plain TypeScript templates next to React.
+- New projects get a `.gitignore`, and the next steps name the package manager you used.
+
+### primitive8-cell (Python)
+
+- First version: Cell for Python, with the same token ids.

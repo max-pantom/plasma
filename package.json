@@ -5,7 +5,8 @@
   "description": "Tooling for the TypeScript in this repository. Nothing here is published.",
   "scripts": {
     "build:ts": "node scripts/build-ts.ts",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
+    "test": "node --test packages/pulse/test/hf.test.ts packages/create-pulse/test.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
