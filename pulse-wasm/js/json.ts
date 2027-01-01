@@ -199,6 +199,7 @@ function numberNode(schema: Schema, integer: boolean, path: string): Node {
   if (above !== undefined) raise(scaled(above, scale, false) + 1n);
   if (maximum !== undefined) lower(scaled(maximum, scale, false));
   if (below !== undefined) lower(scaled(below, scale, true) - 1n);
+  if (lo !== null && hi !== null && lo > hi) refuse("minimum", path);
   const range = { lo, hi, scale };
   if (!reachable(range, "", "", undefined) && !reachable(range, "-", "", undefined)) refuse("minimum", path);
   return { k: "number", integer, range };
