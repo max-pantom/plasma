@@ -2,12 +2,15 @@
 
 ## Unreleased
 
+### @primitive8/pulse 0.1.2
+
+- New: `generate` and `stream` take a JSON `schema`, and a finished answer matches it: the model can only pick tokens that keep it valid. It is returned as `result.object`, and works with the AI SDK's `Output.object()`.
+
 ### @primitive8/pulse 0.1.1
 
 - New: `usePulseChat` for React, a whole chat in one hook. Components that ask for the same model share one copy.
 - New: `@primitive8/pulse/vue`, and `@primitive8/pulse/chat` for Svelte, plain TypeScript and any other framework.
 - New: `@primitive8/pulse/ai-sdk`, for the Vercel AI SDK 7: `streamText`, `generateText`, and `useChat` with no server. `ai` and `@ai-sdk/provider` are optional.
-- New: `generate` and `stream` take a JSON `schema`, and a finished answer matches it: the model can only pick tokens that keep it valid. It is returned as `result.object`, and works with the AI SDK's `Output.object()`.
 - Changed: a model from the store (`usePulse`, `usePulseChat`, `createModel`, `createChat`) now makes requests wait their turn, where a second one used to throw "already generating". A model loaded with `Pulse.load()` is unchanged.
 - New: Hugging Face models by plain `owner/repo` name.
 - Fixed: models larger than the biggest single GPU buffer (7B and up) were refused before loading.
