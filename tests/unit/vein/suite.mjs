@@ -28,6 +28,10 @@ function randomBlocks(width, rows, bits) {
 const exact = [0, 0];
 const point = [3e-6, 3e-6];
 const matrix = [5e-4, 2e-5];
+// Opt-in f16-activation kernels: f16 activations and inner 32-element block dot product, f32 outer sum.
+const matrixF16Act = [2e-2, 5e-3];
+// Opt-in f16 subgroup-matrix kernels: f16 inputs and f16 8x8x8 matrix accumulator across full K.
+const matrixSubgroupF16 = [5e-2, 1e-2];
 const angles = [5e-5, 6e-5];
 const softmax = [3e-5, 3e-5];
 function compare(actual, expected, [atol, rtol], label) {
@@ -68,7 +72,14 @@ export async function run(file, { timing }) {
     throw Error('Expected the physical Apple GPU');
   }
   const gpu = await makeGpu(adapter, timing);
-  const optional = ['subgroups', 'shader-f16'].filter(feature => adapter.features.has(feature));
+  const smConfigs = adapter.info.subgroupMatrixConfigs ?? [];
+  const hasSm888 = adapter.info.subgroupMinSize === 32 && adapter.info.subgroupMaxSize === 32 &&
+    smConfigs.some(c => c.M === 8 && c.N === 8 && c.K === 8 && c.componentType === 'f32' && c.resultComponentType === 'f32');
+  const optional = [
+    'subgroups',
+    'shader-f16',
+    ...(hasSm888 ? ['chromium-experimental-subgroup-matrix'] : []),
+  ].filter(feature => adapter.features.has(feature));
   const extended = optional.length ?
     await makeGpu(await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }), timing, optional) : null;
   const passed = new Map();
@@ -187,6 +198,20 @@ export async function run(file, { timing }) {
           await check(halfSubgroup, buffers, params, groups, [[4, expected, matrix]],
             label + ' f16 subgroups', realCase, extended);
         }
+        if (tiled) {
+          for (const [suffix, tol, tag] of [
+            ['_f16act', matrixF16Act, ' f16act (opt-in f16 activations)'],
+            ['_f16act_subgroups', matrixF16Act, ' f16act subgroups (opt-in f16 activations)'],
+            ['_sm_f32', matrix, ' subgroup-matrix f32'],
+            ['_sm_f16', matrixSubgroupF16, ' subgroup-matrix f16 (opt-in f16 activations)'],
+          ]) {
+            const name = common + suffix;
+            if (extended?.pipelines.has(name)) {
+              await check(name, buffers, params, groups, [[4, expected, tol]],
+                label + tag, realCase, extended);
+            }
+          }
+        }
       }
     }
   }
@@ -228,10 +253,18 @@ export async function run(file, { timing }) {
         const buffers = [...gatePayloads, ...upPayloads, input, output];
         const label = `matmul Q4 prefill swiglu ${w}x${rows}`;
         await check('matmul_q4_prefill_swiglu', buffers, params, groups, [[5, expected, matrix]], label, realCase);
-        for (const suffix of ['_f16', '_subgroups', '_f16_subgroups']) {
+        for (const [suffix, tol, tag] of [
+          ['_f16', matrix, '_f16'],
+          ['_subgroups', matrix, '_subgroups'],
+          ['_f16_subgroups', matrix, '_f16_subgroups'],
+          ['_f16act', matrixF16Act, '_f16act (opt-in f16 activations)'],
+          ['_f16act_subgroups', matrixF16Act, '_f16act_subgroups (opt-in f16 activations)'],
+          ['_sm_f32', matrix, '_sm_f32'],
+          ['_sm_f16', matrixSubgroupF16, '_sm_f16 (opt-in f16 activations)'],
+        ]) {
           const name = 'matmul_q4_prefill_swiglu' + suffix;
           if (extended?.pipelines.has(name)) {
-            await check(name, buffers, params, groups, [[5, expected, matrix]], label + suffix, realCase, extended);
+            await check(name, buffers, params, groups, [[5, expected, tol]], label + tag, realCase, extended);
           }
         }
       }

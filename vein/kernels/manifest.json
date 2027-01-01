@@ -1667,5 +1667,201 @@
         "type": "u32"
       }
     ]
+  },
+  {
+    "id": 24,
+    "name": "matmul_q4_prefill_f16act",
+    "file": "matmul_q4_prefill_f16act.wgsl",
+    "entry": "main",
+    "bindings": [
+      { "name": "scales", "access": "read", "type": "u32" },
+      { "name": "quants", "access": "read", "type": "u32" },
+      { "name": "input", "access": "read", "type": "f32" },
+      { "name": "addend", "access": "read", "type": "f32" },
+      { "name": "output", "access": "read_write", "type": "f32" },
+      { "name": "p", "access": "uniform", "type": "Params" }
+    ],
+    "params": [
+      { "name": "width", "type": "u32" },
+      { "name": "rows", "type": "u32" },
+      { "name": "tokens", "type": "u32" },
+      { "name": "input_token", "type": "u32" },
+      { "name": "output_width", "type": "u32" },
+      { "name": "row_base", "type": "u32" },
+      { "name": "epilogue", "type": "u32" }
+    ],
+    "requires": ["shader-f16"]
+  },
+  {
+    "id": 25,
+    "name": "matmul_q4_prefill_f16act_subgroups",
+    "file": "matmul_q4_prefill_f16act_subgroups.wgsl",
+    "entry": "main",
+    "bindings": [
+      { "name": "scales", "access": "read", "type": "u32" },
+      { "name": "quants", "access": "read", "type": "u32" },
+      { "name": "input", "access": "read", "type": "f32" },
+      { "name": "addend", "access": "read", "type": "f32" },
+      { "name": "output", "access": "read_write", "type": "f32" },
+      { "name": "p", "access": "uniform", "type": "Params" }
+    ],
+    "params": [
+      { "name": "width", "type": "u32" },
+      { "name": "rows", "type": "u32" },
+      { "name": "tokens", "type": "u32" },
+      { "name": "input_token", "type": "u32" },
+      { "name": "output_width", "type": "u32" },
+      { "name": "row_base", "type": "u32" },
+      { "name": "epilogue", "type": "u32" }
+    ],
+    "requires": ["shader-f16", "subgroups"]
+  },
+  {
+    "id": 26,
+    "name": "matmul_q4_prefill_swiglu_f16act",
+    "file": "matmul_q4_prefill_swiglu_f16act.wgsl",
+    "entry": "main",
+    "bindings": [
+      { "name": "gate_scales", "access": "read", "type": "u32" },
+      { "name": "gate_quants", "access": "read", "type": "u32" },
+      { "name": "up_scales", "access": "read", "type": "u32" },
+      { "name": "up_quants", "access": "read", "type": "u32" },
+      { "name": "input", "access": "read", "type": "f32" },
+      { "name": "output", "access": "read_write", "type": "f32" },
+      { "name": "p", "access": "uniform", "type": "Params" }
+    ],
+    "params": [
+      { "name": "width", "type": "u32" },
+      { "name": "rows", "type": "u32" },
+      { "name": "tokens", "type": "u32" },
+      { "name": "input_token", "type": "u32" },
+      { "name": "output_width", "type": "u32" },
+      { "name": "row_base", "type": "u32" }
+    ],
+    "requires": ["shader-f16"]
+  },
+  {
+    "id": 27,
+    "name": "matmul_q4_prefill_swiglu_f16act_subgroups",
+    "file": "matmul_q4_prefill_swiglu_f16act_subgroups.wgsl",
+    "entry": "main",
+    "bindings": [
+      { "name": "gate_scales", "access": "read", "type": "u32" },
+      { "name": "gate_quants", "access": "read", "type": "u32" },
+      { "name": "up_scales", "access": "read", "type": "u32" },
+      { "name": "up_quants", "access": "read", "type": "u32" },
+      { "name": "input", "access": "read", "type": "f32" },
+      { "name": "output", "access": "read_write", "type": "f32" },
+      { "name": "p", "access": "uniform", "type": "Params" }
+    ],
+    "params": [
+      { "name": "width", "type": "u32" },
+      { "name": "rows", "type": "u32" },
+      { "name": "tokens", "type": "u32" },
+      { "name": "input_token", "type": "u32" },
+      { "name": "output_width", "type": "u32" },
+      { "name": "row_base", "type": "u32" }
+    ],
+    "requires": ["shader-f16", "subgroups"]
+  },
+  {
+    "id": 28,
+    "name": "matmul_q4_prefill_sm_f32",
+    "file": "matmul_q4_prefill_sm_f32.wgsl",
+    "entry": "main",
+    "bindings": [
+      { "name": "scales", "access": "read", "type": "u32" },
+      { "name": "quants", "access": "read", "type": "u32" },
+      { "name": "input", "access": "read", "type": "f32" },
+      { "name": "addend", "access": "read", "type": "f32" },
+      { "name": "output", "access": "read_write", "type": "f32" },
+      { "name": "p", "access": "uniform", "type": "Params" }
+    ],
+    "params": [
+      { "name": "width", "type": "u32" },
+      { "name": "rows", "type": "u32" },
+      { "name": "tokens", "type": "u32" },
+      { "name": "input_token", "type": "u32" },
+      { "name": "output_width", "type": "u32" },
+      { "name": "row_base", "type": "u32" },
+      { "name": "epilogue", "type": "u32" }
+    ],
+    "requires": ["subgroups", "chromium-experimental-subgroup-matrix"],
+    "languageFeatures": ["subgroup_id"]
+  },
+  {
+    "id": 29,
+    "name": "matmul_q4_prefill_swiglu_sm_f32",
+    "file": "matmul_q4_prefill_swiglu_sm_f32.wgsl",
+    "entry": "main",
+    "bindings": [
+      { "name": "gate_scales", "access": "read", "type": "u32" },
+      { "name": "gate_quants", "access": "read", "type": "u32" },
+      { "name": "up_scales", "access": "read", "type": "u32" },
+      { "name": "up_quants", "access": "read", "type": "u32" },
+      { "name": "input", "access": "read", "type": "f32" },
+      { "name": "output", "access": "read_write", "type": "f32" },
+      { "name": "p", "access": "uniform", "type": "Params" }
+    ],
+    "params": [
+      { "name": "width", "type": "u32" },
+      { "name": "rows", "type": "u32" },
+      { "name": "tokens", "type": "u32" },
+      { "name": "input_token", "type": "u32" },
+      { "name": "output_width", "type": "u32" },
+      { "name": "row_base", "type": "u32" }
+    ],
+    "requires": ["subgroups", "chromium-experimental-subgroup-matrix"],
+    "languageFeatures": ["subgroup_id"]
+  },
+  {
+    "id": 35,
+    "name": "matmul_q4_prefill_sm_f16",
+    "file": "matmul_q4_prefill_sm_f16.wgsl",
+    "entry": "main",
+    "bindings": [
+      { "name": "scales", "access": "read", "type": "u32" },
+      { "name": "quants", "access": "read", "type": "u32" },
+      { "name": "input", "access": "read", "type": "f32" },
+      { "name": "addend", "access": "read", "type": "f32" },
+      { "name": "output", "access": "read_write", "type": "f32" },
+      { "name": "p", "access": "uniform", "type": "Params" }
+    ],
+    "params": [
+      { "name": "width", "type": "u32" },
+      { "name": "rows", "type": "u32" },
+      { "name": "tokens", "type": "u32" },
+      { "name": "input_token", "type": "u32" },
+      { "name": "output_width", "type": "u32" },
+      { "name": "row_base", "type": "u32" },
+      { "name": "epilogue", "type": "u32" }
+    ],
+    "requires": ["shader-f16", "subgroups", "chromium-experimental-subgroup-matrix"],
+    "languageFeatures": ["subgroup_id"]
+  },
+  {
+    "id": 36,
+    "name": "matmul_q4_prefill_swiglu_sm_f16",
+    "file": "matmul_q4_prefill_swiglu_sm_f16.wgsl",
+    "entry": "main",
+    "bindings": [
+      { "name": "gate_scales", "access": "read", "type": "u32" },
+      { "name": "gate_quants", "access": "read", "type": "u32" },
+      { "name": "up_scales", "access": "read", "type": "u32" },
+      { "name": "up_quants", "access": "read", "type": "u32" },
+      { "name": "input", "access": "read", "type": "f32" },
+      { "name": "output", "access": "read_write", "type": "f32" },
+      { "name": "p", "access": "uniform", "type": "Params" }
+    ],
+    "params": [
+      { "name": "width", "type": "u32" },
+      { "name": "rows", "type": "u32" },
+      { "name": "tokens", "type": "u32" },
+      { "name": "input_token", "type": "u32" },
+      { "name": "output_width", "type": "u32" },
+      { "name": "row_base", "type": "u32" }
+    ],
+    "requires": ["shader-f16", "subgroups", "chromium-experimental-subgroup-matrix"],
+    "languageFeatures": ["subgroup_id"]
   }
 ]
