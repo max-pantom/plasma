@@ -218,8 +218,48 @@ export function Chat() {
 
 - `pulse(model, options)` takes what `Pulse.load()` takes (including `worker`, `onProgress`, `hfToken`), or a model you have already loaded. The download starts at the first request; call `model.load()` to start it sooner and `model.dispose()` to free it.
 - `maxOutputTokens` (default 512), `temperature` (default greedy), `topP`, `topK`, `seed` and `abortSignal` work. Usage counts and finish reasons (`stop`, `length`) are reported, and Pulse's timings are in `providerMetadata.pulse`.
-- Penalties, stop sequences, tools, reasoning effort and JSON response formats (`Output.object()`) are not supported yet: you get a warning and ordinary text. Images and files are refused with `UnsupportedFunctionalityError`.
+- `Output.object()`, `Output.array()`, `Output.choice()` and `Output.json()` work, with the guarantee and limits in [JSON that matches a schema](#json-that-matches-a-schema). Pass `providerOptions: { pulse: { addSchemaToPrompt: false } }` to keep the schema out of the prompt.
+- Penalties, stop sequences, tools and reasoning effort are not supported yet: you get a warning and ordinary text. Images and files are refused with `UnsupportedFunctionalityError`.
 - Requests to one model take turns, including with a `usePulseChat` on the same model (see [One request at a time](#one-request-at-a-time)).
+
+### JSON that matches a schema
+
+Pass a JSON Schema and the model can only pick tokens that keep the answer valid, so a finished answer matches on the first try. There are no retries.
+
+```ts
+import { Pulse } from "@primitive8/pulse";
+
+const ai = await Pulse.load("qwen2.5-0.5b");
+const result = await ai.generate("Invent a person.", {
+  schema: {
+    type: "object",
+    properties: { name: { type: "string", maxLength: 40 }, age: { type: "integer", minimum: 0, maximum: 120 } },
+    required: ["name", "age"],
+  },
+});
+const person = result.object as { name: string; age: number };
+```
+
+With the AI SDK:
+
+```ts
+import { generateText, jsonSchema, Output } from "ai";
+import { pulse } from "@primitive8/pulse/ai-sdk";
+
+const { output } = await generateText({
+  model: pulse("qwen2.5-0.5b"),
+  prompt: "Invent a person.",
+  output: Output.object({ schema: jsonSchema<{ name: string }>({ type: "object", properties: { name: { type: "string" } }, required: ["name"] }) }),
+});
+```
+
+- **Supported:** `type` (`object`, `array`, `string`, `number`, `integer`, `boolean`, `null`, or a list of them), `properties`, `required`, `items` (one schema for all items), `enum`, `const`, `anyOf`, `minItems`, `maxItems`, `minLength`, `maxLength`, `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `$ref` to a definition that does not contain itself, and `oneOf` when no value can fit two branches.
+- **Anything else** (for example `pattern` or `format`, so Zod's `z.email()` too) is refused before generation with a `PulseSchemaError` that names the keyword and where it is.
+- **The output** is compact JSON with keys in the schema's order. Only keys listed in `properties` are written, and optional ones may be left out. `{}` means any JSON.
+- **Cut off:** if `maxTokens` ends the answer before the JSON is whole, `generate` and `stream` reject with a `PulseJsonError` that carries the partial `text`. It is never returned as an object. The AI SDK reports finish reason `length` and does not give you an object. An aborted answer has no `object`.
+- **Valid is not the same as true.** The shape is guaranteed; the values are only as good as the model.
+- The schema is also added to the prompt, so the model knows what the fields mean. `addSchemaToPrompt: false` turns that off.
+- **Speed:** on an Apple M-series GPU with the 0.5B model, JSON was written about 23% slower than plain text (about 86 against 112 tokens per second). Generation without a schema is unchanged.
 
 ## API
 
@@ -249,7 +289,7 @@ True when `navigator.gpu` exists in a secure context. It says nothing about the 
   - `finishReason` is `"stop"`, `"length"` (hit `maxTokens`) or `"abort"`. An aborted stream ends normally with the text so far.
   - `stats`: `promptTokens`, `reusedTokens`, `newTokens`, `ttftMs`, `prefillMs`, `decodeMs`, `decodeTokensPerSec`.
 - `ai.generate(prompt, options?)` is `ai.stream(...).result`.
-- Options for both: `system`, `maxTokens` (default 512), `temperature` (default 0, greedy), `topP`, `topK`, `seed`, `signal`.
+- Options for both: `system`, `maxTokens` (default 512), `temperature` (default 0, greedy), `topP`, `topK`, `seed`, `signal`, and `schema` (see [JSON that matches a schema](#json-that-matches-a-schema)).
 - `ai.chat({ system, messages, maxTokens, temperature, ... })` (`messages` carries on a saved conversation) returns `{ send(text, options?), stream(text, options?), messages, reset() }`. `send` and `stream` return a stream and add both sides of the turn to the history when it ends. An aborted turn keeps the text produced so far. A failed turn is taken out of the history. When the history no longer fits the context, the oldest turns are dropped; a single message that is too long for the context rejects with a `RangeError`.
 - `ai.info()` describes the model, the adapter and the memory in use. In worker mode it is the snapshot taken when the load finished.
 - `ai.lost` is a promise that settles with an error if the GPU device is lost. The model cannot be used afterwards; load it again.

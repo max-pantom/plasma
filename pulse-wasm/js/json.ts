@@ -128,6 +128,7 @@ function compile(schema: any, path: string, root: Schema, seen: Set<string>): No
   if (type === "string") return { k: "string", ...count("minLength", "maxLength") };
   if (type === "number" || type === "integer") return numberNode(schema, type === "integer", path);
   if (type === "array") {
+    if (Array.isArray(schema.items)) refuse("items", path); // one schema per position (a tuple) is not supported
     const { min, max } = count("minItems", "maxItems");
     return { k: "array", items: max === 0 || schema.items === undefined ? ANY : child(schema.items, `${path}[]`), min, max };
   }
