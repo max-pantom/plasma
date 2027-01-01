@@ -19,3 +19,6 @@ pulse-wasm/js/*.js
 vein/js/capillary.js
 plasma-tok-wasm/js/*.js
 /packages/create-pulse/bin.js
+
+# The launch film is made and kept outside this repository
+/launch-video/
