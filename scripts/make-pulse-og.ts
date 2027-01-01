@@ -37,6 +37,7 @@ h1 { position: absolute; left: 56px; bottom: 50px; margin: 0; width: 490px; font
 .tiles { position: absolute; right: 0; top: 0; width: 630px; height: 630px; display: grid; grid-template: 1fr 1fr / 1fr 1fr; }
 .tiles div { display: grid; place-items: center; }
 .tiles svg { width: 230px; height: 230px; fill: #080808; }
+.k-neck { display: none; } /* only seen while the Cell icon moves */
 </style>
 <svg class="rays" width="1200" height="630">${rays}</svg>
 <div class="mark">${wordmark}</div>
