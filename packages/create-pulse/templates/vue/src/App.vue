@@ -1,42 +1,45 @@
 <script setup lang="ts">
-import { ref } from "vue";
-import { usePulseChat } from "@primitive8/pulse/vue";
+import { computed, onMounted, onUnmounted, useTemplateRef } from "vue";
+import Alerts from "./components/Alerts.vue";
+import Composer from "./components/Composer.vue";
+import Confirm from "./components/Confirm.vue";
+import Models from "./components/Models.vue";
+import Settings from "./components/Settings.vue";
+import Stage from "./components/Stage.vue";
+import StatusBar from "./components/StatusBar.vue";
+import Toolbar from "./components/Toolbar.vue";
+import Transcript from "./components/Transcript.vue";
+import { chat } from "./core/controller";
+import { mountRays } from "./core/rays";
+import { stageView } from "./core/view";
+import { useChat } from "./useChat";
 
-// Put any Qwen2-type GGUF model from Hugging Face here, as "hf:owner/repo".
-const MODEL = "qwen2.5-0.5b";
-
-const draft = ref("");
-const { messages, status, percent, error, isBusy, send, stop, retry, clear } = usePulseChat({
-  model: MODEL,
-  system: "You are a helpful assistant.",
-  worker: true,
-});
-
-function submit() {
-  if (isBusy.value || !draft.value.trim()) return;
-  void send(draft.value); // the first message also loads the model
-  draft.value = "";
-}
+const s = useChat();
+const view = computed(() => stageView(s.value));
+const rays = useTemplateRef<HTMLDivElement>("rays");
+let unmountRays: (() => void) | undefined;
+onMounted(() => { unmountRays = mountRays(rays.value!); void chat.start(); });
+onUnmounted(() => unmountRays?.());
 </script>
 
 <template>
-  <main v-if="status === 'unsupported'"><p>This browser has no WebGPU. Try a current Chrome or Edge.</p></main>
-  <main v-else>
-    <header>
-      <h1>Pulse Chat</h1>
-      <button type="button" :disabled="!messages.length" @click="clear()">New chat</button>
-    </header>
-    <section aria-live="polite">
-      <p v-if="!messages.length">Ask something. The model runs on your own GPU, and the first message downloads it.</p>
-      <p v-for="m in messages" :key="m.id" :class="m.role">{{ m.content }}</p>
-      <p v-if="status === 'loading'" role="status">Loading the model… <template v-if="percent !== null">{{ percent }}%</template></p>
-      <p v-if="status === 'thinking'" role="status">Thinking…</p>
-      <p v-if="error" role="alert">{{ error.message }} <button type="button" @click="retry()">Try again</button></p>
+  <div ref="rays" class="rays" />
+  <main>
+    <section id="app" :class="['app', { picking: view.picking }]" aria-label="Chat with a model on your device">
+      <Models :s="s" />
+      <div class="chat">
+        <Toolbar :s="s" />
+        <Alerts :s="s" />
+        <div class="view">
+          <Stage :s="s" :view="view" />
+          <Transcript :s="s" :hidden="view.shown" />
+        </div>
+        <Composer :s="s" />
+      </div>
+      <Settings :s="s" />
+      <StatusBar :s="s" />
     </section>
-    <form @submit.prevent="submit">
-      <input v-model="draft" placeholder="Write a message" aria-label="Message" autofocus>
-      <button v-if="isBusy" type="button" @click="stop()">Stop</button>
-      <button v-else :disabled="!draft.trim()">Send</button>
-    </form>
   </main>
+  <Confirm :s="s" />
+  <p id="sr" class="sr-only" role="status" aria-live="polite" />
 </template>

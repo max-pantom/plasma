@@ -55,9 +55,9 @@ if (!template) {
 }
 
 const here = dirname(fileURLToPath(import.meta.url));
-const source = resolve(here, "templates", template);
 mkdirSync(target, { recursive: true });
-cpSync(source, target, { recursive: true });
+// What every template shares (the chat itself, styles, fonts, settings), then the framework's own files.
+for (const part of ["_shared", template]) cpSync(resolve(here, "templates", part), target, { recursive: true });
 
 const pkgPath = resolve(target, "package.json");
 const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
