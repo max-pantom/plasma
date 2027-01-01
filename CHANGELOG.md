@@ -6,6 +6,7 @@
 
 - New: `usePulseChat` for React, a whole chat in one hook. Components that ask for the same model share one copy.
 - New: `@primitive8/pulse/vue`, and `@primitive8/pulse/chat` for Svelte, plain TypeScript and any other framework.
+- New: `@primitive8/pulse/ai-sdk`, for the Vercel AI SDK 7: `streamText`, `generateText`, and `useChat` with no server. `ai` and `@ai-sdk/provider` are optional.
 - New: Hugging Face models by plain `owner/repo` name.
 - Fixed: models larger than the biggest single GPU buffer (7B and up) were refused before loading.
 - Fixed: `Q4_0_4_4` files were mistaken for `Q4_0`.

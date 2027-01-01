@@ -179,6 +179,48 @@ chat.subscribe(({ messages, status }) => render(messages, status)); // called at
 await chat.send("Hello!");
 ```
 
+### Vercel AI SDK
+
+`@primitive8/pulse/ai-sdk` makes Pulse a language model for the [AI SDK](https://ai-sdk.dev) (version 7), so `streamText`, `generateText` and `useChat` run in the browser.
+
+```sh
+npm install @primitive8/pulse ai @ai-sdk/provider
+```
+
+```ts
+import { streamText } from "ai";
+import { pulse } from "@primitive8/pulse/ai-sdk";
+
+const { textStream } = streamText({ model: pulse("qwen2.5-0.5b"), prompt: "Why is the sky blue?" });
+for await (const text of textStream) document.body.append(text);
+```
+
+`useChat` needs no server or API route. Give it the AI SDK's `DirectChatTransport` (this also needs `@ai-sdk/react`):
+
+```tsx
+"use client";
+import { useChat } from "@ai-sdk/react";
+import { pulse } from "@primitive8/pulse/ai-sdk";
+import { DirectChatTransport, ToolLoopAgent } from "ai";
+
+const transport = new DirectChatTransport({ agent: new ToolLoopAgent({ model: pulse("qwen2.5-0.5b") }) });
+
+export function Chat() {
+  const { messages, sendMessage, status } = useChat({ transport });
+  return (
+    <>
+      {messages.map((m) => <p key={m.id}>{m.parts.map((p) => (p.type === "text" ? p.text : ""))}</p>)}
+      <button disabled={status !== "ready"} onClick={() => sendMessage({ text: "Hello!" })}>Say hello</button>
+    </>
+  );
+}
+```
+
+- `pulse(model, options)` takes what `Pulse.load()` takes (including `worker`, `onProgress`, `hfToken`), or a model you have already loaded. The download starts at the first request; call `model.load()` to start it sooner and `model.dispose()` to free it.
+- `maxOutputTokens` (default 512), `temperature` (default greedy), `topP`, `topK`, `seed` and `abortSignal` work. Usage counts and finish reasons (`stop`, `length`) are reported, and Pulse's timings are in `providerMetadata.pulse`.
+- Penalties, stop sequences, tools, reasoning effort and JSON response formats (`Output.object()`) are not supported yet: you get a warning and ordinary text. Images and files are refused with `UnsupportedFunctionalityError`.
+- Requests to one model take turns. A `usePulseChat` on the same model does not wait in that queue, so a request made while it is answering fails with "already generating".
+
 ## API
 
 ### `Pulse.supported(): boolean`
@@ -289,6 +331,6 @@ Reading a long prompt is not faster than WebLLM: about 94% of Pulse's prefill ti
 
 ## What is in the package
 
-`dist/index.js` and friends (the API above), `dist/engine/` (the engine, and `pulse.wasm` built from [Blood](https://github.com/anomalyco/blood) source), `dist/kernels.js` (the WGSL kernels as strings), `dist/qwen2.5.tokenizer.json` (7 MB, Apache-2.0) and `dist/worker.js`. About 2.3 MB packed, 8.1 MB unpacked, almost all of it the tokenizer.
+`dist/index.js` and friends (the API above, with `ai-sdk.js` for the AI SDK), `dist/engine/` (the engine, and `pulse.wasm` built from [Blood](https://github.com/anomalyco/blood) source), `dist/kernels.js` (the WGSL kernels as strings), `dist/qwen2.5.tokenizer.json` (7 MB, Apache-2.0) and `dist/worker.js`. About 2.3 MB packed, 8.1 MB unpacked, almost all of it the tokenizer.
 
 Licence: [LICENSE](LICENSE) (MIT, Primitive 8). Third-party files are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
