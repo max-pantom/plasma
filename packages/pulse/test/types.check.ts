@@ -5,10 +5,10 @@ import { Cell, type Tokenizer } from "@primitive8/cell";
 
 async function main() {
   if (!Pulse.supported()) return;
-  const check = await Pulse.checkModel("qwen2.5-0.5b");
+  const check = await Pulse.checkModel("qwen2.5-0.5b", { f16Kv: false });
   const reason: string | null = check.reason;
   const ai: PulseModel = await Pulse.load("qwen2.5-0.5b", {
-    worker: true, f16Activations: true, subgroupMatrix: false,
+    worker: true, f16Activations: true, subgroupMatrix: false, f16Kv: false,
     onProgress: (p) => console.log(p.stage, p.fraction),
   });
   const s: Stream = ai.stream("hi", { maxTokens: 10, system: "x" });

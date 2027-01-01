@@ -1,4 +1,4 @@
-// Pulse stores f32 K and V rows in layer order. Web Locks serialize
+// Pulse stores f32 or f16 K and V rows in layer order. Web Locks serialize
 // LRU changes across tabs. A shared Web Lock covers the earlier GPU snapshot too,
 // so an exclusive clear cannot be overtaken by an outstanding save.
 import type { Capillary } from "../../vein/js/capillary.ts";
@@ -38,8 +38,11 @@ export async function codeHash(binary: ArrayBuffer, sources: string[]): Promise<
   return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)).join(".");
 }
 
-export function identity(url: string, size: number, etag: string | null, tied: boolean, layers: number, stride: number, code: string | null | undefined): string {
-  return JSON.stringify(["f32-v1", url, size, etag, tied, layers, stride, code]);
+export function identity(
+  url: string, size: number, etag: string | null, tied: boolean, layers: number, stride: number,
+  code: string | null | undefined, kvDtype: "f32" | "f16" = "f32",
+): string {
+  return JSON.stringify([`${kvDtype}-v1`, url, size, etag, tied, layers, stride, code]);
 }
 
 // The index is small enough to read without loading the KV payloads. Writers

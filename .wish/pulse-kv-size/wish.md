@@ -1,9 +1,10 @@
 # Wish: pulse-kv-size
 
-- **Status**: running
+- **Status**: hit
 - **Branch**: `t3/pulse-kv-size` (target: `benchmark-not-ready`)
 - **Baseline ("original engine")**: `150747c16839e520e08d8be61bae4b368d9b307f`
 - **Lock commit**: `0513495a0dcc35d153f6be1c380264b156945d02`
+- **Step 1 commit**: `224b2b97dccd229eac00240cf46cf9a8ef81175c`
 - **Proof**: `tests/locked/pulse-kv-size/run.sh`
 
 ## Targets

@@ -26,10 +26,12 @@ pub enum Role {
 @derive(Copy, Eq, Show)
 pub enum Elem {
     F32,
+    F16,
     U32,
 }
 
-/// A buffer of rows * width 4-byte elements, row-major. KV caches are [max_seq, n_kv_heads * head_dim], position first.
+/// A buffer of rows * width elements, row-major (2 bytes for F16, 4 bytes for F32/U32).
+/// KV caches are [max_seq, n_kv_heads * head_dim], position first.
 @derive(Copy)
 pub struct BufDesc {
     pub role: Role
@@ -41,7 +43,8 @@ pub struct BufDesc {
 }
 
 pub fn BufDesc.byte_len(b: BufDesc) -> u64 {
-    b.rows * b.width * 4
+    let elem_bytes: u64 = if b.elem == .F16 { 2 } else { 4 }
+    b.rows * b.width * elem_bytes
 }
 
 @derive(Copy, Eq, Show)
@@ -220,12 +223,19 @@ fn build_ops(g: Gguf, decode: bool) -> Vec<Op> {
 
 /// Builds the plan for a KV cache of `max_seq` positions and prefill steps of at most `max_batch` tokens.
 pub fn Plan.new(g: Gguf, max_seq: u64, max_batch: u64) -> Plan fails { PulseError } {
+    Plan.new_with_kv(g, max_seq, max_batch, .F32)?
+}
+
+/// Builds the plan with an explicit KV cache element type (.F32 or .F16).
+pub fn Plan.new_with_kv(g: Gguf, max_seq: u64, max_batch: u64, kv_elem: Elem) -> Plan fails { PulseError } {
     let hp: view Hparams = g.hp
     if max_seq == 0 || max_seq > hp.context_length { fail PulseError { msg: "max_seq $max_seq is outside 1..${hp.context_length}" } }
     if max_batch == 0 || max_batch > max_seq { fail PulseError { msg: "max_batch $max_batch is outside 1..$max_seq" } }
+    if kv_elem != .F32 && kv_elem != .F16 { fail PulseError { msg: "KV cache element type must be F32 or F16" } }
     let d: u64 = hp.n_embd
     let qd: u64 = hp.n_heads * hp.head_dim
     let kd: u64 = hp.n_kv_heads * hp.head_dim
+    if kv_elem == .F16 && (kd * 2) % 4 != 0 { fail PulseError { msg: "F16 KV row width ($kd) must be even for 4-byte GPU alignment" } }
     let b: Vec<BufDesc> = []
     b.push(BufDesc { role: .Ids, layer: 0, elem: .U32, rows: max_batch, width: 1 })
     b.push(buf(.X, max_batch, d))
@@ -241,8 +251,8 @@ pub fn Plan.new(g: Gguf, max_seq: u64, max_batch: u64) -> Plan fails { PulseErro
     b.push(buf(.Last, 1, d))
     b.push(buf(.Logits, 1, hp.n_vocab))
     for l in 0..hp.n_layers {
-        b.push(BufDesc { role: .KCache, layer: l, elem: .F32, rows: max_seq, width: kd })
-        b.push(BufDesc { role: .VCache, layer: l, elem: .F32, rows: max_seq, width: kd })
+        b.push(BufDesc { role: .KCache, layer: l, elem: kv_elem, rows: max_seq, width: kd })
+        b.push(BufDesc { role: .VCache, layer: l, elem: kv_elem, rows: max_seq, width: kd })
     }
     Plan {
         max_seq, max_batch,

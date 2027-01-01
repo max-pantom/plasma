@@ -96,6 +96,7 @@ interface Graph {
   kv: number[];
   kvCapacity: number;
   stride: number;
+  f16Kv: boolean;
   lists: CommandList[];
   tokenizer: Tokenizer | null;
   model: string;
@@ -110,6 +111,7 @@ export interface CheckOptions {
   modelUrl: string | URL | LocalFile;
   tiedOutput?: boolean;
   contextLength?: number;
+  f16Kv?: boolean;
   kernelsUrl?: string | URL;
   signal?: AbortSignal;
   headers?: RequestHeaders;
@@ -190,6 +192,7 @@ interface StreamOptions extends Pick<CheckOptions, "modelUrl" | "signal" | "head
   contextLength: number;
   prefillBatchSize: number;
   tiedOutput: boolean;
+  f16Kv?: boolean;
   source?: WeightSource;
   /** Set by checkModel: fill this in from the header and stop there. */
   result?: CheckResult;
@@ -690,7 +693,7 @@ function memoryIO(wasm: Wasm) {
 // Run the same WASM layout as load, without creating weight buffers or
 // advancing the range reader past the header.
 export async function checkModel({
-  modelUrl, tiedOutput = true, contextLength = 4096, kernelsUrl, signal, headers,
+  modelUrl, tiedOutput = true, contextLength = 4096, f16Kv = false, kernelsUrl, signal, headers,
   wasmUrl = new URL("../../pulse.wasm", import.meta.url), bindingLimit,
   prefillBatchSize = Math.min(128, contextLength),
 }: CheckOptions): Promise<CheckResult> {
@@ -708,7 +711,11 @@ export async function checkModel({
     wasm.__wasm_call_ctors?.();
     const io = memoryIO(wasm);
     reason = "gpu-limits";
-    gpu = await createDevice(wasm.memory, { signal, manifestUrl: kernelsUrl, bindingLimit, maxCommands: MAX_COMMANDS });
+    gpu = await createDevice(wasm.memory, {
+      signal, manifestUrl: kernelsUrl, bindingLimit, maxCommands: MAX_COMMANDS,
+      optionalFeatures: f16Kv ? ["shader-f16"] : [],
+    });
+    const activeF16Kv = Boolean(f16Kv && gpu.kernels.has(37) && gpu.kernels.has(38) && gpu.kernels.has(39) && gpu.kernels.has(40));
     result.maxBufferSize = gpu.limits.maxBufferSize;
     result.maxStorageBufferBindingSize = gpu.limits.maxStorageBufferBindingSize;
     reason = "network";
@@ -722,7 +729,7 @@ export async function checkModel({
     const estimate = await navigator.storage?.estimate?.().catch(() => null);
     if (estimate?.quota !== undefined) result.storageFree = Math.max(0, estimate.quota - estimate.usage!);
     await streamModel(wasm, io, gpu, { signal, modelUrl, contextLength, prefillBatchSize,
-      tiedOutput, source, result, headers }, () => {}, io.alloc(1024));
+      tiedOutput, f16Kv: activeF16Kv, source, result, headers }, () => {}, io.alloc(1024));
     if (local) {
       result.cachedBytes = result.downloadBytes;
     } else {
@@ -751,12 +758,13 @@ export async function checkModel({
 }
 
 async function streamModel(wasm: Wasm, io: MemoryIO, gpu: Capillary, options: StreamOptions, progress: Progress, err: number): Promise<Graph | undefined> {
-  const { signal, modelUrl, cacheWeights = true, contextLength, prefillBatchSize, tiedOutput, headers } = options;
+  const { signal, modelUrl, cacheWeights = true, contextLength, prefillBatchSize, tiedOutput, f16Kv = false, headers } = options;
   const local = isBlob(modelUrl);
   const url = local ? `file://${modelUrl.name || "local.gguf"}` : new URL(modelUrl, location.href).href;
   const source = options.source ?? await weightSource(local ? modelUrl : url, cacheWeights, tiedOutput, signal, headers);
   const total = source.size;
   const tied = Number(tiedOutput);
+  const layoutFlags = tied | (f16Kv ? 2 : 0);
   let downloaded = 0, chunk: Bytes | undefined, pos = 0, ok = false;
   const temps: Range[] = [];
   const alloc = (size: number) => {
@@ -798,7 +806,7 @@ async function streamModel(wasm: Wasm, io: MemoryIO, gpu: Capillary, options: St
         }
         const limit = Math.min(gpu.limits.maxBufferSize, gpu.limits.maxStorageBufferBindingSize);
         const status = wasm.pulse_layout(prefix, prefixSize, BigInt(total), contextLength, prefillBatchSize,
-          limit, gpu.limits.maxComputeWorkgroupsPerDimension, tied, hdr, headerWords, table, shardWords, name, 512, err, 1024);
+          limit, gpu.limits.maxComputeWorkgroupsPerDimension, layoutFlags, hdr, headerWords, table, shardWords, name, 512, err, 1024);
         if (status === 1) break;
         if (status === 2) throw Error("Pulse GGUF: " + io.string(err, 1024));
         if (prefixSize < cap && source.pause) continue;
@@ -862,6 +870,7 @@ async function streamModel(wasm: Wasm, io: MemoryIO, gpu: Capillary, options: St
           kv: Array.from({ length: layers * 2 }, (_, i) => bindings[2 * (13 + i)]),
           kvCapacity: kvCap,
           stride: kvStride,
+          f16Kv,
           lists: [],
         } as unknown as Graph;
       } finally {
@@ -988,7 +997,7 @@ async function streamModel(wasm: Wasm, io: MemoryIO, gpu: Capillary, options: St
       await gpu.device.queue.onSubmittedWorkDone();
       gpu.ready();
       signal?.throwIfAborted();
-      graph.model = identity(url, source.size || downloaded, source.etag, tiedOutput, layers, graph.stride, await options.code);
+      graph.model = identity(url, source.size || downloaded, source.etag, tiedOutput, layers, graph.stride, await options.code, f16Kv ? "f16" : "f32");
       graph.cached = source.cached;
       graph.cacheAvailable = await source.finish(true);
       graph.downloadBytes = downloaded + (source.discarded ?? 0);
@@ -1034,7 +1043,7 @@ function hasSubgroupMatrixConfig(adapter: GPUAdapterInfo | undefined, type: "f32
 export async function load({
   signal, wasmUrl, modelUrl, tokenizerUrl, kernelsUrl, onProgress, onDeviceLost, headers,
   contextLength = 4096, prefillBatchSize = Math.min(128, contextLength),
-  subgroups = "auto", f16 = true, f16Activations = false, subgroupMatrix = false,
+  subgroups = "auto", f16 = true, f16Activations = false, subgroupMatrix = false, f16Kv = false,
   bindingLimit, cacheWeights = true, profile = false,
   // Project logits with the 4-bit embedding; output.weight is never fetched.
   // `false` loads the file's separate 8-bit output layer instead.
@@ -1061,7 +1070,7 @@ export async function load({
     signal, manifestUrl: kernelsUrl, sources, maxCommands: MAX_COMMANDS, bindingLimit,
     optionalFeatures: [
       ...(subgroups === false ? [] : ["subgroups"] as const),
-      ...(f16 || f16Activations ? ["shader-f16"] as const : []),
+      ...(f16 || f16Activations || f16Kv ? ["shader-f16"] as const : []),
       ...(subgroupMatrix && subgroups !== false ? ["chromium-experimental-subgroup-matrix" as GPUFeatureName] : []),
       ...(profile ? ["timestamp-query"] as const : []),
     ],
@@ -1100,6 +1109,17 @@ export async function load({
       smCandidate = true;
     }
   }
+  // Opt-in f16 KV cache (kernels 37-41). Devices without shader-f16 fall back to f32 automatically.
+  let activeF16Kv = false;
+  if (f16Kv && gpu.kernels.has(37) && gpu.kernels.has(38) && gpu.kernels.has(39) && gpu.kernels.has(40)) {
+    gpu.kernels.set(8, gpu.kernels.get(37)!);
+    gpu.kernels.set(9, gpu.kernels.get(38)!);
+    gpu.kernels.set(30, gpu.kernels.get(39)!);
+    gpu.kernels.set(31, gpu.kernels.get(40)!);
+    if (gpu.kernels.has(41)) gpu.kernels.set(32, gpu.kernels.get(41)!);
+    else gpu.kernels.delete(32);
+    activeF16Kv = true;
+  }
   if (sources && (activeF16Activations || smCandidate)) {
     sources.push(`prefill:${Number(activeF16Activations)}:${Number(smCandidate)}`);
   }
@@ -1109,7 +1129,7 @@ export async function load({
     const err = io.alloc(1024);
     const local = isBlob(modelUrl);
     const stream = () => streamModel(wasm, io, gpu, { signal, headers,
-      modelUrl, contextLength, prefillBatchSize, cacheWeights: local ? false : cacheWeights, tiedOutput, code,
+      modelUrl, contextLength, prefillBatchSize, cacheWeights: local ? false : cacheWeights, tiedOutput, f16Kv: activeF16Kv, code,
     }, progress, err);
     const graph = (cacheWeights && !local ? await locked(new URL(modelUrl as string, location.href).href, stream, signal) : await stream())!;
     signal?.throwIfAborted();
@@ -1445,7 +1465,7 @@ function makeEngine(
         f16Activations: f16Act, subgroupMatrix: smActive, prefillPath,
         contextLength: context, prefillBatchSize: batch,
         kvCapacity: graph.kvCapacity, kvBytes: graph.kvCapacity * graph.stride * graph.kv.length,
-        f16Kv: false,
+        f16Kv: graph.f16Kv,
       };
     },
     async kvSaved() { await disk?.done(); },

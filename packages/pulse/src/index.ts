@@ -20,6 +20,7 @@ type StartOptions = {
   onProgress?: (progress: EngineProgress) => void;
   f16Activations?: boolean;
   subgroupMatrix?: boolean;
+  f16Kv?: boolean;
 };
 type Sampling = Pick<GenerateOptions, "maxTokens" | "temperature" | "topP" | "topK" | "seed">;
 
@@ -95,7 +96,7 @@ function connectWorker(worker: Worker, onInfo?: (info: ReturnType<Backend["info"
   return { call, lost, terminate() { failAll(new Error("Pulse was disposed")); worker.terminate(); } };
 }
 
-async function startWorker(request: true | Worker, spec: ModelSpec, assets: ResolvedAssets, { signal, onProgress, f16Activations, subgroupMatrix }: StartOptions): Promise<Backend> {
+async function startWorker(request: true | Worker, spec: ModelSpec, assets: ResolvedAssets, { signal, onProgress, f16Activations, subgroupMatrix, f16Kv }: StartOptions): Promise<Backend> {
   const worker = request instanceof Worker ? request : new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
   let info!: ReturnType<Backend["info"]>;
   const link = connectWorker(worker, (next) => { info = next; });
@@ -105,7 +106,7 @@ async function startWorker(request: true | Worker, spec: ModelSpec, assets: Reso
       options: {
         wasmUrl: assets.wasm, tokenizerUrl: assets.tokenizer, modelUrl: spec.url,
         tiedOutput: spec.tiedOutput, contextLength: spec.contextLength, headers: spec.headers,
-        f16Activations, subgroupMatrix,
+        f16Activations, subgroupMatrix, f16Kv,
       },
     }, { signal, onProgress });
     return {
@@ -120,12 +121,12 @@ async function startWorker(request: true | Worker, spec: ModelSpec, assets: Reso
   }
 }
 
-async function startDirect(spec: ModelSpec, assets: ResolvedAssets, { signal, onProgress, f16Activations, subgroupMatrix }: StartOptions): Promise<Backend> {
+async function startDirect(spec: ModelSpec, assets: ResolvedAssets, { signal, onProgress, f16Activations, subgroupMatrix, f16Kv }: StartOptions): Promise<Backend> {
   const pulse = await loadEngine();
   const engine = await withKernels(assets.kernels, (kernelsUrl) => pulse.load({
     wasmUrl: assets.wasm, tokenizerUrl: assets.tokenizer, kernelsUrl,
     modelUrl: spec.url, tiedOutput: spec.tiedOutput, contextLength: spec.contextLength,
-    headers: spec.headers, f16Activations, subgroupMatrix, signal, onProgress,
+    headers: spec.headers, f16Activations, subgroupMatrix, f16Kv, signal, onProgress,
   }));
   return { info: () => engine.info(), lost: engine.lost, generate: (options) => engine.generate(options), unload: () => engine.unload() };
 }
@@ -331,14 +332,14 @@ function rethrowFriendly(error: any): never {
 }
 
 async function load(model?: ModelSource, options: LoadOptions = {}): Promise<PulseModel> {
-  const { signal, onProgress, worker = false, f16Activations, subgroupMatrix } = options;
+  const { signal, onProgress, worker = false, f16Activations, subgroupMatrix, f16Kv } = options;
   signal?.throwIfAborted?.();
   if (!supported()) throw new Error("Pulse needs WebGPU, in a secure context (HTTPS or localhost). Check Pulse.supported() first.");
   const spec = await resolveModelSpec(model, options);
   const assets = assetsFrom(options);
   const progress = onProgress && ((p: EngineProgress) => onProgress({ ...p, fraction: p.total > 0 ? Math.min(1, p.loaded / p.total) : p.stage === "ready" ? 1 : null }));
   if (worker && typeof Worker === "undefined") throw new Error("Pulse: this environment has no Web Workers");
-  const startOptions: StartOptions = { signal, onProgress: progress, f16Activations, subgroupMatrix };
+  const startOptions: StartOptions = { signal, onProgress: progress, f16Activations, subgroupMatrix, f16Kv };
   let backend: Backend;
   try {
     backend = worker
@@ -357,7 +358,7 @@ async function checkModel(model?: ModelSource, options: CheckOptions = {}): Prom
   const pulse = await loadEngine();
   const res = await withKernels(assets.kernels, (kernelsUrl) => pulse.checkModel({
     modelUrl: spec.url, tiedOutput: spec.tiedOutput, contextLength: spec.contextLength,
-    wasmUrl: assets.wasm, kernelsUrl, headers: spec.headers, signal: options.signal,
+    f16Kv: options.f16Kv, wasmUrl: assets.wasm, kernelsUrl, headers: spec.headers, signal: options.signal,
   }));
   if (res.detail) res.detail = formatPulseError(res.detail);
   return res;
