@@ -1,0 +1,604 @@
+From 15a205aeb0b99ff7db7f6316f28bb9550e7046f3 Mon Sep 17 00:00:00 2001
+From: max-pantom <207670636+max-pantom@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 11:49:21 +0100
+Subject: [PATCH] wish(dx-models): try 1 WIP: dispatch packed Pulse weights by
+ type in Vein
+
+---
+ packages/pulse/src/hf.ts       | 27 +++++++---
+ packages/pulse/src/types.ts    |  4 +-
+ packages/pulse/test/hf.test.ts | 22 ++++++--
+ pulse-wasm/js/pulse.ts         |  2 +-
+ pulse-wasm/src/load.blood      |  9 ++--
+ pulse-wasm/src/record.blood    | 26 ++++++++--
+ pulse/src/model.blood          |  7 +--
+ pulse/src/plan.blood           |  8 ++-
+ pulse/src/quant.blood          | 20 +++++++-
+ vein/kernels/manifest.json     | 63 +++++++++++++++++++++++
+ vein/kernels/packed_ggml.wgsl  | 94 ++++++++++++++++++++++++++++++++++
+ 11 files changed, 249 insertions(+), 33 deletions(-)
+ create mode 100644 vein/kernels/packed_ggml.wgsl
+
+diff --git a/packages/pulse/src/hf.ts b/packages/pulse/src/hf.ts
+index 25a6c96..4c2d894 100644
+--- a/packages/pulse/src/hf.ts
++++ b/packages/pulse/src/hf.ts
+@@ -3,7 +3,9 @@
+ 
+ import type { SupportedQuant } from "./types.ts";
+ 
+-const SUPPORTED_ORDER: SupportedQuant[] = ["Q4_0", "Q8_0", "F16", "BF16", "F32"];
++const AUTO_ORDER: SupportedQuant[] = ["Q4_0", "Q8_0", "F16", "BF16", "F32"];
++
++const SUPPORTED = [...AUTO_ORDER, "Q4_K_M"];
+ 
+ const GGML_TYPE_NAMES: Record<number, string> = {
+   0: "F32",
+@@ -43,6 +45,7 @@ const SPLIT_RE = /-\d{5}-of-\d{5}\.gguf$/i;
+ 
+ const QUANT_PATTERNS: [pattern: RegExp, label: SupportedQuant | null, supported: boolean][] = [
+   [/[._-](q4_0_\d+_\d+)(?=[._-]|$)/i, null, false], // repacked for ARM CPUs; not the same as Q4_0
++  [/[._-]q4_k_m(?=[._-]|$)/i, "Q4_K_M", true],
+   [/[._-]q4_0(?=[._-]|$)/i, "Q4_0", true],
+   [/[._-]q8_0(?=[._-]|$)/i, "Q8_0", true],
+   [/[._-](?:f16|fp16)(?=[._-]|$)/i, "F16", true],
+@@ -178,7 +181,7 @@ export async function resolveHfModel(input: unknown, {
+       throw Error(`"${ref.file}" is a split multi-part GGUF. Pulse currently loads single-file GGUFs only.`);
+     }
+     if (info.quant && !info.supported) {
+-      throw Error(`Format ${info.quant} ("${ref.file}") is not supported yet. Supported formats: ${SUPPORTED_ORDER.join(", ")} (K-quants are next).`);
++      throw Error(`Format ${info.quant} ("${ref.file}") is not supported yet. Supported formats: ${SUPPORTED.join(", ")}.`);
+     }
+     const size = match?.size ?? null;
+     if (size && maxGpuBytes && estimateGpuBytes(size, tiedOutput) > maxGpuBytes) {
+@@ -205,10 +208,15 @@ export async function resolveHfModel(input: unknown, {
+   const supported: { file: string; size: number | null; quant: string }[] = [];
+   const unsupportedQuants = new Set<string>();
+   let splitCount = 0;
++  let explicitOnly = false;
+ 
+   for (const s of ggufs) {
+     const info = detectQuant(s.rfilename);
+     if (info.split) { splitCount++; continue; }
++    if (info.quant === "Q4_K_M" && preferQuant?.toUpperCase() !== "Q4_K_M") {
++      explicitOnly = true;
++      continue;
++    }
+     if (info.supported) {
+       supported.push({ file: s.rfilename, size: s.size ?? null, quant: info.quant! });
+     } else if (info.quant) {
+@@ -217,21 +225,24 @@ export async function resolveHfModel(input: unknown, {
+   }
+ 
+   if (!supported.length) {
++    if (explicitOnly) {
++      throw Error('Q4_K_M requires an explicit filename or { preferQuant: "Q4_K_M" }.');
++    }
+     if (unsupportedQuants.size > 0) {
+       throw Error(
+         `${ref.owner}/${ref.repo} has GGUF files in ${[...unsupportedQuants].join(", ")}, which are not supported yet. ` +
+-        `Pulse currently supports ${SUPPORTED_ORDER.join(", ")} (K-quants like Q4_K_M are next).`
++        `Pulse currently supports ${SUPPORTED.join(", ")}.`
+       );
+     }
+     if (splitCount > 0) {
+       throw Error(`${ref.owner}/${ref.repo} only has split multi-part GGUF files, which Pulse does not load yet.`);
+     }
+-    throw Error(`No supported GGUF files (${SUPPORTED_ORDER.join(", ")}) were found in ${ref.owner}/${ref.repo}.`);
++    throw Error(`No supported GGUF files (${SUPPORTED.join(", ")}) were found in ${ref.owner}/${ref.repo}.`);
+   }
+ 
+   const rank = (quant: string) => {
+     if (preferQuant && quant.toUpperCase() === preferQuant.toUpperCase()) return -1;
+-    const idx = SUPPORTED_ORDER.indexOf(quant as SupportedQuant);
++    const idx = AUTO_ORDER.indexOf(quant as SupportedQuant);
+     return idx < 0 ? 99 : idx;
+   };
+   supported.sort((a, b) => rank(a.quant) - rank(b.quant) || (a.size ?? Infinity) - (b.size ?? Infinity));
+@@ -267,17 +278,17 @@ export function formatPulseError(error: unknown): string {
+   const archMatch = /unsupported architecture "([^"]*)"/i.exec(msg);
+   if (archMatch) {
+     const arch = archMatch[1] || "unknown";
+-    return `Architecture "${arch}" is not supported yet (Pulse currently supports qwen2; Llama and K-quants are next).`;
++    return `Architecture "${arch}" is not supported yet (Pulse currently supports qwen2).`;
+   }
+   if (/malformed or unsupported tensor descriptor/i.test(msg)) {
+-    return `Pulse cannot run this model yet. It runs qwen2 models (Qwen2.5, Qwen2.5 Coder, DeepSeek-R1-Distill-Qwen) in ${SUPPORTED_ORDER.join(", ")}. If this is one of those, the file may be damaged. (${msg})`;
++    return `Pulse cannot run this model yet. It runs qwen2 models (Qwen2.5, Qwen2.5 Coder, DeepSeek-R1-Distill-Qwen) in ${SUPPORTED.join(", ")}. If this is one of those, the file may be damaged. (${msg})`;
+   }
+   const typeMatch = /tensor (\S+) has unsupported ggml type (\d+)/i.exec(msg);
+   if (typeMatch) {
+     const [, tensor, rawId] = typeMatch;
+     const id = Number(rawId);
+     const name = GGML_TYPE_NAMES[id] || `type ${id}`;
+-    return `Weight format ${name} in "${tensor}" is not supported yet (supported: ${SUPPORTED_ORDER.join(", ")}; K-quants are next).`;
++    return `Weight format ${name} in "${tensor}" is not supported yet (supported: ${SUPPORTED.join(", ")}).`;
+   }
+   if (/too little GPU memory/i.test(msg)) {
+     return "Not enough GPU memory to load this model. Try a smaller model, a smaller contextLength, or closing other tabs.";
+diff --git a/packages/pulse/src/types.ts b/packages/pulse/src/types.ts
+index 5a6c1ba..eecf922 100644
+--- a/packages/pulse/src/types.ts
++++ b/packages/pulse/src/types.ts
+@@ -44,7 +44,7 @@ export interface ModelInfo {
+  * a GGUF URL, or a local File. Hugging Face models must be qwen2 GGUFs for now.
+  */
+ export type ModelSource = "qwen2.5-0.5b" | `hf:${string}/${string}` | (string & {}) | URL | Blob;
+-export type SupportedQuant = "Q4_0" | "Q8_0" | "F16" | "BF16" | "F32";
++export type SupportedQuant = "Q4_K_M" | "Q4_0" | "Q8_0" | "F16" | "BF16" | "F32";
+ 
+ export interface LoadOptions {
+   signal?: AbortSignal;
+@@ -57,7 +57,7 @@ export interface LoadOptions {
+   contextLength?: number;
+   /** Optional Hugging Face access token for gated or private models. Attached to live requests only; never stored. */
+   hfToken?: string;
+-  /** Preferred weight format when resolving a Hugging Face repo (e.g. "Q4_0" or "Q8_0"). */
++  /** Preferred format for a Hugging Face repo. Q4_K_M requires explicit selection. */
+   preferQuant?: SupportedQuant;
+   assets?: Assets;
+ }
+diff --git a/packages/pulse/test/hf.test.ts b/packages/pulse/test/hf.test.ts
+index 586acb4..43c7ab9 100644
+--- a/packages/pulse/test/hf.test.ts
++++ b/packages/pulse/test/hf.test.ts
+@@ -33,7 +33,7 @@ test("detectQuant classifies supported, unsupported, and split GGUFs", () => {
+   assert.deepEqual(detectQuant("qwen2.5-1.5b-instruct-q4_0.gguf"), { quant: "Q4_0", supported: true, split: false });
+   assert.deepEqual(detectQuant("qwen2.5-1.5b-instruct-q8_0.gguf"), { quant: "Q8_0", supported: true, split: false });
+   assert.deepEqual(detectQuant("qwen2.5-1.5b-instruct-fp16.gguf"), { quant: "F16", supported: true, split: false });
+-  assert.deepEqual(detectQuant("qwen2.5-1.5b-instruct-q4_k_m.gguf"), { quant: "Q4_K_M", supported: false, split: false });
++  assert.deepEqual(detectQuant("qwen2.5-1.5b-instruct-q4_k_m.gguf"), { quant: "Q4_K_M", supported: true, split: false });
+   assert.deepEqual(detectQuant("Qwen2.5-7B-Instruct-Q4_0_4_4.gguf"), { quant: "Q4_0_4_4", supported: false, split: false });
+   assert.deepEqual(detectQuant("qwen2.5-7b-q4_0-00001-of-00002.gguf"), { quant: null, supported: false, split: true });
+ });
+@@ -76,10 +76,10 @@ test("resolveHfModel fails fast with clear errors for unsupported quants, memory
+     () => resolveHfModel("hf:foo/only-kquants", {
+       fetchImpl: reply({
+         ok: true, status: 200,
+-        async json() { return { sha: "deadbeef", siblings: [{ rfilename: "model-Q4_K_M.gguf", size: 500_000_000 }] }; },
++        async json() { return { sha: "deadbeef", siblings: [{ rfilename: "model-Q5_K_M.gguf", size: 500_000_000 }] }; },
+       }),
+     }),
+-    /Q4_K_M.*not supported yet.*Q4_0, Q8_0/
++    /Q5_K_M.*not supported yet.*Q4_0, Q8_0/
+   );
+ 
+   await assert.rejects(
+@@ -119,8 +119,20 @@ test("formatPulseError translates Blood GGUF errors clearly", () => {
+     /Architecture "gemma3" is not supported yet/
+   );
+   assert.match(
+-    formatPulseError(new Error("Pulse GGUF: GGUF: tensor blk.0.attn_q.weight has unsupported ggml type 12")),
+-    /Weight format Q4_K in "blk\.0\.attn_q\.weight" is not supported yet/
++    formatPulseError(new Error("Pulse GGUF: GGUF: tensor blk.0.attn_q.weight has unsupported ggml type 13")),
++    /Weight format Q5_K in "blk\.0\.attn_q\.weight" is not supported yet/
+   );
+   assert.ok(estimateGpuBytes(1_000_000_000) > 1_000_000_000);
+ });
++
++test("Q4_K_M is explicit even when the automatic choices exceed the memory budget", async () => {
++  const file = "model-Q4_K_M.gguf";
++  const fetchImpl = reply({ok: true, async json() {
++    return {sha: "abc", siblings: [{ rfilename: file, size: 400_000_000 }, { rfilename: "model-Q8_0.gguf", size: 2_000_000_000 }]};
++  }});
++  const repo = "hf:foo/bar";
++  assert.equal((await resolveHfModel(repo, { fetchImpl }))?.quant, "Q8_0");
++  await assert.rejects(resolveHfModel(repo, { fetchImpl, maxGpuBytes: 1_000_000_000 }), /needs/);
++  assert.equal((await resolveHfModel(repo, { fetchImpl, preferQuant: "Q4_K_M" }))?.file, file);
++  assert.equal((await resolveHfModel(repo + "/" + file, { fetchImpl }))?.quant, "Q4_K_M");
++});
+diff --git a/pulse-wasm/js/pulse.ts b/pulse-wasm/js/pulse.ts
+index c4123da..9aa12e1 100644
+--- a/pulse-wasm/js/pulse.ts
++++ b/pulse-wasm/js/pulse.ts
+@@ -945,7 +945,7 @@ async function streamModel(wasm: Wasm, io: MemoryIO, gpu: Capillary, options: St
+         for (let remaining = shard.bytes; remaining;) {
+           const take = Math.min(remaining, step);
+           await consume(take, input);
+-          if (type === 14 || type === 3) {
++          if (type === 14 || type === 12 || type === 6 || type === 3) {
+             gpu.upload(shard.data, input, take, d);
+             d += take;
+             remaining -= take;
+diff --git a/pulse-wasm/src/load.blood b/pulse-wasm/src/load.blood
+index 066105f..9fbbfdf 100644
+--- a/pulse-wasm/src/load.blood
++++ b/pulse-wasm/src/load.blood
+@@ -52,14 +52,11 @@ pub fn layout(prefix: [u8], file_bytes: u64, context: u32, batch: u32, limit: u3
+         for i in 0..g.tensors.len() {
+             let t: view pulse.TensorDesc = g.tensors[i]
+             let l = pulse.gpu_layout(t)
+-            if t.ggml_type == 14 || t.ggml_type == 3 {
+-                // Vein reads these blocks directly from the file representation.
+-                l.data_len = t.byte_len
+-            } else if t.n_dims == 2 && l.store == .F32 {
+-                fail pulse.PulseError { msg: "Pulse WebGPU needs Q4_0 or Q8_0 matrix weights" }
++            if t.n_dims == 2 && l.store == .F32 {
++                fail pulse.PulseError { msg: "Pulse WebGPU needs Q4_0 or Q8_0 matrix weights or supported packed GGML blocks" }
+             }
+             let row_bytes = l.row_data_len()
+-            let scale_bytes: u64 = if l.store == .F32 { 0 } else { l.ne0 / 32 * 2 }
++            let scale_bytes: u64 = if l.scales_len == 0 { 0 } else { l.ne0 / 32 * 2 }
+             let source_row = t.byte_len / t.ne1
+             let ceiling = std.num.min(binding_limit / row_bytes, groups.to_u64() * 4) * row_bytes
+             let rows = pulse.row_splits(l, ceiling)?
+diff --git a/pulse-wasm/src/record.blood b/pulse-wasm/src/record.blood
+index 7bc461a..a8faa78 100644
+--- a/pulse-wasm/src/record.blood
++++ b/pulse-wasm/src/record.blood
+@@ -71,6 +71,7 @@ fn write_plan(plan: pulse.Plan, decode: bool, handles: [u32], weights: [u32], mu
+                         && up_op.a == op.a && up_op.n_in == op.n_in && up_op.n_out == op.n_out
+                         && act_op.kind == .SiluMul && act_op.a == op.out && act_op.b == up_op.out
+                         && dead_after(ops, i + 3, op.out) && dead_after(ops, i + 3, up_op.out)
++                        && op.weight_type == 2 && up_op.weight_type == 2
+                         && can_fuse_swiglu(weights, op.weight, up_op.weight, width)
+                     {
+                         let fused_out = buf(handles, act_op.out)
+@@ -96,7 +97,7 @@ fn write_plan(plan: pulse.Plan, decode: bool, handles: [u32], weights: [u32], mu
+                         continue
+                     }
+                 }
+-                let add = if op.kind == .MatMul && !op.head && ops[i + 1].kind == .Add { 2 } else if op.bias != pulse.NO_TENSOR { 1 } else { 0 }
++                let add: u32 = if op.kind == .MatMul && !op.head && ops[i + 1].kind == .Add { 2 } else if op.bias != pulse.NO_TENSOR { 1 } else { 0 }
+                 let add_buf = if add == 2 { buf(handles, current) } else { buf(handles, pulse.B_LAST) }
+                 let target = if add == 2 { buf(handles, if current == pulse.B_X { pulse.B_PROJ } else { pulse.B_X }) } else { out }
+                 for s in 0..weights.len() / 7 {
+@@ -107,8 +108,17 @@ fn write_plan(plan: pulse.Plan, decode: bool, handles: [u32], weights: [u32], mu
+                     let rows = weights[p + 2]
+                     let data = binding(weights[p + 3], weights[p + 4])
+                     let scales = binding(weights[p + 5], weights[p + 6])
+-                    // Quant payload is 16 or 32 bytes per block.
+-                    let q8: u32 = if data.size.to_u64() == rows.to_u64() * width.to_u64() { 1 } else { 0 }
++                    let ty = op.weight_type
++                    let q8: u32 = if ty == 8 { 1 } else { 0 }
++                    // Inline scales. Keep the original Q6_K output projection.
++                    if ty == 6 || ty == 12 || (ty == 14 && !op.one_row) {
++                        let embed = op.kind == .Embed
++                        let b = if add == 1 { weight_data(weights, op.bias) } else { add_buf }
++                        let n = if op.one_row { 1 } else { t }
++                        let groups = if embed { ceil(width, 128) } else { ceil(rows, 4) }
++                        r.emit(mut words, 40, [data, a, b, target], [width, rows, n, ty, dst, base, if embed { 3 } else { add }], groups, n, 1)?
++                        continue
++                    }
+                     if op.kind == .Embed {
+                         r.emit(mut words, 1 + q8, [scales, data, a, target], [width, t, base, rows], ceil(width, 128), t, 1)?
+                     } else {
+@@ -119,8 +129,8 @@ fn write_plan(plan: pulse.Plan, decode: bool, handles: [u32], weights: [u32], mu
+                         let q4_prefill = !single && q8 == 0
+                         let row_tile: u32 = if q4_prefill { 32 } else { 4 }
+                         let token_tile: u32 = if q4_prefill { 64 } else { 4 }
+-                        if scales.size == 0 {
+-                            let packed_id: u32 = if op.one_row { 33 } else { 34 }
++                        if ty == 14 || ty == 3 {
++                            let packed_id: u32 = if ty == 14 { 33 } else { 34 }
+                             r.emit(mut words, packed_id, [data, a, b, target], [width, rows, n, 0, dst, base, add], ceil(rows, 4), n, 1)?
+                             continue
+                         }
+@@ -260,6 +270,12 @@ pub fn patch(mut words: [u32], pos: u32, tokens: u32, core: u32, k: u32, subgrou
+                 words[p + 2] = ceil(tokens, 32)
+                 words[args + 2] = tokens
+             },
++            40 => {
++                if p < core.to_u64() {
++                    words[p + 2] = tokens
++                    words[args + 2] = tokens
++                }
++            },
+             34 => {
+                 words[p + 2] = tokens
+                 words[args + 2] = tokens
+diff --git a/pulse/src/model.blood b/pulse/src/model.blood
+index 6ea4e34..c850618 100644
+--- a/pulse/src/model.blood
++++ b/pulse/src/model.blood
+@@ -182,12 +182,13 @@ fn collect_tensors(buf: [u8], info: gguf.Info, packed: bool) -> Vec<TensorDesc>
+     while it.next(buf) is .Some(t) {
+         let .Some(name) = t.name.to_str(buf) else { fail bad("GGUF: a tensor name is not valid UTF-8") }
+         let ty: u32 = t.elem_type
+-        let direct = packed && ((ty == 14 && name == "output.weight") || (ty == 3 && name.ends_with(".ffn_down.weight")))
+-        if direct && (t.dims[0] % (if ty == 14 { 256 } else { 32 }) != 0 || t.byte_len % 4 != 0) {
++        let block = packed_block_width(ty)
++        let direct = packed && block != 0 && (ty != 3 || name.ends_with(".ffn_down.weight"))
++        if direct && (t.n_dims != 2 || t.dims[0] % block != 0 || t.byte_len % 4 != 0) {
+             fail bad("GGUF: invalid packed matrix alignment for $name")
+         }
+         if ty != T_F32 && ty != T_F16 && ty != T_Q4_0 && ty != T_Q8_0 && ty != T_BF16 && !direct {
+-            fail bad("GGUF: tensor $name has unsupported ggml type $ty (supported: F32, F16, BF16, Q4_0, Q8_0)")
++            fail bad("GGUF: tensor $name has unsupported ggml type $ty")
+         }
+         if t.n_dims > 2 { fail bad("GGUF: tensor $name has ${t.n_dims} dimensions; only 1D and 2D are supported") }
+         if t.dims[0] > MAX_TENSOR_ELEMS || t.dims[1] > MAX_TENSOR_ELEMS / t.dims[0] { fail bad("GGUF: tensor $name is too large") }
+diff --git a/pulse/src/plan.blood b/pulse/src/plan.blood
+index 93d8536..7b4c38d 100644
+--- a/pulse/src/plan.blood
++++ b/pulse/src/plan.blood
+@@ -75,6 +75,8 @@ pub struct Op {
+     pub one_row: bool
+     /// belongs to the output head: only needed when the step's logits are wanted
+     pub head: bool
++    /// GGML type of the matrix, including any inline scale encoding.
++    pub weight_type: u32
+     pub weight: u64
+     pub bias: u64
+     pub a: u32
+@@ -130,7 +132,7 @@ fn buf(role: Role, rows: u64, width: u64) -> BufDesc {
+ }
+ 
+ fn blank(kind: OpKind, layer: u64) -> Op {
+-    Op { kind, layer: layer.to_u32(), one_row: false, head: false, weight: NO_TENSOR, bias: NO_TENSOR, a: 0, b: 0, c: 0, out: 0, n_in: 0, n_out: 0 }
++    Op { kind, layer: layer.to_u32(), one_row: false, head: false, weight_type: 0, weight: NO_TENSOR, bias: NO_TENSOR, a: 0, b: 0, c: 0, out: 0, n_in: 0, n_out: 0 }
+ }
+ 
+ fn norm_op(layer: u64, weight: u64, a: u32, out: u32, width: u64) -> Op {
+@@ -215,6 +217,10 @@ fn build_ops(g: Gguf, decode: bool) -> Vec<Op> {
+     m.one_row = true
+     m.head = true
+     ops.push(m)
++    for i in 0..ops.len() {
++        let w = ops[i].weight
++        if w != NO_TENSOR { ops[i].weight_type = g.tensors[w].ggml_type }
++    }
+     ops
+ }
+ 
+diff --git a/pulse/src/quant.blood b/pulse/src/quant.blood
+index ec341e1..84801b4 100644
+--- a/pulse/src/quant.blood
++++ b/pulse/src/quant.blood
+@@ -12,6 +12,7 @@ pub enum Store {
+     F32,
+     Q4_0,
+     Q8_0,
++    Packed,
+ }
+ 
+ /// GPU buffer sizes of one tensor. `scales_len` is 0 for F32 and otherwise padded to a multiple of 4.
+@@ -29,6 +30,7 @@ pub const BLOCK: u64 = 32
+ 
+ pub fn store_of(t: TensorDesc) -> Store {
+     if t.n_dims == 1 { return .F32 }
++    if packed_block_width(t.ggml_type) != 0 { return .Packed }
+     if t.ggml_type == 2 { return .Q4_0 }
+     if t.ggml_type == 8 { return .Q8_0 }
+     .F32
+@@ -38,11 +40,22 @@ pub fn pad4(n: u64) -> u64 {
+     (n + 3) / 4 * 4
+ }
+ 
++/// These GGML blocks carry their scales inline. Only the WebGPU reader
++/// accepts them, and uploads them unchanged instead of using Splitter.
++pub fn packed_block_width(ty: u32) -> u64 {
++    match ty {
++        3 | 6 => 32,     // Q4_1, Q5_0
++        12 | 14 => 256,  // Q4_K, Q6_K
++        _ => 0,
++    }
++}
++
+ /// The GPU layout of `t`.
+ pub fn gpu_layout(t: TensorDesc) -> Layout {
+     let n: u64 = t.ne0 * t.ne1
+     let store: Store = store_of(t)
+     match store {
++        .Packed => Layout { store, ne0: t.ne0, ne1: t.ne1, scales_len: 0, data_len: t.byte_len },
+         .F32 => Layout { store, ne0: t.ne0, ne1: t.ne1, scales_len: 0, data_len: n * 4 },
+         .Q4_0 => Layout { store, ne0: t.ne0, ne1: t.ne1, scales_len: pad4(n / BLOCK * 2), data_len: n / BLOCK * 16 },
+         .Q8_0 => Layout { store, ne0: t.ne0, ne1: t.ne1, scales_len: pad4(n / BLOCK * 2), data_len: n / BLOCK * 32 },
+@@ -59,7 +72,7 @@ pub fn Layout.row_data_len(l: Layout) -> u64 {
+ /// can be bound at an offset. Returns (first_row, row_count) pairs.
+ pub fn row_splits(l: Layout, max_binding: u64) -> Vec<(u64, u64)> fails { PulseError } {
+     let row: u64 = l.row_data_len()
+-    let row_scales: u64 = match l.store { .F32 => 0, .Q4_0 | .Q8_0 => l.ne0 / BLOCK * 2 }
++    let row_scales: u64 = match l.store { .F32 | .Packed => 0, .Q4_0 | .Q8_0 => l.ne0 / BLOCK * 2 }
+     // the smallest row step whose offsets are 256-aligned in all three
+     let step: u64 = 64
+     while step * row % 256 != 0 || step * row_scales % 256 != 0 { step *= 2 }
+@@ -92,6 +105,7 @@ pub struct Splitter {
+ /// `n_elems` is ne0 * ne1.
+ pub fn Splitter.new(src_type: u32, store: Store, n_elems: u64) -> Splitter {
+     let total: u64 = match store {
++        .Packed => n_elems / packed_block_width(src_type),
+         .F32 => n_elems,
+         .Q4_0 | .Q8_0 => n_elems / BLOCK,
+     }
+@@ -101,6 +115,7 @@ pub fn Splitter.new(src_type: u32, store: Store, n_elems: u64) -> Splitter {
+ /// Source bytes of one unit (an element, or a quantization block).
+ fn Splitter.unit_len(s: Splitter) -> u64 {
+     match s.store {
++        .Packed => match s.src_type { 3 => 20, 6 => 22, 12 => 144, _ => 210 },
+         .Q4_0 => 18,
+         .Q8_0 => 34,
+         .F32 => if s.src_type == 0 { 4 } else { 2 },
+@@ -127,6 +142,7 @@ fn f32_of(ty: u32, src: [u8], at: u64) -> f32 {
+ fn Splitter.emit(mut s: Splitter, src: [u8], units: u64, mut scales: std.bytes.Bytes, mut data: std.bytes.Bytes) {
+     let u: u64 = s.unit_len()
+     match s.store {
++        .Packed => data.push_bytes(src[0..units * u]),
+         .Q4_0 => { for i in 0..units { put_block(src, i * u, 16, mut scales, mut data) } },
+         .Q8_0 => { for i in 0..units { put_block(src, i * u, 32, mut scales, mut data) } },
+         .F32 => {
+@@ -138,7 +154,7 @@ fn Splitter.emit(mut s: Splitter, src: [u8], units: u64, mut scales: std.bytes.B
+         },
+     }
+     s.done += units
+-    if s.done == s.total && s.store != .F32 && s.total % 2 == 1 {
++    if s.done == s.total && s.store != .F32 && s.store != .Packed && s.total % 2 == 1 {
+         scales.push_byte(0)
+         scales.push_byte(0)
+     }
+diff --git a/vein/kernels/manifest.json b/vein/kernels/manifest.json
+index 0601a08..69cfb47 100644
+--- a/vein/kernels/manifest.json
++++ b/vein/kernels/manifest.json
+@@ -1667,5 +1667,68 @@
+         "type": "u32"
+       }
+     ]
++  },
++  {
++    "id": 40,
++    "name": "packed_ggml",
++    "file": "packed_ggml.wgsl",
++    "entry": "main",
++    "bindings": [
++      {
++        "name": "quants",
++        "access": "read",
++        "type": "u32"
++      },
++      {
++        "name": "input",
++        "access": "read",
++        "type": "u32"
++      },
++      {
++        "name": "addend",
++        "access": "read",
++        "type": "f32"
++      },
++      {
++        "name": "output",
++        "access": "read_write",
++        "type": "f32"
++      },
++      {
++        "name": "p",
++        "access": "uniform",
++        "type": "Params"
++      }
++    ],
++    "params": [
++      {
++        "name": "width",
++        "type": "u32"
++      },
++      {
++        "name": "rows",
++        "type": "u32"
++      },
++      {
++        "name": "tokens",
++        "type": "u32"
++      },
++      {
++        "name": "format",
++        "type": "u32"
++      },
++      {
++        "name": "output_width",
++        "type": "u32"
++      },
++      {
++        "name": "row_base",
++        "type": "u32"
++      },
++      {
++        "name": "epilogue",
++        "type": "u32"
++      }
++    ]
+   }
+ ]
+diff --git a/vein/kernels/packed_ggml.wgsl b/vein/kernels/packed_ggml.wgsl
+new file mode 100644
+index 0000000..0b94a9b
+--- /dev/null
++++ b/vein/kernels/packed_ggml.wgsl
+@@ -0,0 +1,94 @@
++// Direct GGML blocks. The embedding and product paths share the same decoder.
++struct Params {
++    width: u32,
++    rows: u32,
++    tokens: u32,
++    format: u32,
++    output_width: u32,
++    row_base: u32,
++    epilogue: u32, // 0 plain, 1 bias, 2 residual, 3 embedding lookup
++}
++
++@group(0) @binding(0) var<storage, read> quants: array<u32>;
++@group(0) @binding(1) var<storage, read> input: array<u32>;
++@group(0) @binding(2) var<storage, read> addend: array<f32>;
++@group(0) @binding(3) var<storage, read_write> output: array<f32>;
++@group(0) @binding(4) var<uniform> p: Params;
++
++fn byte_at(i: u32) -> u32 {
++    return (quants[i / 4u] >> (8u * (i % 4u))) & 255u;
++}
++
++fn half_at(i: u32) -> f32 {
++    return unpack2x16float(quants[i / 4u])[(i / 2u) % 2u];
++}
++
++fn weight(row: u32, col: u32) -> f32 {
++    if (p.format == 6u) {
++        // Q5_0: fp16 scale, 32 high bits, then 16 pairs of low nibbles.
++        let block = (row * (p.width / 32u) + col / 32u) * 22u;
++        let j = col % 32u;
++        let hi = (byte_at(block + 2u + j / 8u) >> (j % 8u)) & 1u;
++        let lo = (byte_at(block + 6u + j % 16u) >> (4u * (j / 16u))) & 15u;
++        return half_at(block) * f32(i32(lo | (hi << 4u)) - 16);
++    }
++    let index = row * (p.width / 256u) + col / 256u;
++    let j = col % 256u;
++    if (p.format == 12u) {
++        // Q4_K: two fp16 factors and eight pairs of six-bit scales/minima.
++        let block = index * 144u;
++        let dm = unpack2x16float(quants[block / 4u]);
++        let group = j / 32u;
++        let s = byte_at(block + 4u + group % 4u);
++        let m = byte_at(block + 8u + group % 4u);
++        let low = byte_at(block + 12u + group % 4u);
++        let scale = select(s & 63u, (low & 15u) | ((s >> 6u) << 4u), group >= 4u);
++        let minimum = select(m & 63u, (low >> 4u) | ((m >> 6u) << 4u), group >= 4u);
++        let pair = byte_at(block + 16u + (group / 2u) * 32u + j % 32u);
++        let q = (pair >> (4u * (group % 2u))) & 15u;
++        return dm.x * f32(scale * q) - dm.y * f32(minimum);
++    }
++    // Q6_K: signed scales per 16 values, packed in two groups of 128.
++    let block = index * 210u;
++    let quarter = (j / 32u) % 4u;
++    let lo = byte_at(block + (j / 128u) * 64u + j % 64u);
++    let hi = byte_at(block + 128u + (j / 128u) * 32u + j % 32u);
++    let q = ((lo >> (4u * (quarter / 2u))) & 15u) | (((hi >> (2u * quarter)) & 3u) << 4u);
++    let scale = i32(byte_at(block + 192u + j / 16u) ^ 128u) - 128;
++    return half_at(block + 208u) * f32(scale * (i32(q) - 32));
++}
++
++var<workgroup> scratch: array<f32, 128>;
++
++@compute @workgroup_size(32, 4)
++fn main(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_id) local: vec3<u32>) {
++    let i = local.y * 32u + local.x;
++    if (p.epilogue == 3u) {
++        let col = group.x * 128u + i;
++        let row = input[group.y] - p.row_base;
++        if (row < p.rows && col < p.width) {
++            output[group.y * p.width + col] = weight(row, col);
++        }
++        return;
++    }
++    let row = group.x * 4u + local.y;
++    var sum = 0.0;
++    if (row < p.rows) {
++        for (var col = local.x; col < p.width; col += 32u) {
++            sum = fma(weight(row, col), bitcast<f32>(input[group.y * p.width + col]), sum);
++        }
++    }
++    scratch[i] = sum;
++    workgroupBarrier();
++    for (var step = 16u; step > 0u; step /= 2u) {
++        if (local.x < step) { scratch[i] += scratch[i + step]; }
++        workgroupBarrier();
++    }
++    if (local.x == 0u && row < p.rows) {
++        let dst = group.y * p.output_width + p.row_base + row;
++        var result = scratch[i];
++        if (p.epilogue == 1u) { result += addend[p.row_base + row]; }
++        if (p.epilogue == 2u) { result += addend[dst]; }
++        output[dst] = result;
++    }
++}
+-- 
+2.50.1 (Apple Git-155)
+
