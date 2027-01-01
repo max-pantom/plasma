@@ -3,6 +3,12 @@ namespace pulse_wasm
 const TEXT_ERROR: u32 = 4294967295
 const TEXT_NO_VOCAB: u32 = 2
 
+// The default system prompt of the model's own chat template. `pulse_pack` stores it above the
+// flags in the packed header, which use the low 24 bits; 0 is Qwen's.
+const SYSTEM_SHIFT: u64 = 32
+const SYSTEM_SMOLLM2: u64 = 1
+const SYSTEM_NONE: u64 = 2
+
 @export("pulse_pack")
 pub fn pack(src: [u8], mut hdr: [u64], mut b8: [u8], mut b32: [u32], mut b64: [u64], mut sizes: [u32], mut err: [u8]) -> u32 {
     if plasma_tok.is_gguf_file(src) && !plasma_tok.gguf_has_vocab(src) {
@@ -21,7 +27,10 @@ pub fn pack(src: [u8], mut hdr: [u64], mut b8: [u8], mut b32: [u32], mut b64: [u
         let endoftext = special_id(tok, "<|endoftext|>")
         let ds_eos = special_id(tok, "<｜end▁of▁sentence｜>")
         let ds_eot = special_id(tok, "<|EOT|>")
-        let eos = if gguf_eos != TEXT_ERROR { gguf_eos }
+        // SmolLM's vocabulary starts with its chat tokens; Qwen's ends with them.
+        let smollm = special_id(tok, "<|im_start|>") == 1 && im_end == 2
+        let eos = if smollm { im_end }
+            else if gguf_eos != TEXT_ERROR { gguf_eos }
             else if im_end != TEXT_ERROR { im_end }
             else if ds_eos != TEXT_ERROR { ds_eos }
             else { endoftext }
@@ -35,6 +44,11 @@ pub fn pack(src: [u8], mut hdr: [u64], mut b8: [u8], mut b32: [u32], mut b64: [u
         if sizes[5] == TEXT_ERROR { fail plasma_tok.LoadError { msg: "Pulse vocabulary is missing an end-of-turn / EOS token" } }
         if hdr.len() < p.hdr.len() || b8.len() < p.b8.len() || b32.len() < p.b32.len() || b64.len() < p.b64.len() { return 1 }
         for i in 0..p.hdr.len() { hdr[i] = p.hdr[i] }
+        if smollm {
+            // SmolLM2 names itself. The first SmolLM and most models trained from either add no system turn.
+            let system = if has_text(src, pulse_text.SMOLLM_DEFAULT_SYSTEM) { SYSTEM_SMOLLM2 } else { SYSTEM_NONE }
+            hdr[2] = hdr[2] | (system << SYSTEM_SHIFT)
+        }
         for i in 0..p.b8.len() { b8[i] = p.b8[i] }
         for i in 0..p.b32.len() { b32[i] = p.b32[i] }
         for i in 0..p.b64.len() { b64[i] = p.b64[i] }
@@ -50,6 +64,17 @@ fn special_id(tok: plasma_tok.Tok, token: str) -> u32 {
     if tok.sp_all.first[bytes[0].to_u64()] == 0 { return TEXT_ERROR }
     let hit = tok.sp_all.match_at(tok.vocab, bytes.view_of(), 0)
     if hit >> 32 == token.len() { (hit & 4294967295).to_u32() } else { TEXT_ERROR }
+}
+
+fn has_text(src: [u8], text: str) -> bool {
+    let i: u64 = 0
+    while i + text.len() <= src.len() {
+        let n: u64 = 0
+        while n < text.len() && src[i + n] == text.byte(n) { n += 1 }
+        if n == text.len() { return true }
+        i += 1
+    }
+    false
 }
 
 @derive(std.Json)
@@ -68,9 +93,10 @@ pub fn chat(hdr: [u64], b8: [u8], b32: [u32], b64: [u64], json: [u8], mut out: [
         for i in 0..turns.len() {
             messages.push(pulse_text.Message { role: pulse_text.Role.from_str(turns[i].role)?, content: turns[i].content.clone() })
         }
-        // SmolLM's vocabulary starts with its chat tokens; Qwen's ends with them.
-        let smollm = special_id(t, "<|im_start|>") == 1 && special_id(t, "<|im_end|>") == 2
-        let prompt = if smollm { pulse_text.SMOLLM_DEFAULT_SYSTEM } else { pulse_text.QWEN25_DEFAULT_SYSTEM }
+        let system = hdr[2] >> SYSTEM_SHIFT
+        let prompt = if system == SYSTEM_SMOLLM2 { pulse_text.SMOLLM_DEFAULT_SYSTEM }
+            else if system == SYSTEM_NONE { "" }
+            else { pulse_text.QWEN25_DEFAULT_SYSTEM }
         let ids = pulse_text.render_chat_with_system(t, prompt, messages.view_of(), true)?
         if ids.len() <= out.len() {
             for i in 0..ids.len() { out[i] = ids[i] }

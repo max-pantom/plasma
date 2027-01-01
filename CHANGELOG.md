@@ -4,9 +4,9 @@
 
 ### Llama models (not in a published package yet)
 
-- New: Pulse runs SmolLM2 135M and 360M Instruct (`llama` architecture, `Q4_0`). Other Llama models are refused with a clear message.
+- New: Pulse runs SmolLM and SmolLM2 models (`llama` architecture), including models trained from them. Other Llama models are refused with a clear message.
 - Fixed: Cell loads the vocabulary of `smollm` GGUF files (it was refused), and splits digits one by one as Hugging Face does.
-- New: SmolLM2 chats get its own default system prompt.
+- New: SmolLM2 chats get its own default system prompt. Models whose chat template has none get none.
 
 ### @primitive8/pulse 0.1.1
 

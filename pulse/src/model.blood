@@ -309,7 +309,7 @@ priv fn parse_model(prefix: [u8], file_size: u64, tied_output: bool, packed: boo
         chat_template: str_or_empty(m, "tokenizer.chat_template"),
     }
     // Other `llama` models have chat templates Pulse does not render, so they would load and then answer badly.
-    if llama && tok.pre != "smollm" { fail bad("GGUF: unsupported llama model with the \"${tok.pre}\" tokenizer (only SmolLM2)") }
+    if llama && tok.pre != "smollm" { fail bad("GGUF: unsupported llama model with the \"${tok.pre}\" tokenizer (only SmolLM and SmolLM2)") }
     if tok.eos is .Some(e) {
         if e >= n_vocab { fail bad("GGUF: end-of-sequence token $e is outside the vocabulary") }
     }

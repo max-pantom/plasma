@@ -124,7 +124,7 @@ pub fn ChatTemplate.qwen25(t: plasma_tok.Tok) -> ChatTemplate fails { TextError 
 }
 
 /// Builds the Qwen2.5 chat template with a custom default system prompt (used when `messages` does
-/// not start with a `System` message).
+/// not start with a `System` message). An empty prompt adds no system turn.
 pub fn ChatTemplate.qwen25_with_system(t: plasma_tok.Tok, default_system: str) -> ChatTemplate fails { TextError } {
     let im_start: u32 = find_special_id(t, "<|im_start|>")
     if im_start == plasma_tok.NONE {
@@ -165,7 +165,7 @@ pub fn ChatTemplate.qwen25_with_system(t: plasma_tok.Tok, default_system: str) -
         default_system: default_system.clone()
     }
     let def_sys: Vec<u32> = []
-    encode_turn(tpl, t, .System, default_system, mut def_sys, mut scratch)?
+    if default_system.len() > 0 { encode_turn(tpl, t, .System, default_system, mut def_sys, mut scratch)? }
     tpl.default_system_ids = def_sys
     tpl
 }
