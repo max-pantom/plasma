@@ -2,6 +2,7 @@
 // A store has getState() and subscribe(fn), where fn is called at once and after every change. Svelte reads that directly
 // ($chat.messages), Solid through from(chat), and the React and Vue entry points are thin layers over this file.
 import { Pulse } from "./index.ts";
+import { sharedModels } from "./turns.ts";
 import type { GenerateResult, GenerateStats, LoadOptions, LoadProgress, Message, ModelSource, PulseModel } from "./types.ts";
 
 export interface ModelOptions extends Omit<LoadOptions, "signal"> {
@@ -127,7 +128,6 @@ function createEntry(key: string, model: ModelSource, options: LoadOptions) {
 
   const entry = {
     key,
-    tail: Promise.resolve() as Promise<unknown>, // chats on one model take turns: the engine answers one request at a time
     getState: () => state,
     listen(listener: Listener, onProgress: OnProgress) {
       listeners.add(listener); watchers.add(onProgress);
@@ -163,6 +163,7 @@ function createEntry(key: string, model: ModelSource, options: LoadOptions) {
             },
           });
           if (!live()) { ai.dispose(); return null; }
+          sharedModels.get(ai)?.share(); // everyone using a model from here takes turns
           current.ai = ai;
           // A lost GPU device cannot be used again. Let go of it, so that load() starts afresh.
           ai.lost.then((error) => { if (live()) { run = null; ai.dispose(); set({ ...IDLE, status: "error", error }); } });
@@ -280,13 +281,11 @@ export function createChat(options: CreateChatOptions = {}): ChatStore {
     const { signal } = mine.controller;
     const stopped = new Promise<null>((resolve) => signal.addEventListener("abort", () => resolve(null), { once: true }));
     const reply = message({ role: "assistant", content: "" });
-    let text = "", timer: ReturnType<typeof setTimeout> | null = null, done: (value?: unknown) => void;
+    let text = "", timer: ReturnType<typeof setTimeout> | null = null;
     const paint = () => { clearTimeout(timer!); timer = null; if (live() && text) user.set({ messages: [...history, { ...reply, content: text }] }); };
     user.connect();
     const { entry } = user;
     user.set({ ...quiet, messages: history, phase: "thinking" });
-    const turn = entry.tail;
-    entry.tail = new Promise((resolve) => { done = resolve; });
     try {
       const ai = await Promise.race([entry.load(), stopped]); // stop() does not wait for a download, which carries on
       if (signal.aborted) return null;
@@ -296,8 +295,6 @@ export function createChat(options: CreateChatOptions = {}): ChatStore {
         if (error) throw error;
         return null; // the load was stopped
       }
-      await Promise.race([turn, stopped]);
-      if (signal.aborted) return null;
       const chat = ai.chat({ system: user.options.system, messages: history.slice(0, -1).map(plain) });
       const stream = chat.send(history.at(-1)!.content, { ...pick(user.options, SAMPLING), signal });
       for await (const piece of stream) {
@@ -306,6 +303,7 @@ export function createChat(options: CreateChatOptions = {}): ChatStore {
         timer ??= setTimeout(paint, 33); // about 30 updates a second, however fast the model writes
       }
       const result = await stream.result;
+      if (signal.aborted && !result.stats.promptTokens) return null; // stopped while waiting for its turn
       paint();
       if (live()) {
         user.set({ stats: result.stats });
@@ -318,7 +316,6 @@ export function createChat(options: CreateChatOptions = {}): ChatStore {
       return null;
     } finally {
       clearTimeout(timer!);
-      turn.then(done!);
       if (live()) { job = null; user.set({ phase: null }); }
     }
   }

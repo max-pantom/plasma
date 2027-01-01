@@ -5,6 +5,7 @@ import type { ModelSpec } from "./models.ts";
 import { formatPulseError } from "./hf.ts";
 import { packageAssets } from "./urls.ts";
 import { withKernels } from "./assets.ts";
+import { joinLine, lineLength, sharedModels, unlessAborted } from "./turns.ts";
 import type { Backend, EngineProgress, FromWorker, WorkerError } from "./protocol.ts";
 import type {
   Assets, Chat, ChatOptions, CheckOptions, CheckResult, GenerateOptions, GenerateResult, LoadOptions, Message, ModelInfo, ModelSource,
@@ -19,6 +20,7 @@ type StartOptions = {
   onProgress?: (progress: EngineProgress) => void;
   f16Activations?: boolean;
   subgroupMatrix?: boolean;
+  f16Kv?: boolean;
 };
 type Sampling = Pick<GenerateOptions, "maxTokens" | "temperature" | "topP" | "topK" | "seed">;
 
@@ -56,7 +58,7 @@ interface Job {
   onToken?: (token: { id: number; text: string }) => void;
 }
 
-function connectWorker(worker: Worker) {
+function connectWorker(worker: Worker, onInfo?: (info: ReturnType<Backend["info"]>) => void) {
   const pending = new Map<number, Job>();
   let counter = 0, dead: Error | null = null;
   let loseLost: (error: Error) => void;
@@ -68,6 +70,7 @@ function connectWorker(worker: Worker) {
   };
   worker.addEventListener("message", ({ data }: MessageEvent<FromWorker>) => {
     if (data.type === "lost") return loseLost(revive(data.error));
+    if (data.type === "info") return void onInfo?.(data.value);
     const job = pending.get(data.id);
     if (!job) return;
     if (data.type === "progress") job.onProgress?.(data.value);
@@ -93,16 +96,17 @@ function connectWorker(worker: Worker) {
   return { call, lost, terminate() { failAll(new Error("Pulse was disposed")); worker.terminate(); } };
 }
 
-async function startWorker(request: true | Worker, spec: ModelSpec, assets: ResolvedAssets, { signal, onProgress, f16Activations, subgroupMatrix }: StartOptions): Promise<Backend> {
+async function startWorker(request: true | Worker, spec: ModelSpec, assets: ResolvedAssets, { signal, onProgress, f16Activations, subgroupMatrix, f16Kv }: StartOptions): Promise<Backend> {
   const worker = request instanceof Worker ? request : new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
-  const link = connectWorker(worker);
+  let info!: ReturnType<Backend["info"]>;
+  const link = connectWorker(worker, (next) => { info = next; });
   try {
-    const info = await link.call<ReturnType<Backend["info"]>>("load", {
+    info = await link.call<ReturnType<Backend["info"]>>("load", {
       kernels: assets.kernels ?? null,
       options: {
         wasmUrl: assets.wasm, tokenizerUrl: assets.tokenizer, modelUrl: spec.url,
         tiedOutput: spec.tiedOutput, contextLength: spec.contextLength, headers: spec.headers,
-        f16Activations, subgroupMatrix,
+        f16Activations, subgroupMatrix, f16Kv,
       },
     }, { signal, onProgress });
     return {
@@ -117,12 +121,12 @@ async function startWorker(request: true | Worker, spec: ModelSpec, assets: Reso
   }
 }
 
-async function startDirect(spec: ModelSpec, assets: ResolvedAssets, { signal, onProgress, f16Activations, subgroupMatrix }: StartOptions): Promise<Backend> {
+async function startDirect(spec: ModelSpec, assets: ResolvedAssets, { signal, onProgress, f16Activations, subgroupMatrix, f16Kv }: StartOptions): Promise<Backend> {
   const pulse = await loadEngine();
   const engine = await withKernels(assets.kernels, (kernelsUrl) => pulse.load({
     wasmUrl: assets.wasm, tokenizerUrl: assets.tokenizer, kernelsUrl,
     modelUrl: spec.url, tiedOutput: spec.tiedOutput, contextLength: spec.contextLength,
-    headers: spec.headers, f16Activations, subgroupMatrix, signal, onProgress,
+    headers: spec.headers, f16Activations, subgroupMatrix, f16Kv, signal, onProgress,
   }));
   return { info: () => engine.info(), lost: engine.lost, generate: (options) => engine.generate(options), unload: () => engine.unload() };
 }
@@ -186,22 +190,35 @@ function sampling(...sources: (Sampling | undefined)[]): Sampling {
   return out;
 }
 
+const NOTHING = { reusedTokens: 0, promptTokens: 0, newTokens: 0, tokenizeMs: 0, prefillMs: 0, ttftMs: 0, decodeMs: 0, decodeTokensPerSec: 0 };
 const isContextError = (error: unknown) => error instanceof RangeError && /context limit/i.test(error.message);
 
 // ---- the loaded model ---------------------------------------------------------------------------------------------
 
 function makeModel(backend: Backend, spec: ModelSpec): PulseModel {
-  let busy = false, disposed = false, current: Stream | null = null;
+  let disposed = false, shared = false, current: Stream | null = null;
+  let lose!: () => void;
+  const gone = new Promise<void>((resolve) => { lose = resolve; });
 
   // `build` returns the messages to send. After a context-limit error `shrink` may drop old messages and return true to retry.
-  function generate(build: () => Message[], options: GenerateOptions, shrink?: () => boolean): Stream {
+  // With `wait`, a request made while another is running waits its turn; without it that is an error.
+  function generate(build: () => Message[], options: GenerateOptions, shrink?: () => boolean, wait = shared): Stream {
     if (disposed) throw new Error("Pulse was disposed");
-    if (busy) throw new Error("Pulse is already generating. Wait for the current stream or chat.send() to finish, or abort it.");
-    busy = true;
-    let stream: Stream;
+    if (!wait && lineLength(ai)) throw new Error("Pulse is already generating. Wait for the current stream or chat.send() to finish, or abort it.");
+    const place = joinLine(ai);
+    let stream: Stream | undefined;
     try {
       stream = startStream((signal, onPiece) => (async () => {
         try {
+          if (place.mustWait) {
+            try {
+              await unlessAborted(Promise.race([place.ahead, gone]), signal);
+            } catch {
+              return { text: "", finishReason: "abort" as const, stats: { ...NOTHING } }; // stopped before its turn
+            }
+            if (disposed) throw new Error("Pulse was disposed");
+            current = stream!;
+          }
           for (;;) {
             try {
               const r = await backend.generate({ messages: build(), ...sampling(options), signal, onToken: ({ text }) => onPiece(text) });
@@ -212,15 +229,15 @@ function makeModel(backend: Backend, spec: ModelSpec): PulseModel {
             }
           }
         } finally {
-          busy = false;
-          current = null;
+          place.leave();
+          if (current === stream) current = null;
         }
       })(), options?.signal);
     } catch (error) {
-      busy = false;
+      place.leave();
       throw error;
     }
-    current = stream;
+    if (!place.mustWait) current = stream;
     return stream;
   }
 
@@ -238,11 +255,13 @@ function makeModel(backend: Backend, spec: ModelSpec): PulseModel {
       return ai.stream(prompt, options).result;
     },
     chat({ system, messages, ...defaults }: ChatOptions = {}): Chat {
+      let pending = false; // one chat answers one message at a time, shared model or not
       const history = messages?.length ? toMessages(messages) : [];
       if (history[0]?.role === "system") system ??= history.shift()!.content;
       const all = (): Message[] => [...(system ? [{ role: "system", content: system } as const] : []), ...history];
       function send(text: string, options: Omit<GenerateOptions, "system"> = {}): Stream {
         if (typeof text !== "string" || !text) throw new TypeError("Pulse: chat.send needs a non-empty string");
+        if (pending) throw new Error("Pulse is already generating. Wait for the current stream or chat.send() to finish, or abort it.");
         const user: Message = { role: "user", content: text };
         const before = history.length;
         history.push(user);
@@ -255,17 +274,20 @@ function makeModel(backend: Backend, spec: ModelSpec): PulseModel {
         let stream: Stream;
         try {
           stream = generate(all, { ...defaults, ...options }, shrink);
+          pending = true;
         } catch (error) {
           history.length = before;
           throw error;
         }
         const result = stream.result.then(
           (r) => {
+            pending = false;
             if (r.text || r.finishReason !== "abort") history.push({ role: "assistant", content: r.text });
             else history.pop();
             return r;
           },
           (error) => {
+            pending = false;
             const at = history.indexOf(user);
             if (at >= 0) history.splice(at);
             throw error;
@@ -279,7 +301,7 @@ function makeModel(backend: Backend, spec: ModelSpec): PulseModel {
         send,
         stream: send,
         reset() {
-          if (busy) throw new Error("Pulse is generating; abort the stream before reset()");
+          if (pending || (!shared && lineLength(ai))) throw new Error("Pulse is generating; abort the stream before reset()");
           history.length = 0;
         },
       };
@@ -287,11 +309,16 @@ function makeModel(backend: Backend, spec: ModelSpec): PulseModel {
     dispose() {
       if (disposed) return;
       disposed = true;
+      lose();
       current?.abort();
       backend.unload();
     },
   };
   (ai as PulseModel).unload = ai.dispose;
+  sharedModels.set(ai as PulseModel, {
+    share() { shared = true; },
+    wait: (messages, options) => generate(() => messages, options, undefined, true),
+  });
   return ai as PulseModel;
 }
 
@@ -305,14 +332,14 @@ function rethrowFriendly(error: any): never {
 }
 
 async function load(model?: ModelSource, options: LoadOptions = {}): Promise<PulseModel> {
-  const { signal, onProgress, worker = false, f16Activations, subgroupMatrix } = options;
+  const { signal, onProgress, worker = false, f16Activations, subgroupMatrix, f16Kv } = options;
   signal?.throwIfAborted?.();
   if (!supported()) throw new Error("Pulse needs WebGPU, in a secure context (HTTPS or localhost). Check Pulse.supported() first.");
   const spec = await resolveModelSpec(model, options);
   const assets = assetsFrom(options);
   const progress = onProgress && ((p: EngineProgress) => onProgress({ ...p, fraction: p.total > 0 ? Math.min(1, p.loaded / p.total) : p.stage === "ready" ? 1 : null }));
   if (worker && typeof Worker === "undefined") throw new Error("Pulse: this environment has no Web Workers");
-  const startOptions: StartOptions = { signal, onProgress: progress, f16Activations, subgroupMatrix };
+  const startOptions: StartOptions = { signal, onProgress: progress, f16Activations, subgroupMatrix, f16Kv };
   let backend: Backend;
   try {
     backend = worker
@@ -331,7 +358,7 @@ async function checkModel(model?: ModelSource, options: CheckOptions = {}): Prom
   const pulse = await loadEngine();
   const res = await withKernels(assets.kernels, (kernelsUrl) => pulse.checkModel({
     modelUrl: spec.url, tiedOutput: spec.tiedOutput, contextLength: spec.contextLength,
-    wasmUrl: assets.wasm, kernelsUrl, headers: spec.headers, signal: options.signal,
+    f16Kv: options.f16Kv, wasmUrl: assets.wasm, kernelsUrl, headers: spec.headers, signal: options.signal,
   }));
   if (res.detail) res.detail = formatPulseError(res.detail);
   return res;

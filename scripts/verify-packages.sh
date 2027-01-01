@@ -77,6 +77,23 @@ step "Cell in Node, against reference ids (tokenizers 1.0.1, tiktoken 0.14.0, an
 mkdir -p "$WORK/celltest" && cp packages/cell/test/cell.test.ts packages/cell/test/gguf.test.ts packages/cell/test/reference-ids.json "$WORK/celltest/"
 (cd "$WORK" && CELL_MODULE=@primitive8/cell PLASMA_ROOT="$ROOT" PULSE_MODEL="$MODEL" node --test celltest/cell.test.ts celltest/gguf.test.ts > "$WORK/node-test.out" 2>&1; rc=$?; grep -E "^(ok|not ok)|^# (pass|fail)" "$WORK/node-test.out"; exit $rc)
 
+step "without the AI SDK nothing extra is installed"
+[ ! -e "$WORK/node_modules/ai" ] && [ ! -e "$WORK/node_modules/@ai-sdk" ] && echo "no ai, no @ai-sdk"
+
+step "the AI SDK entry, in a fresh project with ai installed"
+mkdir -p "$WORK/aisdk/src" && cp packages/pulse/test/ai-sdk.check.ts "$WORK/aisdk/src/main.ts"
+printf '<!doctype html><script type="module" src="./src/main.ts"></script>\n' > "$WORK/aisdk/index.html"
+printf '{ "name": "aisdk-check", "private": true, "type": "module" }\n' > "$WORK/aisdk/package.json"
+(cd "$WORK/aisdk" && check npm install --no-audit --no-fund "$PULSE_TGZ" ai@^7 @ai-sdk/provider@^4 typescript@^5.9 vite@^6)
+(cd "$WORK/aisdk" && check npx tsc --noEmit --strict --skipLibCheck --target es2022 --module esnext --moduleResolution bundler --lib dom,es2022,dom.asynciterable src/main.ts)
+(cd "$WORK/aisdk" && check npx vite build)
+(cd "$WORK/aisdk" && check node --input-type=module -e '
+  import { generateText } from "ai";
+  import { pulse } from "@primitive8/pulse/ai-sdk";
+  const error = await generateText({ model: pulse(), prompt: "hi", maxRetries: 0 }).then(() => null, (e) => e);
+  if (!/WebGPU/.test(error?.message)) throw new Error("expected a WebGPU error on a server, got " + error?.message);
+  console.log("on a server: " + error.message);')
+
 step "browser: the built app, and the installed package imported without a bundler"
 node packages/pulse/test/serve.ts "$WORK/dist" "$MODEL" 0 > "$WORK/serve-dist.log" &
 PIDS="$PIDS $!"

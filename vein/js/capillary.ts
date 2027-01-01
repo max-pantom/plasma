@@ -511,6 +511,10 @@ export class Capillary {
   destroy(error?: Error) {
     if (this.error) return
     this.error = error ?? Error('Capillary: device destroyed')
+    for (const buffer of this.buffers.values()) buffer.destroy()
+    this.uniform?.destroy()
+    for (const stage of this.stages) stage?.destroy()
+    this.timer?.resolved.destroy()
     this.timer?.queries.destroy()
     this.device.destroy()
     this.memory = this.words = this.bytes = this.params = null!

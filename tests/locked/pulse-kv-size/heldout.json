@@ -1,0 +1,83 @@
+[
+  {
+    "name": "ho-short",
+    "maxTokens": 24,
+    "checkLogits": true,
+    "messages": [
+      { "role": "system", "content": "You are a concise assistant." },
+      { "role": "user", "content": "What chemical element has the symbol Au and why is it resistant to tarnish?" }
+    ]
+  },
+  {
+    "name": "ho-boundary-128",
+    "maxTokens": 24,
+    "checkLogits": true,
+    "messages": [
+      { "role": "system", "content": "You are a concise assistant." },
+      {
+        "role": "user",
+        "content": "Read the historical note and answer in one sentence. Medieval European paper mills relied on water-powered stamping hammers to beat soaked linen and hemp rags into fine cellulose pulp. Workers dipped wire-mesh deckle molds into heated vats, shook them to interlock the fibers, couched each wet sheet onto wool felt, and pressed stacks in tall wooden screw presses before hanging sheets in airy drying lofts. Question: What raw materials did medieval European paper mills beat into cellulose pulp?"
+      }
+    ]
+  },
+  {
+    "name": "ho-boundary-256",
+    "maxTokens": 24,
+    "checkLogits": true,
+    "messages": [
+      { "role": "system", "content": "You are a concise assistant." },
+      {
+        "role": "user",
+        "content": "Read the passage below and answer the question concisely. Modern railway signaling uses track circuits and axle counters to divide long corridors into protected blocks so two trains never occupy the same segment at once. In a traditional track circuit, a low-voltage electrical current runs along the steel rails from a power feed at one end to a relay coil at the other. When a locomotive or railcar enters the block, its steel wheels and axles short-circuit the rails, dropping the relay and automatically turning the protecting signal red. Even if a rail fractures or power fails, the relay de-energizes and defaults to stop, a core example of fail-safe engineering. On high-speed corridors where braking distances stretch over several kilometers, cab signaling continuously transmits permitted speed profiles directly to the driver console through trackside balises or dedicated radio links, allowing smooth deceleration curves and closer headways without sacrificing safety margins. Wayside interlocking cabinets verify switch point locks before clearing any route through busy junctions. Question: Why does a traditional track circuit turn red automatically if a rail breaks or power fails?"
+      }
+    ]
+  },
+  {
+    "name": "ho-500",
+    "maxTokens": 32,
+    "checkLogits": true,
+    "messages": [
+      { "role": "system", "content": "You are a concise assistant." },
+      {
+        "role": "user",
+        "content": "Read the ecology briefing below and answer the question at the end. Temperate kelp forests thrive along cool, nutrient-rich continental shelves where deep ocean currents upwell nitrates and phosphates into sunlit coastal waters. Giant kelp anchors itself to rocky reefs using a tangled holdfast rather than true roots, absorbing dissolved nutrients directly across its blades while gas-filled pneumatocysts buoy long fronds toward the surface canopy. Under favorable spring light and cool water temperatures, individual fronds can elongate by more than thirty centimeters in a single day, creating a multilayered underwater habitat comparable in structural complexity to a terrestrial rainforest. Juvenile rockfish, crabs, sea snails, and octopuses shelter within the dense canopy from open-water predators, while drifting kelp blades supply organic detritus to deeper benthic communities far offshore. The balance of the entire ecosystem depends strongly on trophic cascades involving sea urchins and their predators. When sea otters, spiny lobsters, or predatory sheephead fish decline due to overharvesting or disease, purple sea urchin populations can expand rapidly and graze through kelp holdfasts, converting lush underwater forests into bare urchin barrens dominated by crustose coralline algae. Marine heatwaves compound this pressure because warm surface water holds fewer dissolved nutrients and suppresses kelp spore settlement, slowing natural recovery even after storms clear excess urchins. Conservation programs now combine marine protected areas, targeted urchin culling on degraded reefs, selective restoration of predator populations, and temperature-tolerant kelp seed banks maintained in coastal hatcheries. Coastal communities also benefit directly because dense kelp canopies dampen incoming storm waves, reduce shoreline erosion, and sustain productive nearshore fisheries for abalone, lingcod, and rock crab. Long-term underwater transect surveys track stipe density, canopy coverage from satellite imagery, and invertebrate diversity each autumn to measure whether restored reefs regain stable self-seeding canopies across multi-year climate cycles. Question: What structure anchors giant kelp to rocky reefs, and what buoys its fronds toward the surface?"
+      }
+    ]
+  },
+  {
+    "name": "ho-900",
+    "maxTokens": 24,
+    "checkLogits": true,
+    "repeatParagraphs": 6,
+    "messages": [
+      { "role": "system", "content": "You are a concise assistant." },
+      {
+        "role": "user",
+        "content": "Read the following craft handbook excerpt and answer the question at the end.\n\n{REPEAT}\n\nWorkshop note: The museum's oldest surviving astrolabe in the collection dates to 1326 and features seven interchangeable brass latitude plates.\nQuestion: What year does the museum's oldest surviving astrolabe date to, and how many latitude plates does it have?"
+      }
+    ],
+    "paragraph": "Chapter {i}: Traditional mechanical clockmakers laid out gear trains by calculating tooth counts that kept sliding friction minimal while matching astronomical ratios for hours, minutes, and lunar phases. Brass blanks were hammered to work-harden the alloy, turned flat on a hand-driven lathe, and mounted on a dividing engine whose notched index plate ensured even spacing around the circumference. After rough cutting, each tooth flank was rounded with a fine shaping file and burnished with polished steel so the wheel meshed smoothly with its hardened steel pinion. Escapement pallets required even greater care, because tiny irregularities in impulse angle or surface finish translated directly into daily rate errors as mainspring torque fell across a week of running."
+  },
+  {
+    "name": "ho-multiturn",
+    "maxTokens": 16,
+    "turns": [
+      {
+        "role": "system",
+        "content": "You are a concise assistant answering questions about a bakery schedule."
+      },
+      {
+        "role": "user",
+        "content": "Morning shift: At 4:00 AM the head baker mixes forty kilograms of country sourdough using seventy-five percent hydration, stone-milled wheat, ten percent dark rye, and sea salt. The dough rests in three oak troughs during bulk fermentation. Question: What hydration percentage is used for the country sourdough?"
+      },
+      {
+        "role": "user",
+        "content": "Mid-morning shift: At 6:30 AM the pastry team laminates butter into croissant dough with three simple folds, chilling the slabs for forty minutes between turns so the butter stays pliable without melting into the flour layers. Meanwhile the deck oven reaches two hundred forty-five degrees Celsius, and steam injectors are checked so the sourdough loaves form a blistered mahogany crust during the first twelve minutes of baking. Question: What temperature does the deck oven reach?"
+      },
+      {
+        "role": "user",
+        "content": "Afternoon prep: After the morning rush sells out all ninety-six sourdough loaves and sixty cardamom buns, the apprentice refreshes the levain at a one-to-five-to-five ratio, cleans the flour sifter, and tallies the next day's wholesale orders for two neighborhood cafes and one weekend farmers market stall. Question: How many sourdough loaves and cardamom buns sold out during the morning rush?"
+      }
+    ]
+  }
+]

@@ -1,4 +1,4 @@
 Workspace {
-    members: ["plasma-tok", "plasma-tok-wasm", "plasma-tok-cli", "spikes/spike-1a", "vein", "pulse", "pulse-text", "pulse-wasm", "examples/blood"]
+    members: ["plasma-tok", "plasma-tok-wasm", "plasma-tok-cli", "vein", "pulse", "pulse-text", "pulse-wasm", "examples/blood"]
     toolchain: "0.0.23"
 }

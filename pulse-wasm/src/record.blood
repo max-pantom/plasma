@@ -116,7 +116,7 @@ fn write_plan(plan: pulse.Plan, decode: bool, handles: [u32], weights: [u32], mu
                         let b = if add == 1 { weight_data(weights, op.bias) } else { add_buf }
                         let n = if op.one_row { 1 } else { t }
                         let groups = if embed { ceil(width, 128) } else { ceil(rows, 4) }
-                        r.emit(mut words, 40, [data, a, b, target], [width, rows, n, ty, dst, base, if embed { 3 } else { add }], groups, n, 1)?
+                        r.emit(mut words, 42, [data, a, b, target], [width, rows, n, ty, dst, base, if embed { 3 } else { add }], groups, n, 1)?
                         continue
                     }
                     if op.kind == .Embed {
@@ -270,7 +270,7 @@ pub fn patch(mut words: [u32], pos: u32, tokens: u32, core: u32, k: u32, subgrou
                 words[p + 2] = ceil(tokens, 32)
                 words[args + 2] = tokens
             },
-            40 => {
+            42 => {
                 if p < core.to_u64() {
                     words[p + 2] = tokens
                     words[args + 2] = tokens
@@ -335,3 +335,40 @@ pub fn position_offsets(words: [u32], mut offsets: [u32]) -> u32 {
 pub fn position(mut words: [u32], offsets: [u32], pos: u32) {
     for offset in offsets { words[offset.to_u64()] = pos }
 }
+
+// Rebind K/V cache handles and their byte size in a recorded command list when
+// the KV cache grows. Expects kv = [k0, v0, k1, v1, ...] in layer order.
+@export("pulse_rebind_kv")
+pub fn rebind_kv(mut words: [u32], kv: [u32], size: u32) -> u32 {
+    let p: u64 = 0
+    let count: u64 = 0
+    let layer: u64 = 0
+    let n_kv = kv.len()
+    while p < words.len() {
+        let id = words[p]
+        let args = p + 6 + words[p + 4].to_u64() * 3
+        if id == 8 {
+            if layer * 2 + 1 >= n_kv { return 4294967295 }
+            let b3 = p + 6 + 3 * 3
+            let b4 = p + 6 + 4 * 3
+            words[b3] = kv[layer * 2]
+            words[b3 + 2] = size
+            words[b4] = kv[layer * 2 + 1]
+            words[b4 + 2] = size
+            count += 1
+        } else if id == 9 || id == 30 || id == 31 || id == 32 {
+            if layer * 2 + 1 >= n_kv { return 4294967295 }
+            let b1 = p + 6 + 1 * 3
+            let b2 = p + 6 + 2 * 3
+            words[b1] = kv[layer * 2]
+            words[b1 + 2] = size
+            words[b2] = kv[layer * 2 + 1]
+            words[b2 + 2] = size
+            layer += 1
+            count += 1
+        }
+        p = args + words[p + 5].to_u64()
+    }
+    count.to_u32()
+}
+

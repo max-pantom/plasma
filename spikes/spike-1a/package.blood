@@ -1,6 +1,0 @@
-Package {
-    name: "spike_1a"
-    version: "0.1.0"
-    entry: "spike_1a.main"
-    deps: [Dep { name: "regex", source: .Blood }]
-}

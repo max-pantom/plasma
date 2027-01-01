@@ -230,7 +230,7 @@ If a target is missed, the step is not failed automatically: the report must sho
 
 ### Step 2 — Browser inference (Pulse + Vein)
 
-Plan: `BUILD-PROMPT-STEP-2.md`. Not started.
+Plan: `docs/archive/BUILD-PROMPT-STEP-2.md`. Not started.
 
 Model: an existing ~0.5–1B open model, 4-bit. Candidates (all pages reachable 2026-12-26):
 

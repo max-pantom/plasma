@@ -1,0 +1,13 @@
+{
+  "checks": [
+    "export", "model-shape", "lazy", "no-webgpu",
+    "generate", "length", "stream", "usage", "metadata", "part-order",
+    "settings", "defaults", "warnings", "reasoning",
+    "messages", "unsupported-parts",
+    "abort-stream", "abort-generate", "abort-before", "cancel-stream",
+    "errors", "queue", "queue-abort", "queue-after-error",
+    "direct-chat", "types",
+    "gpu-generate", "gpu-stream", "gpu-usage", "gpu-abort", "gpu-worker", "gpu-usechat", "gpu-followup", "gpu-no-server"
+  ],
+  "equivalence": ["equivalence"]
+}

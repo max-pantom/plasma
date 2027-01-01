@@ -14,7 +14,8 @@
     "inference",
     "react",
     "vue",
-    "svelte"
+    "svelte",
+    "ai-sdk"
   ],
   "license": "MIT",
   "author": "Primitive 8",
@@ -45,6 +46,10 @@
       "types": "./dist/chat.d.ts",
       "default": "./dist/chat.js"
     },
+    "./ai-sdk": {
+      "types": "./dist/ai-sdk.d.ts",
+      "default": "./dist/ai-sdk.js"
+    },
     "./vue": {
       "types": "./dist/vue.d.ts",
       "default": "./dist/vue.js"
@@ -58,10 +63,14 @@
     "THIRD-PARTY-NOTICES.md"
   ],
   "peerDependencies": {
+    "@ai-sdk/provider": "^4.0.0",
     "react": ">=18",
     "vue": ">=3.3"
   },
   "peerDependenciesMeta": {
+    "@ai-sdk/provider": {
+      "optional": true
+    },
     "react": {
       "optional": true
     },

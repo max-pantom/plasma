@@ -21,21 +21,23 @@ PROJECT=plasma-pulse-demo
 
 DIST=demo-pulse/dist
 rm -rf "$DIST"
-mkdir -p "$DIST/src" "$DIST/fonts" "$DIST/vocab"
+mkdir -p "$DIST/src" "$DIST/fonts" "$DIST/vocab" "$DIST/logo"
 
 # Static page assets and mock engine (?mock=1)
-for asset in index.html cell.html pulse.html vein.html capillary.html style.css boot.js app.js site.js vein.js \
+for asset in index.html how.html benchmarks.html docs.html family.html cell.html pulse.html vein.html capillary.html \
+  style.css pulse.css chat.css app.js chat.js site.js docs.js vein.js rays.js stream.js logo.js pulse-mark.svg pulse-wordmark.svg \
   models.js markdown.js figures.js figs.js charts.js cache.js mock-engine.js \
   favicon.svg apple-touch-icon.png og.png llms.txt robots.txt sitemap.xml; do
   cp "demo-pulse/$asset" "$DIST/"
 done
 cp demo-pulse/src/icons.js "$DIST/src/"
+cp demo-pulse/logo/*.svg "$DIST/logo/"
 mkdir -p "$DIST/data"
 cp demo-pulse/data/benchmarks.json "$DIST/data/"
 # The repository link is added only once SOURCE_URL in models.js names a public one.
 SOURCE_URL=$(sed -n 's/^export const SOURCE_URL = "\(.*\)";.*/\1/p' demo-pulse/models.js)
 [ -z "$SOURCE_URL" ] || printf '\nSource: %s\n' "$SOURCE_URL" >> "$DIST/llms.txt"
-# Self-hosted Geist Sans and Commit Mono (SIL OFL), with their licences.
+# Self-hosted Geist and Commit Mono (SIL OFL), with their licences.
 cp demo-pulse/fonts/*.woff2 demo-pulse/fonts/LICENSE-*.txt "$DIST/fonts/"
 
 # Qwen 2.5 vocabulary (Apache-2.0, ~7 MB, well under Cloudflare Pages' 25 MB limit). Never Llama 3.
@@ -76,11 +78,11 @@ find "$DIST" -type f -exec sh -eu -c '
   done
 ' sh "$MAX_BYTES" {} + || exit 3
 
-# The page may only talk to its own origin and to Hugging Face, where the model lives (which redirects
-# downloads to *.hf.co). Model output is rendered without HTML; the policy is the second line of defence.
+# The page may only talk to its own origin, to Signal (usage analytics) and to Hugging Face, where the model
+# lives (which redirects downloads to *.hf.co). Model output is rendered without HTML; the policy is the second line of defence.
 cat > "$DIST/_headers" <<'HEADERS'
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://signal.primitive8.cc; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co https://signal.primitive8.cc; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
 /*.wasm

@@ -21,9 +21,10 @@ fn layout_word(value: u64, max_value: u64, field: str) -> u32 fails { pulse.Puls
 @export("pulse_layout")
 pub fn layout(prefix: [u8], file_bytes: u64, context: u32, batch: u32, limit: u32, groups: u32, tied: u32, mut header: [u32], mut shards: [u32], mut name: [u8], mut err: [u8]) -> u32 {
     try {
-        let .Some(g) = pulse.parse_gpu_gguf(prefix, file_bytes, tied != 0)? else { return 0 }
+        let .Some(g) = pulse.parse_gpu_gguf(prefix, file_bytes, (tied & 1) != 0)? else { return 0 }
         let seq = std.num.min(context.to_u64(), g.hp.context_length)
-        let plan = pulse.Plan.new(g, seq, std.num.min(batch.to_u64(), seq))?
+        let kv_elem: pulse.Elem = if (tied & 2) != 0 { .F16 } else { .F32 }
+        let plan = pulse.Plan.new_with_kv(g, seq, std.num.min(batch.to_u64(), seq), kv_elem)?
         if plan.head_dim > 256 || plan.n_heads > groups.to_u64() {
             fail pulse.PulseError { msg: "GGUF model exceeds the attention kernel limits" }
         }

@@ -4,6 +4,9 @@ import { SOURCE_URL } from "./models.js";
 import { FIGS } from "./figs.js";
 import { drawCharts } from "./charts.js";
 
+// Parts of the docs that wait for a release: ?preview swaps them in.
+if (new URLSearchParams(location.search).has("preview")) for (const e of document.querySelectorAll("[data-soon], [data-now]")) e.hidden = "now" in e.dataset;
+
 const root = document.documentElement;
 const all = (sel, from = document) => [...from.querySelectorAll(sel)];
 const store = { set(key, value) { try { localStorage.setItem(key, value); } catch {} } };
@@ -13,59 +16,8 @@ export const say = (text) => { const sr = document.getElementById("sr"); if (sr)
 
 for (const node of all("[data-icon]")) node.innerHTML = ICONS[node.dataset.icon] || "";
 
-/* ---------------------------------------------------------------- display preferences */
-const THEMES = { blood: "Blood", light: "Light", dark: "Dark", flame: "Flame" };
-const themeNow = () => (root.dataset.theme in THEMES ? root.dataset.theme : "blood");
-const names = Object.keys(THEMES);
-const nextTheme = () => names[(names.indexOf(themeNow()) + 1) % names.length];
-function paintTheme() {
-  const now = themeNow(), button = document.getElementById("theme");
-  button.querySelector(".label").textContent = THEMES[now];
-  button.setAttribute("aria-label", `Theme: ${THEMES[now]}. Switch to ${THEMES[nextTheme()]}`);
-  for (const radio of all('[name="pref-theme"]')) radio.checked = radio.value === now;
-  document.querySelector('meta[name="theme-color"]').content = getComputedStyle(root).getPropertyValue("--p8-color-canvas").trim();
-}
-function setTheme(name) { root.dataset.theme = name; store.set("theme", name); paintTheme(); }
-document.getElementById("theme").addEventListener("click", () => setTheme(nextTheme()));
-for (const radio of all('[name="pref-theme"]')) radio.addEventListener("change", () => setTheme(radio.value));
-paintTheme();
-
-function pref(id, attr, value, key) {
-  const input = document.getElementById(id);
-  input.checked = root.dataset[attr] === value;
-  input.addEventListener("change", () => {
-    if (input.checked) root.dataset[attr] = value;
-    else delete root.dataset[attr];
-    store.set(key, input.checked ? value : "");
-    play();
-  });
-}
-pref("pref-motion", "motion", "off", "pulse-motion");
-pref("pref-font", "font", "mono", "pulse-font");
-for (const radio of all('[name="pref-text"]')) {
-  radio.checked = radio.value === (root.dataset.text || "0");
-  radio.addEventListener("change", () => { root.dataset.text = radio.value; store.set("pulse-text", radio.value); });
-}
-for (const a of all("#sections a")) a.addEventListener("click", () => document.getElementById("sections").hidePopover?.());
-
-/* ---------------------------------------------------------------- contents rail */
-const rail = all(".rail a");
-if (rail.length) {
-  const targets = rail.map((a) => document.querySelector(a.getAttribute("href")));
-  let queued = 0;
-  const spy = () => {
-    queued = 0;
-    let current = 0;
-    targets.forEach((s, i) => { if (s && s.getBoundingClientRect().top < innerHeight * 0.4) current = i; });
-    if (innerHeight + scrollY >= document.body.scrollHeight - 4) current = targets.length - 1;
-    rail.forEach((a, i) => a.toggleAttribute("aria-current", i === current));
-  };
-  addEventListener("scroll", () => { queued ||= requestAnimationFrame(spy); }, { passive: true });
-  spy();
-}
-
 /* ---------------------------------------------------------------- code: highlighting and a copy button on every block */
-const TOKENS = /(\/\/.*|(?<=\s|^)#\s.*)|("(?:[^"\\\n]|\\.)*"|`[^`\n]*`)|(@\w+|\b(?:pub|fn|let|mut|if|else|for|in|return|try|catch|true|false|struct|var|const|await|import|from)\b)|\b(\d[\d._]*u?)\b/gm;
+const TOKENS = /(\/\/.*|\{\/\*.*?\*\/\}|(?<=\s|^)#\s.*)|("(?:[^"\\\n]|\\.)*"|`[^`\n]*`)|(@\w+|\b(?:pub|fn|let|mut|if|else|for|in|return|try|catch|true|false|struct|var|const|await|import|from|export|function|default)\b)|\b(\d[\d._]*u?)\b/gm;
 function highlight(code) {
   const source = code.textContent, parts = [];
   let last = 0;
@@ -75,23 +27,55 @@ function highlight(code) {
     last = m.index + m[0].length;
   }
   parts.push(source.slice(last));
-  code.replaceChildren(...parts);
+  // One block per line, so a long line wraps under its own indent and nothing scrolls sideways.
+  const lines = [];
+  let line;
+  const next = () => { line = document.createElement("span"); line.className = "ln"; lines.push(line); };
+  next();
+  for (const part of parts) {
+    if (typeof part !== "string") { line.append(part); continue; }
+    part.split("\n").forEach((text, i) => { if (i) { line.append("\n"); next(); } line.append(text); });
+  }
+  for (const l of lines) l.style.setProperty("--i", l.textContent.match(/^ */)[0].length);
+  code.replaceChildren(...lines);
 }
 function copyButton(pre) {
   const wrap = document.createElement("div");
   wrap.className = "code-block";
+  // A pasted "# comment" is an error in the Mac terminal, so commands are copied without them.
+  const shell = pre.querySelector("[data-lang=Shell]");
   const button = document.createElement("button");
   button.type = "button";
-  button.className = "btn sm copy-code";
-  button.innerHTML = `<span class="ico">${ICONS.copy}</span><span class="label">Copy</span>`;
+  button.className = "tag copy-code";
+  button.innerHTML = `<span class="label">Copy</span>`;
   button.addEventListener("click", async () => {
     const label = button.querySelector(".label");
-    try { await navigator.clipboard.writeText(pre.textContent); label.textContent = "Copied"; say("Copied."); }
+    try { await navigator.clipboard.writeText(shell ? pre.textContent.replace(/^#.*\n/gm, "") : pre.textContent); label.textContent = "Copied"; say("Copied."); window.signal?.("code_copied"); }
     catch { label.textContent = "Blocked"; say("The browser blocked clipboard access."); }
     setTimeout(() => { label.textContent = "Copy"; }, 1400);
   });
   pre.before(wrap);
   wrap.append(button, pre);
+}
+
+/* ---------------------------------------------------------------- header: once the page moves, it closes in to the width of the content */
+const scrolled = () => root.classList.toggle("scrolled", scrollY > 40);
+addEventListener("scroll", scrolled, { passive: true });
+scrolled();
+
+/* ---------------------------------------------------------------- icon motion: plays while pointed at, then finishes its loop and rests */
+for (const glyph of all(".glyph")) {
+  const host = glyph.closest(".tile, .sec-head, .drop a, .marks a") || glyph;
+  let over = false;
+  const start = () => { over = true; if (moving()) { for (const p of glyph.children) p.style.animation = ""; glyph.classList.add("play"); } };
+  const end = () => { over = false; };
+  host.addEventListener("pointerenter", start); host.addEventListener("focus", start);
+  host.addEventListener("pointerleave", end); host.addEventListener("blur", end);
+  glyph.addEventListener("animationiteration", (e) => {
+    if (over) return;
+    e.target.style.animation = "none";
+    if (all("[class]", glyph).every((p) => p.style.animation)) { glyph.classList.remove("play"); for (const p of glyph.children) p.style.animation = ""; }
+  });
 }
 
 /* ---------------------------------------------------------------- figures: draw in once, move only while on screen */
@@ -159,22 +143,17 @@ function values(data) {
 function installLines(data) {
   for (const node of all("[data-install]")) {
     const name = data.site.packages[node.dataset.install];
-    if (data.site.packagesPublished) {
-      const pre = document.createElement("pre");
-      pre.append(Object.assign(document.createElement("code"), { textContent: `npm install ${name}` }));
-      node.replaceChildren(pre);
-      copyButton(pre);
-    } else {
-      node.innerHTML = `<p class="unpublished"><code></code> <b>not published yet</b></p>`;
-      node.querySelector("code").textContent = name;
-    }
+    const pre = document.createElement("pre");
+    pre.append(Object.assign(document.createElement("code"), { textContent: `npm install ${name}` }));
+    node.replaceChildren(pre);
+    copyButton(pre);
   }
 }
 
 /** Resolves with the data file once the page's numbers, charts and figures are filled. */
 export const ready = (async () => {
   for (const code of all("code[data-lang]")) highlight(code);
-  for (const pre of all(".page-body pre")) copyButton(pre);
+  for (const pre of all(".sec pre")) copyButton(pre);
   for (const node of all("[data-source]")) {
     node.hidden = !SOURCE_URL;
     if (SOURCE_URL && node.tagName === "A") node.href = SOURCE_URL + node.dataset.source;

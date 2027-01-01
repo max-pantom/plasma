@@ -125,6 +125,17 @@ const results = await page.evaluate(async ({ modulePath, modelUrl, worker }) => 
   check("generate after dispose throws", (await throws(() => ai.stream("hi")))?.message.includes("disposed"));
   check("dispose twice is fine", (ai.dispose(), true));
 
+  // a model from the store is shared: requests take turns instead of throwing
+  const { createModel } = await import(modulePath.replace(/index\.js$/, "chat.js"));
+  const store = createModel(modelUrl, { tiedOutput: true, worker, contextLength: 320 });
+  const shared = await store.load();
+  const waiting = new AbortController();
+  const together = [shared.generate("Name a colour.", { maxTokens: 8 }), shared.generate("Name a colour.", { maxTokens: 8, signal: waiting.signal }), shared.generate("Name a colour.", { maxTokens: 8 })];
+  waiting.abort();
+  const [one, stopped, three] = await Promise.all(together);
+  check("a shared model takes turns, and a waiting request can be aborted", one.text === a.text && three.text === a.text && stopped.finishReason === "abort" && stopped.text === "", JSON.stringify([one.text, stopped.finishReason, three.text]));
+  store.dispose();
+
   const gone = await Pulse.deleteSavedModel(modelUrl);
   check("deleteSavedModel removes it", gone === true && !(await Pulse.listSavedModels()).some((m) => m.url === modelUrl));
   return out;

@@ -16,4 +16,5 @@ export type FromWorker =
   | { id: number; type: "token"; value: { id: number; text: string } }
   | { id: number; type: "result"; value: EngineInfo | EngineResult }
   | { id: number; type: "error"; error: WorkerError }
+  | { type: "info"; value: EngineInfo }
   | { type: "lost"; error: WorkerError };

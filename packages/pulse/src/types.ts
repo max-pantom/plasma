@@ -63,6 +63,8 @@ export interface LoadOptions {
   f16Activations?: boolean;
   /** Use experimental WebGPU subgroup matrices during Q4 prefill when supported, falling back silently otherwise (default false). */
   subgroupMatrix?: boolean;
+  /** Store the KV cache in f16 to halve its GPU memory, falling back to f32 if shader-f16 is unavailable (opt-in; default false). */
+  f16Kv?: boolean;
   assets?: Assets;
 }
 
@@ -72,6 +74,7 @@ export interface CheckOptions {
   contextLength?: number;
   hfToken?: string;
   preferQuant?: SupportedQuant;
+  f16Kv?: boolean;
   assets?: Assets;
 }
 

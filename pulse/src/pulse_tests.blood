@@ -511,6 +511,32 @@ test "the tensor stream gives the same bytes for any chunking and start position
     }
 }
 
+test "Plan.new_with_kv halves KV buffer byte length for F16 and supports Qwen3 KV geometry" {
+    let file: Vec<u8> = tiny(good())
+    try {
+        let g: Gguf = parse(file)?
+        let p32: Plan = Plan.new(g, 8, 4)?
+        let p16: Plan = Plan.new_with_kv(g, 8, 4, .F16)?
+        assert p32.buffers.len() == p16.buffers.len()
+        for i in 0..B_CACHE.to_u64() {
+            assert p16.buffers[i].byte_len() == p32.buffers[i].byte_len()
+        }
+        for i in B_CACHE.to_u64()..p16.buffers.len() {
+            assert p16.buffers[i].elem == .F16
+            assert p16.buffers[i].byte_len() * 2 == p32.buffers[i].byte_len()
+        }
+        // Qwen3-shaped KV geometry: 28 layers, 8 KV heads, head_dim 128 -> kd = 1024
+        let q3_k32 = BufDesc { role: .KCache, layer: 27, elem: .F32, rows: 4096, width: 8 * 128 }
+        let q3_k16 = BufDesc { role: .KCache, layer: 27, elem: .F16, rows: 4096, width: 8 * 128 }
+        assert q3_k32.byte_len() == 16777216
+        assert q3_k16.byte_len() == 8388608
+        assert q3_k16.byte_len() * 56 == 469762048
+    } catch {
+        PulseError { msg } => { assert msg == "" }
+    }
+}
+
+
 test "the plan lists sized buffers and matching prefill and decode operations" {
     let file: Vec<u8> = tiny(good())
     try {

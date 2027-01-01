@@ -6,9 +6,10 @@
   "scripts": {
     "build:ts": "node scripts/build-ts.ts",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
-    "test": "node --test packages/pulse/test/hf.test.ts packages/create-pulse/test.ts"
+    "test": "node --test packages/pulse/test/hf.test.ts packages/pulse/test/turns.test.ts packages/create-pulse/test.ts"
   },
   "devDependencies": {
+    "@ai-sdk/provider": "^4.0.43",
     "@types/node": "^22.10.0",
     "@types/react": "^19.0.0",
     "@webgpu/types": "^0.1.54",

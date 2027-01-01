@@ -296,8 +296,46 @@ export async function run(file, { timing }) {
     }
   }
 
+  const f32Buf = new ArrayBuffer(4);
+  const f32View = new Float32Array(f32Buf);
+  const u32View = new Uint32Array(f32Buf);
+  function f32ToF16(v) {
+    f32View[0] = Math.max(-65504, Math.min(65504, v));
+    const bits = u32View[0];
+    const sign = (bits >>> 16) & 0x8000;
+    const exp = ((bits >>> 23) & 0xff) - 127;
+    const mant = bits & 0x7fffff;
+    if (exp < -24) return sign;
+    if (exp < -14) {
+      const shift = -14 - exp;
+      const m = (mant | 0x800000);
+      const round = 1 << (shift + 12);
+      const mask = (1 << (shift + 13)) - 1;
+      const rounded = m + round - 1 + ((m >>> (shift + 13)) & 1);
+      return sign | (rounded >>> (shift + 13));
+    }
+    const biased = exp + 15;
+    const r = mant + 0xfff + ((mant >>> 13) & 1);
+    if (r >= 0x800000) return sign | ((biased + 1) << 10);
+    return sign | (biased << 10) | (r >>> 13);
+  }
+  function f16ToF32(h) {
+    const sign = (h & 0x8000) ? -1 : 1;
+    const exp = (h >>> 10) & 0x1f;
+    const mant = h & 0x3ff;
+    if (exp === 0) return sign * mant * 2 ** -24;
+    if (exp === 31) return mant ? NaN : sign * Infinity;
+    return sign * (1 + mant / 1024) * 2 ** (exp - 15);
+  }
+  function F16AsF32(buf) {
+    const u16 = new Uint16Array(buf);
+    const out = new Float32Array(u16.length);
+    for (let i = 0; i < u16.length; i++) out[i] = f16ToF32(u16[i]);
+    return out;
+  }
+
   for (const [qh, kh, dim, rotary, position, tokens] of [
-    [28, 4, 128, 128, 37, 3], [12, 2, 128, 128, 13, 4], [1, 1, 1, 0, 0, 1], [6, 2, 11, 8, 3, 5], [4, 2, 129, 128, 17, 3],
+    [28, 4, 128, 128, 37, 3], [16, 8, 128, 128, 37, 3], [12, 2, 128, 128, 13, 4], [1, 1, 1, 0, 0, 1], [6, 2, 11, 8, 3, 5], [4, 2, 129, 128, 17, 3],
     [qHeads, kvHeads, headDim, headDim, 0, 17], [2, 1, 64, 64, 63, 3], [qHeads, kvHeads, 64, 64, 62, 130],
     [qHeads, kvHeads, headDim, headDim, 127, 1],
     [qHeads, kvHeads, headDim, headDim, 1023, 1],
@@ -335,26 +373,30 @@ export async function run(file, { timing }) {
       `rope_cache ${label}`, dim === headDim);
     // Uses two passes and materializes scores in float64, independent of the online GPU algorithm.
     const scale = 1 / Math.sqrt(dim);
-    const expected = new Float64Array(q.length);
-    for (let t = 0; t < tokens; t++) {
-      for (let h = 0; h < qh; h++) {
-        const scores = new Float64Array(position + t + 1);
-        const base = (t * qh + h) * dim;
-        const kv = Math.floor(h / (qh / kh)) * dim;
-        for (let pos = 0; pos < scores.length; pos++) {
-          for (let d = 0; d < dim; d++) scores[pos] += qAfter[base + d] * kAfter[pos * stride + kv + d];
-          scores[pos] *= scale;
-        }
-        const max = Math.max(...scores);
-        for (let pos = 0; pos < scores.length; pos++) scores[pos] = Math.exp(scores[pos] - max);
-        const total = scores.reduce((acc, s) => acc + s, 0);
-        for (let d = 0; d < dim; d++) {
+    function referenceAttention(kSrc, vSrc) {
+      const out = new Float64Array(q.length);
+      for (let t = 0; t < tokens; t++) {
+        for (let h = 0; h < qh; h++) {
+          const scores = new Float64Array(position + t + 1);
+          const base = (t * qh + h) * dim;
+          const kv = Math.floor(h / (qh / kh)) * dim;
           for (let pos = 0; pos < scores.length; pos++) {
-            expected[base + d] += scores[pos] / total * vAfter[pos * stride + kv + d];
+            for (let d = 0; d < dim; d++) scores[pos] += qAfter[base + d] * kSrc[pos * stride + kv + d];
+            scores[pos] *= scale;
+          }
+          const max = Math.max(...scores);
+          for (let pos = 0; pos < scores.length; pos++) scores[pos] = Math.exp(scores[pos] - max);
+          const total = scores.reduce((acc, s) => acc + s, 0);
+          for (let d = 0; d < dim; d++) {
+            for (let pos = 0; pos < scores.length; pos++) {
+              out[base + d] += scores[pos] / total * vSrc[pos * stride + kv + d];
+            }
           }
         }
       }
+      return out;
     }
+    const expected = referenceAttention(kAfter, vAfter);
     await check('attention', [qAfter, kAfter, vAfter, zeros(q.length)],
       { q_heads: qh, kv_heads: kh, head_dim: dim, position, scale }, [qh, tokens],
       [[3, expected, softmax]], `attention ${label}`, dim === headDim);
@@ -371,6 +413,39 @@ export async function run(file, { timing }) {
         await check('attention_64_prefill_subgroups', [qAfter, kAfter, vAfter, zeros(q.length)],
           prefillParams, prefillGroups,
           [[3, expected, softmax]], `attention_64_prefill_subgroups ${label}`, dim === headDim, extended);
+      }
+    }
+    if (extended?.pipelines.has('rope_cache_f16') && cacheK.length % 2 === 0) {
+      const cacheKH = Uint16Array.from(cacheK, f32ToF16);
+      const cacheVH = Uint16Array.from(cacheV, f32ToF16);
+      const kAfterH = Uint16Array.from(kAfter, f32ToF16);
+      const vAfterH = Uint16Array.from(vAfter, f32ToF16);
+      const kAfterF16 = Float32Array.from(kAfterH, f16ToF32);
+      const vAfterF16 = Float32Array.from(vAfterH, f16ToF32);
+      const f16RopeTol = [Math.max(2e-3, ropeTolerance[0]), 2e-3];
+      await check('rope_cache_f16', [q, k, v, cacheKH, cacheVH],
+        { q_heads: qh, kv_heads: kh, head_dim: dim, rotary_dim: rotary, position, tokens, theta },
+        [div(dim, 128), qh, tokens],
+        [[0, qAfter, ropeTolerance], [3, kAfterF16, f16RopeTol, F16AsF32], [4, vAfterF16, [1e-6, 0], F16AsF32]],
+        `rope_cache_f16 ${label}`, dim === headDim, extended);
+      const expectedF16 = referenceAttention(kAfterF16, vAfterF16);
+      await check('attention_f16', [qAfter, kAfterH, vAfterH, zeros(q.length)],
+        { q_heads: qh, kv_heads: kh, head_dim: dim, position, scale }, [qh, tokens],
+        [[3, expectedF16, softmax]], `attention_f16 ${label}`, dim === headDim, extended);
+      if (dim === 64) {
+        await check('attention_64_f16', [qAfter, kAfterH, vAfterH, zeros(q.length)],
+          { q_heads: qh, kv_heads: kh, head_dim: dim, position, scale }, [qh, tokens],
+          [[3, expectedF16, softmax]], `attention_64_f16 ${label}`, dim === headDim, extended);
+        const prefillGroups = [kh, div(tokens * (qh / kh), 16)];
+        const prefillParams = { q_heads: qh, kv_heads: kh, head_dim: dim, position, scale, tokens };
+        await check('attention_64_prefill_f16', [qAfter, kAfterH, vAfterH, zeros(q.length)],
+          prefillParams, prefillGroups,
+          [[3, expectedF16, softmax]], `attention_64_prefill_f16 ${label}`, dim === headDim, extended);
+        if (extended.pipelines.has('attention_64_prefill_subgroups_f16')) {
+          await check('attention_64_prefill_subgroups_f16', [qAfter, kAfterH, vAfterH, zeros(q.length)],
+            prefillParams, prefillGroups,
+            [[3, expectedF16, softmax]], `attention_64_prefill_subgroups_f16 ${label}`, dim === headDim, extended);
+        }
       }
     }
   }
