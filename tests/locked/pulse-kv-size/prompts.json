@@ -1,0 +1,97 @@
+[
+  {
+    "name": "short-capital",
+    "maxTokens": 24,
+    "checkLogits": true,
+    "messages": [
+      { "role": "system", "content": "You are a concise assistant." },
+      { "role": "user", "content": "What is the capital of France? Reply in one sentence." }
+    ]
+  },
+  {
+    "name": "mid-decode-128",
+    "maxTokens": 24,
+    "checkLogits": true,
+    "messages": [
+      { "role": "system", "content": "You are a concise assistant." },
+      {
+        "role": "user",
+        "content": "Read the short note below and answer the question in one sentence. During the nineteenth century, mechanical timekeepers became accurate enough for reliable maritime navigation across open oceans. Ships carried marine chronometers set to Greenwich mean time inside gimballed mahogany boxes so navigators could compare local solar noon with the reference clock and determine their longitude at sea. Careful temperature compensation springs kept these instruments steady across tropical and polar voyages alike. Question: Why did nineteenth-century ships carry marine chronometers?"
+      }
+    ]
+  },
+  {
+    "name": "mid-decode-256",
+    "maxTokens": 32,
+    "checkLogits": true,
+    "messages": [
+      { "role": "system", "content": "You are a concise assistant." },
+      {
+        "role": "user",
+        "content": "Read the passage below and answer the question clearly. Volcanic islands form over hotspots or along plate boundaries where magma rises through oceanic crust. Over hundreds of thousands of years, submarine eruptions build shield volcanoes whose peaks break the ocean surface. Once above sea level, wind, rain, and waves sculpt valleys, cliffs, and black sand beaches. Seeds carried by ocean currents, birds, and winds colonize the bare basalt slopes. Lichens and ferns arrive first, breaking down mineral rock into thin pockets of soil that later support shrubs and native forests. Because isolated archipelagos sit far from mainlands, colonizing species diversify into unique endemic lineages adapted to distinct elevation zones, rainfall belts, and volcanic substrates. At the same time, the weight of the island depresses the lithosphere while tectonic drift carries the landmass away from the hotspot, allowing coral reefs to ring the subsiding shores and form atolls. Question: What process turns bare volcanic basalt into soil capable of supporting shrubs and forests?"
+      }
+    ]
+  },
+  {
+    "name": "chat-500",
+    "maxTokens": 32,
+    "checkLogits": true,
+    "messages": [
+      { "role": "system", "content": "You are a concise technical assistant." },
+      {
+        "role": "user",
+        "content": "Review the following architectural summary of a small browser-side storage engine and answer the question at the end. A local-first note application stores documents as immutable snapshots paired with an append-only journal of edits. Each snapshot contains a compressed JSON payload, a monotonic revision counter, and a SHA-256 digest covering the document identifier, revision, and raw bytes. When a user types in the editor, edits are batched every two hundred milliseconds into compact operational frames that record byte offsets, inserted UTF-8 slices, and deleted lengths. Periodically, a background compaction worker folds accumulated journal frames into a fresh snapshot so startup replay stays under fifty milliseconds even after months of daily writing. To prevent two open browser tabs from corrupting the index simultaneously, every compaction and index update acquires an exclusive Web Lock keyed by the workspace name. Readers take no lock at all because snapshots are content-addressed and written completely before the index record is atomically replaced. If a crash interrupts a compaction halfway through, the orphan snapshot blob is simply ignored on reload and reclaimed during the next scheduled sweep. Offline sync layers on top of the same log: each device exchanges compact revision vectors with a relay server, pulls missing encrypted frames, verifies their signatures locally, and applies deterministic tie-breaking by device identifier whenever two edits touch the same paragraph. Search indexing runs inside a dedicated Web Worker using an inverted trigram table stored in paged chunks, updating incrementally whenever a new revision commits so typing latency never spikes on the main thread. Attachment blobs such as diagrams and scanned receipts are chunked into four-megabyte blocks, deduplicated by content hash, and evicted on a least-recently-used schedule whenever browser quota approaches eighty percent of the origin allowance. Every migration between schema versions writes into a parallel namespace first, verifies row counts and checksums on sample documents, and flips a single version pointer only after validation completes without error. Telemetry stays disabled by default, and exporting a workspace writes a single portable archive containing the latest snapshots, the remaining uncompacted frames, and a manifest listing every file hash for straightforward offline verification. Question: How does the application prevent two open browser tabs from corrupting the storage index at the same time?"
+      }
+    ]
+  },
+  {
+    "name": "multi-turn-grow",
+    "maxTokens": 16,
+    "turns": [
+      {
+        "role": "system",
+        "content": "You are a concise assistant answering questions about a field trip log."
+      },
+      {
+        "role": "user",
+        "content": "Log entry one: At dawn our botanical survey team departed Cedar Ridge station carrying three soil augers, two barometers, four specimen presses, and waterproof notebooks. The trail climbed through Douglas fir timber before opening onto a windy granite meadow at 1,850 meters. Question: How many soil augers did the team carry?"
+      },
+      {
+        "role": "user",
+        "content": "Log entry two: Around mid-morning we sampled three slope plots along the east ridge. Plot A faced south with dry gravelly loam and bunchgrass. Plot B sat in a sheltered northern hollow with dense moss carpets and dwarf willows. Plot C sat on the windward crest with stunted whitebark pines. Soil temperature at ten centimeters depth was twelve degrees Celsius in Plot A, five degrees in Plot B, and eight degrees in Plot C. Question: Which plot had the coldest soil temperature and what was it?"
+      },
+      {
+        "role": "user",
+        "content": "Log entry three: After lunch dark cumulus clouds built rapidly over the western divide and barometric pressure fell six hectopascals in forty minutes. We packed the presses inside dry bags, flagged the boundary stakes at all three plots with biodegradable orange tape, and descended by the shorter switchback ravine before sleet reached the ridge. Back at Cedar Ridge station we logged twenty-seven pressed specimens, dried the field notes beside the wood stove, and scheduled a return visit for July when the alpine lupines reach full bloom. Question: How many pressed specimens did the team log back at the station, and in which month do they plan to return?"
+      }
+    ]
+  },
+  {
+    "name": "long-jump-1500",
+    "maxTokens": 20,
+    "checkLogits": true,
+    "repeatParagraphs": 8,
+    "messages": [
+      { "role": "system", "content": "You are a concise assistant." },
+      {
+        "role": "user",
+        "content": "Carefully read the following multi-section engineering dispatch and answer the single question at the end.\n\n{REPEAT}\n\nFinal addendum: The lighthouse beacon on Gull Rock was upgraded to an LED optic in 2021 and flashes white every twelve seconds.\nQuestion: In what year was the Gull Rock lighthouse beacon upgraded to an LED optic, and how often does it flash?"
+      }
+    ],
+    "paragraph": "Section {i}: Coastal observatories along the North Atlantic shelf maintain automated tide gauges, wave buoys, and atmospheric pressure recorders powered by solar panels and sealed lithium-iron-phosphate battery banks. Each buoy transmits twenty-minute summary packets over satellite telemetry, reporting significant wave height, dominant swell period, sea-surface temperature, salinity, and dissolved oxygen concentration. Maintenance crews visit every station twice a year during calm weather windows to clean biofouling from optical sensors, inspect mooring shackles and swivel chains for corrosion, replace sacrificial zinc anodes, and verify clock synchronization against a portable rubidium reference. Raw telemetry archives are mirrored across three coastal universities where oceanographers calibrate storm-surge models, monitor seasonal upwelling cycles, and track long-term shifts in coastal water stratification. Detailed calibration certificates remain linked to every sensor serial number so historical records stay reproducible decades later."
+  },
+  {
+    "name": "full-4096",
+    "maxTokens": 16,
+    "checkLogits": false,
+    "repeatParagraphs": 25,
+    "messages": [
+      { "role": "system", "content": "You are a concise assistant." },
+      {
+        "role": "user",
+        "content": "Read the archival log below and answer the final question.\n\n{REPEAT}\n\nFinal record: Observatory station Kestrel-9 recorded a peak wind gust of 142 km/h on November 14.\nQuestion: What peak wind gust did station Kestrel-9 record and on what date?"
+      }
+    ],
+    "paragraph": "Archive block {i}: High-altitude meteorological stations monitor barometric pressure, relative humidity, solar irradiance, wind shear, and snowpack water equivalent across alpine watersheds. Automated heaters prevent rime ice from locking cup anemometers and ultrasonic wind vanes during winter storms, while redundant thermistors cross-check air temperature every thirty seconds to flag sensor drift before data enter the assimilation pipeline. Field technicians ascend by ski or tracked vehicle in early spring to dig snow pits, weigh vertical density cores, inspect photovoltaic wiring harnesses, and swap desiccant cartridges inside weatherproof datalogger enclosures. Hydrologists combine these measurements with satellite albedo maps to forecast spring runoff volumes, reservoir inflows, and downstream irrigation allocations for agricultural valleys."
+  }
+]
