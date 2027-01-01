@@ -8,11 +8,11 @@ export interface CellOptions {
   /** Optional whole-word table (.wwt) for the exact vocabulary file. It only changes speed, never the ids. */
   table?: Uint8Array | ArrayBuffer | null;
   signal?: AbortSignal;
+  /** Hugging Face token for a private or gated model. Sent with the download only; never stored. */
+  hfToken?: string;
 }
 
 export interface GgufCellOptions extends CellOptions {
-  /** Optional Hugging Face token for gated GGUF URLs. Never stored. */
-  hfToken?: string;
   /** Optional extra HTTP headers when fetching a GGUF header by URL. */
   headers?: Record<string, string>;
 }
@@ -39,7 +39,7 @@ export interface VocabularyInfo {
 }
 
 export type GgufSource = Blob | File | string | URL | Response | ArrayBuffer | ArrayBufferView;
-export type VocabularySource = "gpt2" | "qwen2.5" | "cl100k" | "o200k" | "gpt-4o" | "gpt-4" | "gpt-3.5" | (string & {}) | Blob | File | URL | Response | ArrayBuffer | ArrayBufferView;
+export type VocabularySource = "gpt2" | "qwen2.5" | "cl100k" | "o200k" | "gpt-4o" | "gpt-4" | "gpt-3.5" | `hf:${string}/${string}` | (string & {}) | Blob | File | URL | Response | ArrayBuffer | ArrayBufferView;
 
 export declare function load(source: VocabularySource, options?: CellOptions): Promise<Tokenizer>;
 /** Loads the vocabulary embedded in a GGUF file's header (`tokenizer.ggml.*`). Reads only the header prefix, never the weights. */

@@ -20,6 +20,10 @@ test("parseHfRef parses hf: repo, pinned revision, exact file, and HF web URLs",
   });
   assert.equal(parseHfRef("https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/sha/file.gguf"), null);
   assert.equal(parseHfRef("qwen2.5-0.5b"), null);
+  const bare = { owner: "Qwen", repo: "Qwen2.5-1.5B-Instruct-GGUF", rev: null, file: null };
+  assert.deepEqual(parseHfRef("Qwen/Qwen2.5-1.5B-Instruct-GGUF"), bare);
+  assert.deepEqual(parseHfRef("Qwen/Qwen2.5-1.5B-Instruct-GGUF/a-q4_0.gguf"), { ...bare, file: "a-q4_0.gguf" });
+  for (const path of ["models/a.gguf", "./models/a", "/models/a", "models/", "http://x/y"]) assert.equal(parseHfRef(path), null, path);
 });
 
 test("detectQuant classifies supported, unsupported, and split GGUFs", () => {
@@ -27,6 +31,7 @@ test("detectQuant classifies supported, unsupported, and split GGUFs", () => {
   assert.deepEqual(detectQuant("qwen2.5-1.5b-instruct-q8_0.gguf"), { quant: "Q8_0", supported: true, split: false });
   assert.deepEqual(detectQuant("qwen2.5-1.5b-instruct-fp16.gguf"), { quant: "F16", supported: true, split: false });
   assert.deepEqual(detectQuant("qwen2.5-1.5b-instruct-q4_k_m.gguf"), { quant: "Q4_K_M", supported: false, split: false });
+  assert.deepEqual(detectQuant("Qwen2.5-7B-Instruct-Q4_0_4_4.gguf"), { quant: "Q4_0_4_4", supported: false, split: false });
   assert.deepEqual(detectQuant("qwen2.5-7b-q4_0-00001-of-00002.gguf"), { quant: null, supported: false, split: true });
 });
 

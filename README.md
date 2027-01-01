@@ -4,9 +4,9 @@ Language-model tools that run in the browser, with no server. Three npm packages
 
 | package | version | what it does | size (packed) |
 |---|---|---|---|
-| [`@primitive8/pulse`](packages/pulse) | `0.1.0` | Runs `qwen2` GGUF language models (`Q4_0`, `Q8_0`, `F16`, `BF16`, `F32`) on the visitor's GPU (WebAssembly + WebGPU) and streams text. | ~2.3 MB, almost all of it the tokenizer file |
-| [`@primitive8/cell`](packages/cell) | `1.0.0` | Turns text into token ids and back, in the browser and Node. Same ids as Hugging Face `tokenizers` and `tiktoken`. | ~0.26 MB |
-| [`@primitive8/create-pulse`](packages/create-pulse) | `0.1.0` | Scaffolds a local Vite chat app (`npm create @primitive8/pulse@latest my-chat`). | ~3 KB |
+| [`@primitive8/pulse`](packages/pulse) | `0.2.0` | Runs `qwen2` GGUF language models (`Q4_0`, `Q8_0`, `F16`, `BF16`, `F32`) on the visitor's GPU (WebAssembly + WebGPU) and streams text. | ~2.3 MB, almost all of it the tokenizer file |
+| [`@primitive8/cell`](packages/cell) | `1.1.0` | Turns text into token ids and back, in the browser and Node. Same ids as Hugging Face `tokenizers` and `tiktoken`. | ~0.26 MB |
+| [`@primitive8/create-pulse`](packages/create-pulse) | `0.2.0` | Scaffolds a local Vite chat app in TypeScript, React or plain (`npm create @primitive8/pulse@latest my-chat`). | ~3 KB |
 
 Both engines are written in [Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly, with a small JavaScript layer on top. Plasma is the whole stack: **Cell** (tokenizer), **Pulse** (browser inference engine), **Vein** (the WebGPU kernels) and **Capillary** (the thin JavaScript WebGPU bridge).
 
@@ -18,11 +18,12 @@ npm install @primitive8/pulse
 npm create @primitive8/pulse@latest my-chat
 ```
 
-```js
+```ts
 import { Pulse } from "@primitive8/pulse";
 
 if (Pulse.supported()) {
   // Short name, Hugging Face repo/file, plain GGUF URL, or a local File:
+  // Put any qwen2 model from Hugging Face here:
   const ai = await Pulse.load("hf:Qwen/Qwen2.5-1.5B-Instruct-GGUF", {
     worker: true,
     onProgress: (p) => console.log(p.stage, p.fraction),
@@ -33,17 +34,24 @@ if (Pulse.supported()) {
 }
 ```
 
-The engine, the GPU kernels, and a fallback tokenizer file are inside the package: you pass a model name, `hf:owner/repo`, a GGUF URL, or a local file, not asset URLs. Pulse reads each model's own vocabulary straight from its GGUF header (including custom special tokens on fine-tunes such as DeepSeek-R1-Distill-Qwen), and only falls back to the bundled `tokenizer.json` if a GGUF has no embedded vocabulary. Weights download from Hugging Face on first use with resume and are cached in the browser. There is a React hook (`@primitive8/pulse/react`), a Web Worker mode (`{ worker: true }`), cancellation, `Pulse.checkModel()`, saved-model management and TypeScript types. Read the [Pulse README](packages/pulse/README.md).
+The engine, the GPU kernels, and a fallback tokenizer file are inside the package: you pass a model name, `hf:owner/repo`, a GGUF URL, or a local file, not asset URLs. Pulse reads each model's own vocabulary straight from its GGUF header (including custom special tokens on fine-tunes such as DeepSeek-R1-Distill-Qwen), and only falls back to the bundled `tokenizer.json` if a GGUF has no embedded vocabulary. Weights download from Hugging Face on first use with resume and are cached in the browser. There are React hooks (`usePulseChat` for a whole chat, `usePulse` for the model), a Web Worker mode (`{ worker: true }`), cancellation, `Pulse.checkModel()`, saved-model management and TypeScript types. Read the [Pulse README](packages/pulse/README.md).
+
+## Which language can use what
+
+| | TypeScript, JavaScript | React | Python | Blood |
+|---|---|---|---|---|
+| **Pulse** (run a model) | `@primitive8/pulse` | `@primitive8/pulse/react` | no: it needs a browser with WebGPU | no: it needs a browser with WebGPU |
+| **Cell** (tokens) | `@primitive8/cell` | `@primitive8/cell` | [`primitive8-cell`](packages/cell-python) | [`plasma-tok`](examples/blood) |
+
+`plasma-tok` is the name of Cell's Blood package.
 
 ## Cell in 5 lines
 
 ```sh
 npm install @primitive8/cell
-# or in Blood (zero capabilities, caps: []):
-blood pkg add https://github.com/max-pantom/plasma --name=plasma_tok --path=plasma-tok --tag=cell-v1.0.0
 ```
 
-```js
+```ts
 import { Cell } from "@primitive8/cell";
 const tok = await Cell.load("qwen2.5");          // gpt2, qwen2.5, gpt-4o, o200k, cl100k; or a URL, path or bytes
 // Or read the exact vocabulary directly from any GGUF model header (local file, Blob, or HTTP Range URL):
@@ -53,13 +61,32 @@ tok.count("Hello, world!");                      // 4
 tok.decode([9707, 11, 1879, 0]);                 // "Hello, world!"
 ```
 
+The same in Python ([README](packages/cell-python/README.md)):
+
+```python
+from primitive8_cell import Cell
+
+tok = Cell.load("hf:Qwen/Qwen2.5-0.5B-Instruct")
+tok.encode("Hello, world!")   # [9707, 11, 1879, 0]
+```
+
+And in Blood ([whole program](examples/blood/src/main.blood)):
+
+```blood
+let tokenizer: plasma_tok.Tokenizer = plasma_tok.load_tokenizer(file.view_of(), path)?
+let packed: plasma_tok.Packed = tokenizer.pack()
+let tok: plasma_tok.Tok = plasma_tok.Tok.from_packed(packed)?
+let ids: Vec<u32> = tok.encode(std.bytes.of_str(text).view_of(), plasma_tok.Options.default(tok))?
+```
+
 No vocabulary is bundled: named vocabularies are downloaded and checked against a SHA-256, and `Cell.fromGGUF()` reads the vocabulary directly from a model's GGUF header without loading the weights. Read the [Cell README](packages/cell/README.md).
 
 ## Examples
 
 - [`packages/create-pulse`](packages/create-pulse): starter template (`npm create @primitive8/pulse@latest my-chat`).
 - [`examples/html/pulse.html`](examples/html/pulse.html) and [`examples/html/cell.html`](examples/html/cell.html): one file each, no build step.
-- [`examples/vite`](examples/vite): a Vite + React chat that uses `usePulse`, `chat.send` and a live token count from Cell.
+- [`examples/vite`](examples/vite): a Vite + React chat in TypeScript, with `usePulseChat` and a live token count from Cell.
+- [`examples/blood`](examples/blood): counts tokens with Cell in Blood.
 
 ## What works, and where
 

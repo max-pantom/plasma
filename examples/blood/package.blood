@@ -1,0 +1,6 @@
+Package {
+    name: "cell_example"
+    version: "0.1.0"
+    entry: "cell_example.main"
+    deps: [Dep { name: "plasma_tok", source: .Path { path: "../../plasma-tok" } }]
+}

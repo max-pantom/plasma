@@ -1,0 +1,4 @@
+src/primitive8_cell/cell.wasm
+dist/
+.venv/
+__pycache__/

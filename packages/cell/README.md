@@ -2,7 +2,7 @@
 
 A tokenizer for the browser and Node. Cell turns text into the token ids a language model reads, and back, with the same ids as Hugging Face `tokenizers` and `tiktoken`. It is a 233 KB (gzipped) WebAssembly module with a small JavaScript wrapper.
 
-```js
+```ts
 import { Cell } from "@primitive8/cell";
 
 const tok = await Cell.load("qwen2.5");
@@ -13,7 +13,7 @@ tok.decode([9707, 11, 1879, 0]);  // "Hello, world!"
 
 Use it to count tokens before sending a prompt, to cut text to a token budget, to tokenize with the exact vocabulary embedded in any local or remote `.gguf` model header (`Cell.fromGGUF()`), or to feed a model that runs in the page (it is the tokenizer step of [Plasma](../..)).
 
-Licence: MIT (Primitive 8).
+Licence: MIT (Primitive 8). For Python, see [`primitive8-cell`](../cell-python); for Blood, [`examples/blood`](../../examples/blood).
 
 ## Install
 
@@ -32,6 +32,7 @@ Works in current browsers and in Node 18 or later, as an ES module. No dependenc
 | source | what happens |
 |---|---|
 | `"gpt2"`, `"qwen2.5"`, `"cl100k"`, `"o200k"`, `"gpt-4o"`, `"gpt-4"`, `"gpt-3.5"` | The vocabulary is **downloaded** (Hugging Face at a pinned revision, or OpenAI's storage for the two tiktoken files) and its SHA-256 is checked. `"gpt-4o"` aliases `"o200k"`; `"gpt-4"` and `"gpt-3.5"` alias `"cl100k"`. |
+| `"hf:owner/repo"` | The `tokenizer.json` of a Hugging Face model. Also `"hf:owner/repo/model.gguf"` and `"hf:owner/repo@revision"`. |
 | a URL or a file path | A `tokenizer.json` (Hugging Face), a `.tiktoken` file, or a `.gguf` model file (header only). In Node a path or `file:` URL is read from disk. |
 | `File` / `Blob` | A `.gguf` model file (slices only the metadata header, never the weights) or a vocabulary file. |
 | `Uint8Array` / `ArrayBuffer` | The bytes of a vocabulary file or a GGUF header. |
@@ -41,7 +42,7 @@ Works in current browsers and in Node 18 or later, as an ES module. No dependenc
 
 Reads the embedded byte-level BPE vocabulary (`tokenizer.ggml.*`) straight from a GGUF model's metadata header without loading the model weights:
 
-```js
+```ts
 import { Cell } from "@primitive8/cell";
 
 const tok = await Cell.fromGGUF("./DeepSeek-R1-Distill-Qwen-1.5B-Q4_0.gguf");

@@ -2,7 +2,7 @@
 
 Run a small language model in the browser, on the visitor's GPU, with no server. Pulse is a WebAssembly and WebGPU engine that loads a 4-bit Qwen 2.5 model, keeps it in the browser's storage, and streams text.
 
-```js
+```ts
 import { Pulse } from "@primitive8/pulse";
 
 if (Pulse.supported()) {
@@ -31,11 +31,34 @@ License: MIT. Pulse is part of Plasma, together with [Cell](../cell) (`@primitiv
 npm install @primitive8/pulse
 ```
 
+## Use a model from Hugging Face
+
+Put its name in the code. Pulse picks a file it can run, pins the exact version and keeps it in the browser:
+
+```ts
+const ai = await Pulse.load("hf:Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF");
+```
+
+| you write | what loads |
+|---|---|
+| `"hf:owner/repo"` or `"owner/repo"` | the `Q4_0` (4-bit) file, or else the next format Pulse supports that fits your GPU |
+| `"hf:owner/repo/file.gguf"` | exactly that file |
+| `"hf:owner/repo@revision"` | that version of the repo |
+| `"hf:owner/repo"` with `{ hfToken }` | a private or gated repo. Never put your own token in a public page: visitors can read it. |
+| `"https://.../model.gguf"` or a `File` | any GGUF URL, or a file the visitor picks |
+
+**What fits today:** single-file GGUF models of the `qwen2` type, in `Q4_0`, `Q8_0`, `F16`, `BF16` or `F32`. That covers Qwen2.5, Qwen2.5 Coder, DeepSeek-R1-Distill-Qwen and fine-tunes of them. Llama models and `Q4_K_M` files do not load yet. Check before downloading:
+
+```ts
+const check = await Pulse.checkModel("hf:owner/repo"); // reads only the start of the file
+if (!check.ok) console.log(check.detail);
+```
+
 ## Quickstart
 
 ### With a bundler
 
-```js
+```ts
 import { Pulse } from "@primitive8/pulse";
 
 const ai = await Pulse.load("qwen2.5-0.5b");
@@ -45,8 +68,8 @@ console.log(answer.text);
 
 Vite builds need no configuration. For `vite dev`, keep Vite from pre-bundling the package, because the files it ships must stay next to its code:
 
-```js
-// vite.config.js
+```ts
+// vite.config.ts
 export default { optimizeDeps: { exclude: ["@primitive8/pulse"] } };
 ```
 
@@ -68,7 +91,7 @@ See [`examples/html`](../../examples/html) and the React app in [`examples/vite`
 
 ### A chat
 
-```js
+```ts
 const chat = ai.chat({ system: "You are a concise assistant." });
 for await (const text of chat.send("My name is Zed.")) output.append(text);
 const reply = await chat.send("What is my name?").text();   // "Your name is Zed."
@@ -76,18 +99,46 @@ const reply = await chat.send("What is my name?").text();   // "Your name is Zed
 
 ### React
 
-```jsx
-import { usePulse } from "@primitive8/pulse/react";
+A whole chat, with streaming, stop and retry. The first `send()` also loads the model:
 
-function Chat() {
-  const { status, progress, error, ai, load } = usePulse("qwen2.5-0.5b");
-  if (status === "unsupported") return <p>This browser has no WebGPU.</p>;
-  if (status !== "ready") return <button onClick={load} disabled={status === "loading"}>Load the model {progress?.fraction != null && `${Math.round(progress.fraction * 100)}%`}</button>;
-  return <Ask ai={ai} />;
+```tsx
+import { useState } from "react";
+import { usePulseChat } from "@primitive8/pulse/react";
+
+export function Chat() {
+  const [text, setText] = useState("");
+  const { messages, send, stop, isBusy, status, percent, error } = usePulseChat({
+    model: "hf:Qwen/Qwen2.5-1.5B-Instruct-GGUF",
+    system: "You are a concise assistant.",
+  });
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); if (!isBusy) { send(text); setText(""); } }}>
+      {messages.map((m) => <p key={m.id}><b>{m.role}</b> {m.content}</p>)}
+      {status === "loading" && <p>Loading {percent ?? 0}%</p>}
+      {error && <p role="alert">{error.message}</p>}
+      <input value={text} onChange={(e) => setText(e.target.value)} />
+      {isBusy ? <button type="button" onClick={stop}>Stop</button> : <button>Send</button>}
+    </form>
+  );
 }
 ```
 
-`status` is `"idle"`, `"loading"`, `"ready"`, `"error"` or `"unsupported"`. Pass `{ autoLoad: true }` to start on mount. The hook frees the model (and aborts a download) when the component unmounts or `model` changes. React 18 or later is an optional peer dependency.
+| from `usePulseChat` | |
+|---|---|
+| `messages` | `{ id, role, content }[]`. `id` is stable, so use it as the key. |
+| `status` | `"idle"`, `"loading"`, `"ready"`, `"thinking"`, `"writing"`, `"error"` or `"unsupported"` |
+| `isBusy` | true from `send()` until the answer ends |
+| `send(text)`, `stop()`, `retry()`, `clear(messages?)` | `stop()` keeps the text so far. `retry()` answers the last question again. |
+| `percent`, `progress`, `error`, `stats` | loading progress, what went wrong, speed of the last answer |
+| `ai`, `load()`, `dispose()` | the model itself; load it early or free it |
+
+Options: `model`, `system`, `initialMessages`, `onFinish`, `onError`, the sampling options (`temperature`, `maxTokens`, ...), `autoLoad`, and everything `Pulse.load` takes.
+
+`usePulse(model, options)` gives you only the model: `{ status, percent, progress, error, ai, load, dispose }`.
+
+- **One copy per model.** Components that ask for the same model with the same options share it, and it is freed when the last one unmounts. Chats that share a model take turns.
+- **Server rendering** is safe: nothing runs until the page is in the browser, and the file is marked `"use client"`.
+- React 18 or later. It is an optional peer dependency.
 
 ## API
 
@@ -118,7 +169,7 @@ True when `navigator.gpu` exists in a secure context. It says nothing about the 
   - `stats`: `promptTokens`, `reusedTokens`, `newTokens`, `ttftMs`, `prefillMs`, `decodeMs`, `decodeTokensPerSec`.
 - `ai.generate(prompt, options?)` is `ai.stream(...).result`.
 - Options for both: `system`, `maxTokens` (default 512), `temperature` (default 0, greedy), `topP`, `topK`, `seed`, `signal`.
-- `ai.chat({ system, maxTokens, temperature, ... })` returns `{ send(text, options?), stream(text, options?), messages, reset() }`. `send` and `stream` return a stream and add both sides of the turn to the history when it ends. An aborted turn keeps the text produced so far. A failed turn is taken out of the history. When the history no longer fits the context, the oldest turns are dropped; a single message that is too long for the context rejects with a `RangeError`.
+- `ai.chat({ system, messages, maxTokens, temperature, ... })` (`messages` carries on a saved conversation) returns `{ send(text, options?), stream(text, options?), messages, reset() }`. `send` and `stream` return a stream and add both sides of the turn to the history when it ends. An aborted turn keeps the text produced so far. A failed turn is taken out of the history. When the history no longer fits the context, the oldest turns are dropped; a single message that is too long for the context rejects with a `RangeError`.
 - `ai.info()` describes the model, the adapter and the memory in use. In worker mode it is the snapshot taken when the load finished.
 - `ai.lost` is a promise that settles with an error if the GPU device is lost. The model cannot be used afterwards; load it again.
 - `ai.dispose()` frees the GPU memory (and ends the worker). The same as `ai.unload()`.
@@ -149,7 +200,7 @@ The URL is pinned to a revision (`7671c0c304e6ce5a7fc577bcb12aba01e2c155cc2efd29
 
 Bring your own `qwen2` model (`Q4_0`, `Q8_0`, `F16`, `BF16`, or `F32`) from Hugging Face, any CORS-enabled URL, or a local `File`:
 
-```js
+```ts
 await Pulse.load("hf:Qwen/Qwen2.5-1.5B-Instruct-GGUF");
 await Pulse.load("hf:bartowski/Qwen2.5-7B-Instruct-GGUF/Qwen2.5-7B-Instruct-Q4_0.gguf");
 await Pulse.load("https://example.com/qwen2.5-1.5b-instruct-q4_0.gguf");

@@ -27,22 +27,24 @@ check() {
   [ "$rc" = 0 ] || { echo "FAILED (exit $rc): $*" >&2; exit 1; }
 }
 step() { printf '\n== %s\n' "$*"; }
+version() { node -p "require('./packages/$1/package.json').version"; }
+PULSE_V=$(version pulse); CELL_V=$(version cell); CREATE_V=$(version create-pulse)
 sha256() { shasum -a 256 "$1" | cut -d' ' -f1; }
 
 step "build and pack, twice, and compare (reproducibility)"
 scripts/build-packages.sh | tee /tmp/verify-packages-build.$$ | tail -3
-cp build/packages/primitive8-pulse-0.1.0.tgz build/packages/first-pulse.tgz.keep
-cp build/packages/primitive8-cell-1.0.0.tgz build/packages/first-cell.tgz.keep
-cp build/packages/primitive8-create-pulse-0.1.0.tgz build/packages/first-create.tgz.keep
+cp build/packages/primitive8-pulse-$PULSE_V.tgz build/packages/first-pulse.tgz.keep
+cp build/packages/primitive8-cell-$CELL_V.tgz build/packages/first-cell.tgz.keep
+cp build/packages/primitive8-create-pulse-$CREATE_V.tgz build/packages/first-create.tgz.keep
 scripts/build-packages.sh >/dev/null
-cmp build/packages/primitive8-pulse-0.1.0.tgz build/packages/first-pulse.tgz.keep
-cmp build/packages/primitive8-cell-1.0.0.tgz build/packages/first-cell.tgz.keep
-cmp build/packages/primitive8-create-pulse-0.1.0.tgz build/packages/first-create.tgz.keep
+cmp build/packages/primitive8-pulse-$PULSE_V.tgz build/packages/first-pulse.tgz.keep
+cmp build/packages/primitive8-cell-$CELL_V.tgz build/packages/first-cell.tgz.keep
+cmp build/packages/primitive8-create-pulse-$CREATE_V.tgz build/packages/first-create.tgz.keep
 rm -f build/packages/*.keep /tmp/verify-packages-build.$$
 echo "second build is byte-identical"
-PULSE_TGZ=$ROOT/build/packages/primitive8-pulse-0.1.0.tgz
-CELL_TGZ=$ROOT/build/packages/primitive8-cell-1.0.0.tgz
-CREATE_TGZ=$ROOT/build/packages/primitive8-create-pulse-0.1.0.tgz
+PULSE_TGZ=$ROOT/build/packages/primitive8-pulse-$PULSE_V.tgz
+CELL_TGZ=$ROOT/build/packages/primitive8-cell-$CELL_V.tgz
+CREATE_TGZ=$ROOT/build/packages/primitive8-create-pulse-$CREATE_V.tgz
 echo "pulse:  $(wc -c < "$PULSE_TGZ" | tr -d ' ') bytes packed, $(tar -tzf "$PULSE_TGZ" | wc -l | tr -d ' ') files"
 echo "cell:   $(wc -c < "$CELL_TGZ" | tr -d ' ') bytes packed, $(tar -tzf "$CELL_TGZ" | wc -l | tr -d ' ') files"
 echo "create: $(wc -c < "$CREATE_TGZ" | tr -d ' ') bytes packed, $(tar -tzf "$CREATE_TGZ" | wc -l | tr -d ' ') files"
@@ -96,6 +98,13 @@ for w in "" "--worker"; do
   echo "-- API checks on the installed package ${w:-(main thread)}"
   TAIL=40 check node packages/pulse/test/api.browser.mjs "$ROOTURL" /node_modules/@primitive8/pulse/dist/index.js "$ROOTURL/model.gguf" --page /package.json $w
 done
+echo "-- React hooks on the installed package"
+mkdir -p "$WORK/hooks/src" && cp examples/vite/index.html "$WORK/hooks/" && cp packages/pulse/test/react.fixture.tsx "$WORK/hooks/src/main.tsx"
+(cd "$WORK" && npx vite build hooks --config vite.config.ts >/dev/null 2>&1)
+node packages/pulse/test/serve.mjs "$WORK/hooks/dist" "$MODEL" 0 > "$WORK/serve-hooks.log" &
+PIDS="$PIDS $!"
+sleep 1
+check node packages/pulse/test/react.browser.mjs "$(cat "$WORK/serve-hooks.log")"
 echo "-- Cell in the browser (installed package)"
 cp examples/html/cell.html "$WORK/cell.html"
 sed -i.bak 's#../../packages/cell/dist/index.js#/node_modules/@primitive8/cell/dist/index.js#' "$WORK/cell.html" && rm -f "$WORK/cell.html.bak"

@@ -152,11 +152,12 @@ async function readHttpGgufHeader(href, { signal, headers } = {}) {
   }
 }
 
-async function fetchBytes(target, what, signal) {
+async function fetchBytes(target, what, signal, headers) {
   const href = target instanceof URL ? target.href : target;
   // In Node, fetch() has no file: support, so a file URL or a plain path is read from disk.
   if (isNode && !isHttp(href)) return readFileUrl(target);
-  const response = await fetch(href, { signal });
+  const response = await fetch(href, { signal, headers });
+  if ((response.status === 401 || response.status === 403) && isHttp(href)) throw new Error(`Cell: ${what} (${href}) is private or gated: HTTP ${response.status}. Pass { hfToken } if you have access.`);
   if (!response.ok) throw new Error(`Cell: could not download ${what} (${href}): HTTP ${response.status}`);
   return new Uint8Array(await response.arrayBuffer());
 }
@@ -168,6 +169,14 @@ async function sha256Hex(bytes) {
 
 const toBytes = (data) => data instanceof Uint8Array ? data : ArrayBuffer.isView(data)
   ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : new Uint8Array(data);
+
+// "hf:owner/repo", "hf:owner/repo@revision" and "hf:owner/repo/path/file" -> the URL of that file (default: tokenizer.json).
+function hfUrl(source) {
+  const m = /^hf:([\w.-]+)\/([\w.-]+)(?:@([\w.-]+))?(?:\/(.+))?$/.exec(source);
+  if (!m) throw new Error(`Cell: "${source}" should look like hf:owner/repo or hf:owner/repo/file`);
+  const [, owner, repo, revision = "main", file = "tokenizer.json"] = m;
+  return `https://huggingface.co/${owner}/${repo}/resolve/${revision}/${file.split("/").map(encodeURIComponent).join("/")}`;
+}
 
 const looksLikePath = (s) => /^([a-z][a-z0-9+.-]*:|\.{0,2}\/|[A-Za-z]:[\\/])/i.test(s);
 
@@ -236,12 +245,14 @@ export async function fromGGUF(source, options = {}) {
 
 /**
  * Cell.load("gpt2" | "qwen2.5" | "gpt-4o")  a named vocabulary, downloaded and checked
+ * Cell.load("hf:owner/repo")                the tokenizer.json of a Hugging Face model
  * Cell.load("https://…/tokenizer.json")     a URL (or a file path in Node)
  * Cell.load("https://…/model.gguf")         a GGUF file (reads header only)
  * Cell.load(bytes, { name: "x.tiktoken" })  the bytes of a vocabulary file or GGUF header
  * Cell.load(await fetch(url))               a Response
  */
 export async function load(source, options = {}) {
+  if (typeof source === "string" && source.startsWith("hf:")) source = hfUrl(source);
   if (isBlob(source)) return fromGGUF(source, options);
   if ((typeof source === "string" || source instanceof URL) && /\.gguf(?:[?#]|$)/i.test(source instanceof URL ? source.href : source)) {
     return fromGGUF(source, options);
@@ -250,7 +261,8 @@ export async function load(source, options = {}) {
     const b = toBytes(source);
     if (isGgufMagic(b)) return fromGGUF(b, options);
   }
-  const { name, table = null, special, addSpecial, signal } = options;
+  const { name, table = null, special, addSpecial, signal, hfToken } = options;
+  const headers = hfToken ? { Authorization: `Bearer ${hfToken}` } : undefined;
   let bytes, fileName = name;
   if (typeof source === "string" || source instanceof URL) {
     const text = source instanceof URL ? source.href : source;
@@ -263,9 +275,9 @@ export async function load(source, options = {}) {
       fileName ??= known.file;
     } else if (typeof source === "string" && !looksLikePath(text)) {
       const names = [...Object.keys(VOCABULARIES), ...Object.keys(ALIASES)];
-      throw new Error(`Cell: unknown vocabulary "${text}". Names that work: ${names.join(", ")}. Or pass a URL, a file path (Node) or the bytes of a vocabulary file.`);
+      throw new Error(`Cell: unknown vocabulary "${text}". Names that work: ${names.join(", ")}. Or pass "hf:owner/repo", a URL, a file path (Node) or the bytes of a vocabulary file.`);
     } else {
-      bytes = await fetchBytes(source, "the vocabulary", signal);
+      bytes = await fetchBytes(source, "the vocabulary", signal, headers);
       fileName ??= decodeURIComponent(text.split(/[?#]/)[0].split(/[\\/]/).pop() || "");
     }
   } else if (typeof Response !== "undefined" && source instanceof Response) {

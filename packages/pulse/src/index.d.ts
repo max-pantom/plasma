@@ -37,7 +37,11 @@ export interface ModelInfo {
   licenceUrl: string;
 }
 
-export type ModelSource = string | URL | Blob;
+/**
+ * What to load: a built-in name, a Hugging Face repo ("hf:owner/repo", "hf:owner/repo/file.gguf", or just "owner/repo"),
+ * a GGUF URL, or a local File. Hugging Face models must be qwen2 GGUFs for now.
+ */
+export type ModelSource = "qwen2.5-0.5b" | `hf:${string}/${string}` | (string & {}) | URL | Blob;
 export type SupportedQuant = "Q4_0" | "Q8_0" | "F16" | "BF16" | "F32";
 
 export interface LoadOptions {
@@ -131,6 +135,8 @@ export interface Stream extends AsyncIterableIterator<string> {
 
 export interface ChatOptions {
   system?: string;
+  /** An earlier conversation to carry on from, such as a saved copy of `chat.messages`. */
+  messages?: Message[];
   maxTokens?: number;
   temperature?: number;
   topP?: number;

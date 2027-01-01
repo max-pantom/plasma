@@ -40,6 +40,7 @@ const GGML_TYPE_NAMES = {
 const SPLIT_RE = /-\d{5}-of-\d{5}\.gguf$/i;
 
 const QUANT_PATTERNS = [
+  [/[._-](q4_0_\d+_\d+)(?=[._-]|$)/i, null, false], // repacked for ARM CPUs; not the same as Q4_0
   [/[._-]q4_0(?=[._-]|$)/i, "Q4_0", true],
   [/[._-]q8_0(?=[._-]|$)/i, "Q8_0", true],
   [/[._-](?:f16|fp16)(?=[._-]|$)/i, "F16", true],
@@ -60,9 +61,14 @@ export function detectQuant(filename) {
   return { quant: null, supported: false, split: false };
 }
 
+// "owner/repo", "owner/repo@revision" or "owner/repo/file.gguf", without the hf: prefix. A single-folder path to a local file
+// ("models/x.gguf") is not one of these.
+const BARE_RE = /^[A-Za-z0-9][\w.-]*\/(?![^/]*\.gguf$)[A-Za-z0-9][\w.-]*(@[\w.-]+)?(\/.+\.gguf)?$/;
+
 export function parseHfRef(input) {
   if (typeof input !== "string") return null;
-  const trimmed = input.trim();
+  let trimmed = input.trim();
+  if (BARE_RE.test(trimmed)) trimmed = `hf:${trimmed}`;
   if (trimmed.startsWith("hf:")) {
     const body = trimmed.slice(3).replace(/^\/+/, "");
     const parts = body.split("/");
@@ -234,6 +240,9 @@ export function formatPulseError(error, { maxGpuBytes = null } = {}) {
   if (archMatch) {
     const arch = archMatch[1] || "unknown";
     return `Architecture "${arch}" is not supported yet (Pulse currently supports qwen2; Llama and K-quants are next).`;
+  }
+  if (/malformed or unsupported tensor descriptor/i.test(msg)) {
+    return `Pulse cannot run this model yet. It runs qwen2 models (Qwen2.5, Qwen2.5 Coder, DeepSeek-R1-Distill-Qwen) in ${SUPPORTED_ORDER.join(", ")}. If this is one of those, the file may be damaged. (${msg})`;
   }
   const typeMatch = /tensor (\S+) has unsupported ggml type (\d+)/i.exec(msg);
   if (typeMatch) {

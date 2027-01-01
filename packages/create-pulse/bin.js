@@ -7,11 +7,23 @@ import { fileURLToPath } from "node:url";
 const args = process.argv.slice(2);
 const force = args.includes("--force") || args.includes("-f");
 const help = args.includes("--help") || args.includes("-h");
-const positional = args.filter(a => !a.startsWith("-"));
+const TEMPLATES = ["react", "vanilla"];
+let template;
+const positional = [];
+for (let i = 0; i < args.length; i++) {
+  if (args[i] === "--template" || args[i] === "-t") template = args[++i] ?? "";
+  else if (args[i].startsWith("--template=")) template = args[i].slice("--template=".length);
+  else if (!args[i].startsWith("-")) positional.push(args[i]);
+}
 
 if (help) {
-  console.log("Usage: npm create @primitive8/pulse@latest [directory] [--force]");
+  console.log("Usage: npm create @primitive8/pulse@latest [directory] -- [--template react|vanilla] [--force]");
   process.exit(0);
+}
+
+if (template !== undefined && !TEMPLATES.includes(template)) {
+  console.error(`Error: unknown template "${template}". Use ${TEMPLATES.join(" or ")}.`);
+  process.exit(1);
 }
 
 let dirArg = positional[0];
@@ -32,10 +44,20 @@ if (existsSync(target) && readdirSync(target).length > 0 && !force) {
   process.exit(1);
 }
 
+if (!template) {
+  template = "react";
+  if (process.stdin.isTTY) {
+    const rl = createInterface({ input: process.stdin, output: process.stdout });
+    const answer = (await rl.question("Template, react or vanilla (react): ")).trim().toLowerCase();
+    rl.close();
+    if (TEMPLATES.includes(answer)) template = answer;
+  }
+}
+
 const here = dirname(fileURLToPath(import.meta.url));
-const template = resolve(here, "template");
+const source = resolve(here, "templates", template);
 mkdirSync(target, { recursive: true });
-cpSync(template, target, { recursive: true });
+cpSync(source, target, { recursive: true });
 
 const pkgPath = resolve(target, "package.json");
 const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
@@ -46,7 +68,7 @@ const slug = basename(target)
 pkg.name = slug;
 writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + "\n");
 
-console.log(`Created Pulse chat app in ${dirArg}\n`);
+console.log(`Created a Pulse chat app (${template}, TypeScript) in ${dirArg}\n`);
 console.log("Next steps:");
 if (dirArg !== ".") console.log(`  cd ${dirArg}`);
 console.log("  npm install");

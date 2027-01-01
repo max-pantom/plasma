@@ -40,5 +40,6 @@ const copy = (from, to) => { mkdirSync(dirname(to), { recursive: true }); cpSync
   for (const file of readdirSync(at("packages/cell/src"))) copy(at("packages/cell/src", file), join(dist, file));
   copy(at("plasma-tok-wasm/js/plasma-tok.js"), join(dist, "engine/plasma-tok.js"));
   copy(join(wasmDir, "cell.wasm"), join(dist, "cell.wasm"));
+  copy(join(wasmDir, "cell.wasm"), at("packages/cell-python/src/primitive8_cell/cell.wasm")); // the Python package runs the same file
 }
 console.log("assembled packages/pulse/dist and packages/cell/dist");

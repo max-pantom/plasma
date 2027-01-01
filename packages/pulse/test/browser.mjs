@@ -46,7 +46,7 @@ async function run(label) {
   await page.fill("#prompt", value("--prompt") ?? "What is the capital of France? Answer in one short sentence.");
   await page.click("#send");
   if (flag("--stop")) {
-    await page.waitForFunction(() => (document.querySelector("#answer") ?? document.querySelector("#transcript")).textContent.length > 40, null, { timeout: 120_000 });
+    await page.waitForFunction(() => ((document.querySelector("#answer") ?? document.querySelector("#transcript .assistant:last-child"))?.textContent.length ?? 0) > 40, null, { timeout: 120_000 });
     await page.click("#stop");
   }
   await page.waitForFunction(() => document.querySelector("#stats").textContent.trim().length > 0, null, { timeout: 300_000 });

@@ -212,8 +212,9 @@ function makeModel(backend, spec) {
     async generate(prompt, options = {}) {
       return ai.stream(prompt, options).result;
     },
-    chat({ system, ...defaults } = {}) {
-      const history = [];
+    chat({ system, messages, ...defaults } = {}) {
+      const history = messages?.length ? toMessages(messages) : [];
+      if (history[0]?.role === "system") system ??= history.shift().content;
       const all = () => [...(system ? [{ role: "system", content: system }] : []), ...history];
       function send(text, options = {}) {
         if (typeof text !== "string" || !text) throw new TypeError("Pulse: chat.send needs a non-empty string");
