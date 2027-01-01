@@ -1,6 +1,6 @@
 {
   "name": "@primitive8/create-pulse",
-  "version": "0.2.0",
+  "version": "0.1.1",
   "description": "Create a local browser LLM chat app powered by @primitive8/pulse and WebGPU.",
   "keywords": ["pulse", "webgpu", "llm", "local-ai", "gguf", "qwen", "create", "template"],
   "license": "MIT",

@@ -1,0 +1,9 @@
+:root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
+main { max-width: 44rem; min-height: 100dvh; margin: 0 auto; padding: 1rem; box-sizing: border-box; display: flex; flex-direction: column; }
+header, form { display: flex; gap: 0.5rem; align-items: center; justify-content: space-between; }
+h1 { font-size: 1.1rem; }
+section { flex: 1; }
+section p { white-space: pre-wrap; }
+.user { font-weight: 600; }
+input { flex: 1; min-width: 0; }
+input, button { font: inherit; padding: 0.5rem 0.75rem; }

@@ -1,8 +1,21 @@
 {
   "name": "@primitive8/pulse",
-  "version": "0.2.0",
+  "version": "0.1.1",
   "description": "Run a small language model in the browser, on the GPU, with no server. WebAssembly and WebGPU, Qwen 2.5 in 4-bit.",
-  "keywords": ["llm", "webgpu", "webassembly", "wasm", "in-browser", "local-ai", "qwen", "gguf", "inference"],
+  "keywords": [
+    "llm",
+    "webgpu",
+    "webassembly",
+    "wasm",
+    "in-browser",
+    "local-ai",
+    "qwen",
+    "gguf",
+    "inference",
+    "react",
+    "vue",
+    "svelte"
+  ],
   "license": "MIT",
   "author": "Primitive 8",
   "homepage": "https://pulse.primitive8.cc",
@@ -20,8 +33,22 @@
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
-    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
-    "./react": { "types": "./dist/react.d.ts", "default": "./dist/react.js" },
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./react": {
+      "types": "./dist/react.d.ts",
+      "default": "./dist/react.js"
+    },
+    "./chat": {
+      "types": "./dist/chat.d.ts",
+      "default": "./dist/chat.js"
+    },
+    "./vue": {
+      "types": "./dist/vue.d.ts",
+      "default": "./dist/vue.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -31,10 +58,18 @@
     "THIRD-PARTY-NOTICES.md"
   ],
   "peerDependencies": {
-    "react": ">=18"
+    "react": ">=18",
+    "vue": ">=3.3"
   },
   "peerDependenciesMeta": {
-    "react": { "optional": true }
+    "react": {
+      "optional": true
+    },
+    "vue": {
+      "optional": true
+    }
   },
-  "publishConfig": { "access": "public" }
+  "publishConfig": {
+    "access": "public"
+  }
 }

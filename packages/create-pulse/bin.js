@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 const args = process.argv.slice(2);
 const force = args.includes("--force") || args.includes("-f");
 const help = args.includes("--help") || args.includes("-h");
-const TEMPLATES = ["react", "vanilla"];
+const TEMPLATES = ["react", "vue", "svelte", "vanilla"];
 let template;
 const positional = [];
 for (let i = 0; i < args.length; i++) {
@@ -17,12 +17,12 @@ for (let i = 0; i < args.length; i++) {
 }
 
 if (help) {
-  console.log("Usage: npm create @primitive8/pulse@latest [directory] -- [--template react|vanilla] [--force]");
+  console.log("Usage: npm create @primitive8/pulse@latest [directory] -- [--template react|vue|svelte|vanilla] [--force]");
   process.exit(0);
 }
 
 if (template !== undefined && !TEMPLATES.includes(template)) {
-  console.error(`Error: unknown template "${template}". Use ${TEMPLATES.join(" or ")}.`);
+  console.error(`Error: unknown template "${template}". Use ${TEMPLATES.join(", ")}.`);
   process.exit(1);
 }
 
@@ -48,7 +48,7 @@ if (!template) {
   template = "react";
   if (process.stdin.isTTY) {
     const rl = createInterface({ input: process.stdin, output: process.stdout });
-    const answer = (await rl.question("Template, react or vanilla (react): ")).trim().toLowerCase();
+    const answer = (await rl.question("Template: react, vue, svelte or vanilla (react): ")).trim().toLowerCase();
     rl.close();
     if (TEMPLATES.includes(answer)) template = answer;
   }
