@@ -17,9 +17,8 @@ const store = {
   set(key, value) { try { localStorage.setItem(key, value); } catch {} },
 };
 
-// Offered models are the ones marked ready in models.js. ?simulate=big (mock only) also offers
-// the untested large ones, to show their warnings.
-const offered = (m) => Boolean(m.modelUrl) && (m.status === "ready" || (USE_MOCK && SIMULATE.has("big") && m.size === "7B"));
+// Every model in models.js with a file is offered. Untested ones say so in their description.
+const offered = (m) => Boolean(m.modelUrl);
 
 const EXAMPLES = [
   "Explain how a GPU works, simply.",
@@ -422,6 +421,7 @@ async function startLoad(model, { save = true, auto = false } = {}) {
     $("load-detail").textContent = info.cached ? "cached in browser" : info.cacheAvailable ? "saved in browser" : "not saved";
     if (!info.cacheAvailable && save) showError("The model is running, but the browser would not save it. It will download again next visit.");
     say(`${model.name} is ready.`);
+    if (!USE_MOCK) window.signal?.("model_ready", { model: model.id, cached: Boolean(info.cached) });
     if (SIMULATE.has("device-lost")) engine._simulateDeviceLost?.();
   } catch (error) {
     if (error?.name === "AbortError" || load.ctrl.signal.aborted) {
@@ -493,6 +493,7 @@ async function copyText(text, button) {
     button.style.minWidth = button.offsetWidth + "px";
     target.textContent = "Copied";
     say("Copied.");
+    if (!USE_MOCK) window.signal?.("answer_copied");
     setTimeout(() => { target.textContent = before || old; }, 1400);
   } catch {
     showError("The browser blocked clipboard access.");
@@ -699,6 +700,7 @@ async function answer() {
     notes.push(`${stats.newTokens ?? count} tokens`);
     reply.note = notes.join(" · ");
     if (dropped) contextNotice();
+    if (!USE_MOCK && reply.content && result.finishReason !== "abort") window.signal?.("answer_received", { model: state.engineModel?.id });
     say(result.finishReason === "abort" ? "Stopped." : `Answer: ${reply.content.slice(0, 1200)}`);
   } catch (error) {
     if (isDeviceLost(error)) {

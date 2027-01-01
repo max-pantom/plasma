@@ -1,5 +1,5 @@
 // The model catalogue (docs/launch-contract.md). Every URL is pinned to a revision.
-// Only "ready" models have been run and checked here; the page does not offer the others.
+// "ready" models have been run and checked here. "untested" ones are offered too, and say so in `use`.
 // gpuBytes and the downloadBytes of untested models are estimates, and shown as "about".
 import { DEFAULT_MODEL_URL } from "./cache.js";
 
@@ -18,27 +18,41 @@ export const MODELS = [
     downloadBytes: 284_200_000, gpuBytes: 420_000_000, contextLength: 4096, status: "ready", ...APACHE,
   },
   {
+    id: "qwen2.5-coder-0.5b", name: "Qwen2.5 Coder 0.5B Instruct", size: "0.5B", layers: 24,
+    use: "A small model for short bits of code. Not tested yet.",
+    modelUrl: hf("Qwen2.5-Coder-0.5B-Instruct-GGUF", "ebb2015119c907b064c512bf053e945850b5875f", "qwen2.5-coder-0.5b-instruct-q4_0.gguf"),
+    tiedOutput: true, downloadBytes: 284_200_000, gpuBytes: 420_000_000, contextLength: 4096, status: "untested", ...APACHE,
+  },
+  {
     id: "qwen2.5-1.5b", name: "Qwen2.5 1.5B Instruct", size: "1.5B", layers: 28,
-    use: "Everyday chat and writing, with fewer mistakes than 0.5B.",
+    use: "Everyday chat and writing. Not tested yet.",
     modelUrl: hf("Qwen2.5-1.5B-Instruct-GGUF", "91cad51170dc346986eccefdc2dd33a9da36ead9", "qwen2.5-1.5b-instruct-q4_0.gguf"),
-    tiedOutput: true, downloadBytes: 1_070_000_000, gpuBytes: 1_500_000_000, contextLength: 4096, status: "untested", ...APACHE,
+    tiedOutput: true, downloadBytes: 874_900_000, gpuBytes: 1_120_000_000, contextLength: 4096, status: "untested", ...APACHE,
   },
   {
     id: "qwen2.5-coder-1.5b", name: "Qwen2.5 Coder 1.5B Instruct", size: "1.5B", layers: 28,
-    use: "Code: small functions, explanations and fixes.",
+    use: "Code: small functions, explanations and fixes. Not tested yet.",
     modelUrl: hf("Qwen2.5-Coder-1.5B-Instruct-GGUF", "f86cb2c1fa58255f8052cc32aeede1b7482d4361", "qwen2.5-coder-1.5b-instruct-q4_0.gguf"),
-    tiedOutput: true, downloadBytes: 1_070_000_000, gpuBytes: 1_500_000_000, contextLength: 4096, status: "untested", ...APACHE,
+    tiedOutput: true, downloadBytes: 874_900_000, gpuBytes: 1_120_000_000, contextLength: 4096, status: "untested", ...APACHE,
+  },
+  {
+    id: "deepseek-r1-qwen-1.5b", name: "DeepSeek R1 Distill Qwen 1.5B", size: "1.5B", layers: 28,
+    use: "Thinks out loud before answering. Not tested yet.",
+    modelUrl: "https://huggingface.co/bartowski/DeepSeek-R1-Distill-Qwen-1.5B-GGUF/resolve/9cc28b17e86fa2415fcb070f8ee5ec27c965aa61/DeepSeek-R1-Distill-Qwen-1.5B-Q4_0.gguf",
+    tiedOutput: false, downloadBytes: 1_070_000_000, gpuBytes: 1_320_000_000, contextLength: 4096, status: "untested",
+    licence: "MIT", licenceUrl: "https://opensource.org/license/mit",
   },
   {
     id: "qwen2.5-7b", name: "Qwen2.5 7B Instruct", size: "7B", layers: 28,
-    use: "Longer, more careful answers. Needs a strong computer.",
-    modelUrl: null, // published as two files, which Pulse does not load yet
-    tiedOutput: false, downloadBytes: 4_400_000_000, gpuBytes: 5_500_000_000, contextLength: 4096, status: "untested", ...APACHE,
+    use: "Longer answers. Needs a strong computer. Not tested yet.",
+    // Qwen publishes this in two files, which Pulse does not load yet, so this is a single-file copy.
+    modelUrl: "https://huggingface.co/bartowski/Qwen2.5-7B-Instruct-GGUF/resolve/8911e8a47f92bac19d6f5c64a2e2095bd2f7d031/Qwen2.5-7B-Instruct-Q4_0.gguf",
+    tiedOutput: false, downloadBytes: 4_400_000_000, gpuBytes: 4_950_000_000, contextLength: 4096, status: "untested", ...APACHE,
   },
   {
     id: "qwen2.5-coder-7b", name: "Qwen2.5 Coder 7B Instruct", size: "7B", layers: 28,
-    use: "Harder programming work. Needs a strong computer.",
+    use: "Programming work. Needs a strong computer. Not tested yet.",
     modelUrl: hf("Qwen2.5-Coder-7B-Instruct-GGUF", "13fb94bfda8c8cf22497dc57b78f391a9acb426a", "qwen2.5-coder-7b-instruct-q4_0.gguf"),
-    tiedOutput: false, downloadBytes: 4_430_000_000, gpuBytes: 5_500_000_000, contextLength: 4096, status: "untested", ...APACHE,
+    tiedOutput: false, downloadBytes: 4_430_000_000, gpuBytes: 4_950_000_000, contextLength: 4096, status: "untested", ...APACHE,
   },
 ];

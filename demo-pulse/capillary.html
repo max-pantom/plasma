@@ -3,137 +3,95 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<title>Capillary: the Plasma WebGPU bridge</title>
-<meta name="description" content="How Capillary carries GPU commands from WebAssembly to WebGPU, with diagrams and code.">
-<meta name="theme-color" content="#d61c3a">
+<title>Capillary: carries commands from WebAssembly to WebGPU</title>
+<meta name="description" content="Capillary is a thin JavaScript file that carries commands from WebAssembly to WebGPU.">
+<meta name="theme-color" content="#080808">
 <link rel="canonical" href="https://pulse.primitive8.cc/capillary">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Pulse by Primitive 8">
-<meta property="og:title" content="Capillary: the Plasma WebGPU bridge">
-<meta property="og:description" content="How Capillary carries GPU commands from WebAssembly to WebGPU, with diagrams and code.">
+<meta property="og:title" content="Capillary: carries commands from WebAssembly to WebGPU">
+<meta property="og:description" content="Capillary is a thin JavaScript file that carries commands from WebAssembly to WebGPU.">
 <meta property="og:url" content="https://pulse.primitive8.cc/capillary">
 <meta property="og:image" content="https://pulse.primitive8.cc/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Plasma: isometric blocks for Cell, Pulse, Capillary and Vein beside measured results.">
+<meta property="og:image:alt" content="Pulse: run AI models in your browser.">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="pulse-mark.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="preload" href="fonts/geist-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="fonts/geist-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="fonts/commit-mono-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
-<script src="boot.js"></script>
+<link rel="stylesheet" href="pulse.css">
+<script defer src="https://signal.primitive8.cc/t/pulse.js"></script>
 </head>
-<body>
+<body class="p-capillary">
 <a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="nav"><a class="brand2" href="./">Pulse<small>by p8</small></a><nav aria-label="Pages"><a class="tag" href="how.html">How it works</a><a class="tag" href="benchmarks.html">Benchmarks</a><a class="tag" href="docs.html">Docs</a><div class="fam"><a class="tag" href="family.html">Family</a><div class="drop"><div><a href="cell.html" style="--part:var(--cell)"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-split" fill-rule="evenodd" d="M31 17a12 12 0 1 1 24 0a12 12 0 1 1 -24 0z"/><path class="k-beat w2" fill-rule="evenodd" d="M5 38.5a16 16 0 1 1 32 0a16 16 0 1 1 -32 0z"/></svg><span><b>Cell</b>Splits text into tokens, the pieces a model reads.</span></a><a href="pulse.html" style="--part:var(--pulse)"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-beat" fill-rule="evenodd" d="M10 30a20 20 0 1 1 40 0a20 20 0 1 1 -40 0z"/><path class="k-slash" fill-rule="evenodd" d="M11.06 53.69L54.18 10.55L49.94 6.31L6.82 49.45z"/></svg><span><b>Pulse</b>Loads the model and writes the answers.</span></a><a href="capillary.html" style="--part:var(--capillary)"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-flow" fill-rule="evenodd" d="M9.6 59.6L21.6 47.6L12.4 38.4L0.4 50.4z"/><path class="k-flow w2" fill-rule="evenodd" d="M47.6 21.6L59.6 9.6L50.4 0.4L38.4 12.4z"/><path class="k-beat w1" fill-rule="evenodd" d="M13 13h34v34h-34zM18 18h24v24h-24z"/><path fill-rule="evenodd" d="M16.77 46.77L46.77 16.77L43.23 13.23L13.23 43.23z"/></svg><span><b>Capillary</b>The thin JavaScript layer that sends Vein’s work to the GPU.</span></a><a href="vein.html" style="--part:var(--vein)"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path fill-rule="evenodd" d="M12.6 56.6L54.6 14.6L45.4 5.4L3.4 47.4z"/><path class="k-growy" fill-rule="evenodd" d="M24 39L24 8L18 8L18 39z"/><path class="k-growx w1" fill-rule="evenodd" d="M21 42L52 42L52 36L21 36z"/></svg><span><b>Vein</b>Small GPU programs that do the model’s heavy maths.</span></a></div></div></div></nav><div class="end"><a class="tag" href="https://github.com/max-pantom/plasma">Star on GitHub</a><a class="tag light" href="./#app">Try now</a></div></div></header>
+<div class="rays"></div>
+<main id="main" tabindex="-1"><div class="wrap">
+<header class="hero3" id="top"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-flow" fill-rule="evenodd" d="M9.6 59.6L21.6 47.6L12.4 38.4L0.4 50.4z"/><path class="k-flow w2" fill-rule="evenodd" d="M47.6 21.6L59.6 9.6L50.4 0.4L38.4 12.4z"/><path class="k-beat w1" fill-rule="evenodd" d="M13 13h34v34h-34zM18 18h24v24h-24z"/><path fill-rule="evenodd" d="M16.77 46.77L46.77 16.77L43.23 13.23L13.23 43.23z"/></svg><h1>Capillary, a thin file that carries commands to the GPU</h1><p>It sits between WebAssembly and WebGPU, and is written in JavaScript.</p></header><section class="sec" id="what"><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path fill-rule="evenodd" d="M6 6h18v9h-18z"/><path fill-rule="evenodd" d="M6 19h18v9h-18z"/><path class="k-stretch" fill-rule="evenodd" d="M6 32h48v9h-48z"/><path fill-rule="evenodd" d="M6 45h18v9h-18z"/></svg><div class="sec-text"><h2>What it is</h2>
+<p>WebAssembly cannot call WebGPU by itself; JavaScript has to make the calls. Capillary is that JavaScript, <span data-v="capillary.gzip">—</span> gzipped, with no dependencies. It creates buffers, loads the Vein kernels and submits work. It makes no decisions about the model.</p></div></div></section>
+<section class="sec" id="how"><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-growx" fill-rule="evenodd" d="M6 6h28v9h-28z"/><path class="k-growx w1" fill-rule="evenodd" d="M6 19h28v9h-28z"/><path class="k-growx w2" fill-rule="evenodd" d="M6 32h28v9h-28z"/><path class="k-growx w3" fill-rule="evenodd" d="M6 45h28v9h-28z"/><path class="k-right w3" fill-rule="evenodd" d="M40 16L54 30L40 44z"/></svg><div class="sec-text"><h2>How it works</h2>
+<ol class="steps"><li><b>Record.</b> Pulse writes each command into WebAssembly memory as a short run of 32-bit numbers.</li><li><b>Read.</b> Capillary reads the list and, for each command, sets the program, the buffers and the settings.</li><li><b>Submit.</b> The whole list goes to the GPU in one submission. Buffer groups are cached and reused.</li><li><b>Return.</b> Only the result Pulse needs, such as the chosen token, is copied back.</li></ol></div></div>
+<div class="sec-body"><figure class="diagram"><div class="fig-host" data-fig="capillary"></div><figcaption>The example is one 4-bit matrix multiplication.</figcaption></figure>
+<figure class="diagram"><div class="fig-host" data-fig="browser"></div><figcaption>Where Capillary sits in the browser.</figcaption></figure></div></section>
+<section class="sec" id="benchmarks"><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-growx" fill-rule="evenodd" d="M6 8h48v20h-48z"/><path class="k-growx w1" fill-rule="evenodd" d="M6 34h27.5v20h-27.5z"/></svg><div class="sec-text"><h2>Benchmarks</h2>
+<p>Capillary has not been measured against another library. Its size is <span data-v="capillary.gzip">—</span> gzipped (measured with <code>gzip -c</code>, not a locked figure). Recording a list and submitting it once is much faster than one submission per command:</p></div></div>
+<div class="sec-body"><div class="win chart" id="chart-dispatch" data-chart="dispatch"><div class="win-bar"><h3 class="win-title">1,000 small GPU dispatches</h3></div>
+<div class="chart-pad"><div class="chart-body"></div></div></div></div></section>
+<section class="sec" id="code"><div class="sec-head solo"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-left" fill-rule="evenodd" d="M4 30L19 15L24 20L14 30L24 40L19 45z"/><path class="k-right" fill-rule="evenodd" d="M56 30L41 15L36 20L46 30L36 40L41 45z"/><path class="k-lean" fill-rule="evenodd" d="M28.95 52.54L36.95 8.54L31.05 7.46L23.05 51.46z"/></svg><div class="sec-text"><h2>Code</h2></div></div>
+<div class="sec-body"><div class="win snippet"><div class="win-bar"><span class="win-title" title="From vein/js/capillary.js">capillary.js</span></div>
+<pre tabindex="0" aria-label="capillary.js, JavaScript"><code data-lang="JavaScript">// ptr and length point at the command list in WebAssembly memory.
+replay(ptr, length) {
+  this.submit(this.encode(ptr, length))
+}
 
-<header class="menubar">
-  <a class="brand" href="./"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 14.5 5v6L8 14.5 1.5 11V5ZM1.5 5 8 8.5 14.5 5M8 8.5v6" fill="none" stroke="currentColor" stroke-width="1.25"/></svg><b>Pulse</b><span class="by">by Primitive 8</span></a>
-  <nav class="menu" aria-label="Pages"><a href="./">Overview</a><a href="cell.html">Cell</a><a href="pulse.html">Pulse</a><a href="vein.html">Vein</a><a href="capillary.html" aria-current=page>Capillary</a><a href="index.html#developers">Install</a><a data-source="" hidden>Source</a></nav>
-  <div class="tools">
-    <button class="menu-btn sections-btn" type="button" popovertarget="sections">Contents</button>
-    <button id="theme" class="menu-btn" type="button"><i class="swatch" aria-hidden="true"></i><span class="label">Blood</span></button>
-    <button class="menu-btn" type="button" popovertarget="display" aria-label="Display and accessibility"><span class="ico" data-icon="accessibility"></span><span class="label">Display</span></button>
-  </div>
-</header>
-
-<div id="display" popover class="win panel" aria-label="Display and accessibility">
-  <div class="win-bar"><span class="win-title">Display</span></div>
-  <div class="panel-body">
-    <fieldset class="themes">
-      <legend>Theme</legend>
-      <label style="--sw:#d61c3a"><input type="radio" name="pref-theme" value="blood"><i aria-hidden="true"></i>Blood</label>
-      <label style="--sw:#ffffff"><input type="radio" name="pref-theme" value="light"><i aria-hidden="true"></i>Light</label>
-      <label style="--sw:#151011"><input type="radio" name="pref-theme" value="dark"><i aria-hidden="true"></i>Dark</label>
-      <label style="--sw:#fb3b20"><input type="radio" name="pref-theme" value="flame"><i aria-hidden="true"></i>Flame</label>
-    </fieldset>
-    <label class="chk"><input type="checkbox" id="pref-motion"> Reduce motion</label>
-    <label class="chk"><input type="checkbox" id="pref-font"> Monospace text</label>
-    <fieldset class="seg">
-      <legend>Text size</legend>
-      <label><input type="radio" name="pref-text" value="0" checked><span>Normal</span></label>
-      <label><input type="radio" name="pref-text" value="1"><span>Large</span></label>
-      <label><input type="radio" name="pref-text" value="2"><span>Larger</span></label>
-    </fieldset>
-  </div>
-</div>
-
-<div id="sections" popover class="win panel" aria-label="Contents">
-  <div class="win-bar"><span class="win-title">Contents</span></div>
-  <nav class="panel-body panel-nav"><a href="#top">Capillary</a><a href="#what">What it is</a><a href="#how">How it works</a><a href="#benchmarks">Benchmarks</a><a href="#code">Code</a><a href="#use">How to use it</a><span class="pages"><a href="./">Overview</a><a href="cell.html">Cell</a><a href="pulse.html">Pulse</a><a href="vein.html">Vein</a><a href="capillary.html" aria-current=page>Capillary</a><a href="index.html#developers">Install</a></span></nav>
-</div>
-
-<nav class="rail" aria-label="Contents"><ol><li><a href="#top"><i></i><span>Capillary</span></a></li><li><a href="#what"><i></i><span>What it is</span></a></li><li><a href="#how"><i></i><span>How it works</span></a></li><li><a href="#benchmarks"><i></i><span>Benchmarks</span></a></li><li><a href="#code"><i></i><span>Code</span></a></li><li><a href="#use"><i></i><span>How to use it</span></a></li></ol></nav>
-
-<main id="main" tabindex="-1">
-<div class="column page-body">
-<header class="page-head" id="top"><p class="kicker">Plasma · one of four parts</p><h1>Capillary</h1><p>Capillary is a thin JavaScript file that carries commands from WebAssembly to WebGPU.</p></header>
-<section id="what">
-<h2><span class="n">01</span>What it is</h2>
-<p>WebAssembly cannot call WebGPU by itself; JavaScript has to make the calls. Capillary is that JavaScript, <span data-v="capillary.gzip">—</span> gzipped, with no dependencies. It creates buffers, loads the Vein kernels and submits work. It makes no decisions about the model.</p>
-</section>
-<section id="how">
-<h2><span class="n">02</span>How it works</h2>
-<ol class="steps"><li><b>Record.</b> Pulse writes each command into WebAssembly memory as a short run of 32-bit numbers.</li><li><b>Read.</b> Capillary reads the list and, for each command, sets the program, the buffers and the settings.</li><li><b>Submit.</b> The whole list goes to the GPU in one submission. Buffer groups are cached and reused.</li><li><b>Return.</b> Only the result Pulse needs, such as the chosen token, is copied back.</li></ol>
-<figure class="diagram"><div class="fig-host" data-fig="capillary"></div><figcaption>The example is one 4-bit matrix multiplication.</figcaption></figure>
-<figure class="diagram"><div class="fig-host" data-fig="browser"></div><figcaption>Where Capillary sits in the browser.</figcaption></figure>
-</section>
-<section id="benchmarks">
-<h2><span class="n">03</span>Benchmarks</h2>
-<p>Capillary has not been measured against another library. Its size is <span data-v="capillary.gzip">—</span> gzipped (measured with <code>gzip -c</code>, not a locked figure). Recording a list and submitting it once is much faster than one submission per command:</p>
-<div class="win chart" id="chart-dispatch" data-chart="dispatch"><div class="win-bar"><h3 class="win-title">1,000 small GPU dispatches</h3></div>
-<div class="chart-pad"><div class="chart-body"></div></div></div>
-</section>
-<section id="code">
-<h2><span class="n">04</span>Code</h2>
-<div class="win snippet"><div class="win-bar"><span class="win-title">vein/js/capillary.js</span></div>
-<pre tabindex="0" aria-label="JavaScript code from vein/js/capillary.js"><code data-lang="JavaScript">  replay(ptr, length) {
-    this.submit(this.encode(ptr, length))
-  }
-
-  submit(encoder) {
-    this.submission[0] = encoder.finish()
-    this.device.queue.submit(this.submission)
-    this.submission[0] = null
-  }</code></pre></div>
-<div class="win snippet"><div class="win-bar"><span class="win-title">vein/js/capillary.js · inside encode()</span></div>
-<pre tabindex="0" aria-label="JavaScript code from vein/js/capillary.js · inside encode()"><code data-lang="JavaScript">      pass.setPipeline(k.pipeline)
-      pass.setBindGroup(0, this.group(slot, k, p, params))
-      p = params
-      if (k.fields) {
-        used = (slot * this.stride) / 4
-        for (let j = 0; j &lt; k.fields; j++) this.params[used++] = w[p++]
-      }
-      pass.dispatchWorkgroups(x, y, z)
-      slot++</code></pre></div>
-</section>
-<section id="use">
-<h2><span class="n">05</span>How to use it</h2>
-<p>Capillary is used by Pulse; there is no separate package. The pattern below is from its README, where the two WebAssembly function names are placeholders.</p>
-<div class="win snippet"><div class="win-bar"><span class="win-title">vein/js/README.md</span></div>
-<pre tabindex="0" aria-label="JavaScript code from vein/js/README.md"><code data-lang="JavaScript">const gpu = await createDevice(wasm.memory, { onLost: error =&gt; abort(error) })
+// Hands the finished list to the GPU in one call.
+submit(encoder) {
+  this.submission[0] = encoder.finish()
+  this.device.queue.submit(this.submission)
+  // Let go of the buffer so the browser can free it.
+  this.submission[0] = null
+}</code></pre><span class="lang">JavaScript</span></div>
+<div class="win snippet"><div class="win-bar"><span class="win-title" title="From vein/js/capillary.js, inside encode()">capillary.js</span></div>
+<pre tabindex="0" aria-label="capillary.js, JavaScript"><code data-lang="JavaScript">// Choose which GPU program to run.
+pass.setPipeline(k.pipeline)
+// Attach the memory it reads and writes.
+pass.setBindGroup(0, this.group(slot, k, p, params))
+p = params
+// Copy this command's settings into the shared settings buffer.
+if (k.fields) {
+  used = (slot * this.stride) / 4
+  for (let j = 0; j &lt; k.fields; j++) this.params[used++] = w[p++]
+}
+// Start it: x × y × z groups run side by side.
+pass.dispatchWorkgroups(x, y, z)
+slot++</code></pre><span class="lang">JavaScript</span></div></div></section>
+<section class="sec" id="use"><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path fill-rule="evenodd" d="M11 10L31 30L11 50L6 45L21 30L6 15z"/><path class="k-blink" fill-rule="evenodd" d="M33 43h21v7h-21z"/></svg><div class="sec-text"><h2>How to use it</h2>
+<p>Capillary is used by Pulse; there is no separate package. The pattern below is from its README, where the two WebAssembly function names are placeholders.</p></div></div>
+<div class="sec-body"><div class="win snippet"><div class="win-bar"><span class="win-title" title="From vein/js/README.md">loop.js</span></div>
+<pre tabindex="0" aria-label="loop.js, JavaScript"><code data-lang="JavaScript">// Connect to the GPU. onLost runs if the browser takes it away.
+const gpu = await createDevice(wasm.memory, { onLost: error =&gt; abort(error) })
 try {
+  // Four bytes on the GPU, to hold one token number.
   const token = gpu.alloc(4)
   // Load weights, then give Blood the handles and reusable command/output storage.
   while (!signal.aborted) {
+    // WebAssembly writes down the work for one token.
     const used = wasm.recordStep(listPtr, capacity, token) &gt;&gt;&gt; 0
     if (!used) throw Error('recording failed')
+    // Run that work, then copy the token number back.
     await gpu.read(token, 0, 4, resultPtr, listPtr, used)
     if (signal.aborted || wasm.consumeToken(resultPtr)) break
   }
 } finally {
+  // Always free the GPU memory, even after an error.
   gpu.destroy()
-}</code></pre></div>
-</section><nav class="next" aria-label="The other parts"><a class="btn" href="./">Overview</a><a class="btn" href="cell.html">Cell</a><a class="btn" href="pulse.html">Pulse</a><a class="btn" href="vein.html">Vein</a></nav>
-</div>
-</main>
-
-<footer>
-  <p><span>Pulse is made by <a href="https://primitive8.cc">Primitive 8</a>.</span> <span>Written in <a href="https://blood-lang.org">Blood</a>.</span></p>
-  <p><a href="https://primitive8.cc">primitive8.cc</a><a href="https://wish.primitive8.cc">Wish</a><a href="llms.txt">llms.txt</a></p>
-</footer>
+}</code></pre><span class="lang">JavaScript</span></div></div></section>
+</div></main>
+<footer><nav class="stream" aria-label="All pages"><a class="tag" href="how.html">How it works</a><a class="tag" href="cell.html">Cell</a><a class="tag" href="benchmarks.html">Benchmarks</a><a class="tag" href="pulse.html">Pulse</a><a class="tag" href="docs.html">Docs</a><a class="tag" href="capillary.html">Capillary</a><a class="tag" href="https://www.npmjs.com/package/@primitive8/pulse">npm</a><a class="tag" href="vein.html">Vein</a><a class="tag" href="https://github.com/max-pantom/plasma">GitHub</a></nav><div class="foot-line"><p><span>Pulse is made by <a href="https://primitive8.cc">Primitive 8</a> and written in <a href="https://blood-lang.org">Blood</a>.</span></p><p><a href="docs.html#models">Model licences</a><a href="fonts/LICENSE-geist.txt">Font licence</a><a href="llms.txt">llms.txt</a></p></div></footer>
 <p id="sr" class="sr-only" role="status" aria-live="polite"></p>
 <script type="module" src="site.js"></script>
+<script type="module" src="rays.js"></script>
 </body>
 </html>

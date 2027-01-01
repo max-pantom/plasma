@@ -27,6 +27,7 @@ const speed = (M) => {
 };
 
 const CHARTS = {
+  home: (M) => [pair(M.get("pulse.engine"), "MB", "Engine size"), pair(M.get("pulse.decode.p512"), "tokens/s", "Generation speed"), pair(M.get("pulse.memory"), "MB", "Peak memory")],
   pulse: (M) => [
     ...speed(M),
     pair(M.get("pulse.prefill.p128"), "tokens/s", "Prompt reading speed, 128 tokens"),
@@ -72,6 +73,26 @@ function native(m) {
   }));
 }
 
+/* Bars grow and their numbers count up the first time a group is on screen. */
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+const seen = new IntersectionObserver((entries) => {
+  for (const e of entries) {
+    if (!e.isIntersecting) continue;
+    seen.unobserve(e.target);
+    e.target.classList.add("on");
+    if (still.matches) continue;
+    e.target.querySelectorAll(".val").forEach((val, i) => {
+      const end = val.textContent, t0 = performance.now() + i * 120;
+      const step = (now) => {
+        const u = Math.min(1, Math.max(0, (now - t0) / 1000)), k = 1 - (1 - u) ** 4;
+        val.textContent = u === 1 ? end : end.replace(/[\d,]+(\.\d+)?/g, (n, dec) => (parseFloat(n.replace(/,/g, "")) * k).toLocaleString("en-US", { minimumFractionDigits: dec ? dec.length - 1 : 0, maximumFractionDigits: dec ? dec.length - 1 : 0 }));
+        if (u < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
+  }
+}, { threshold: 0.4 });
+
 function draw(host, groups) {
   const bars = el("div", "bars");
   const table = el("table");
@@ -80,9 +101,11 @@ function draw(host, groups) {
   for (const g of groups) {
     const block = el("div", "bargroup");
     const head = el("h4");
-    head.append(el("span", "", g.title), el("span", "dir", `${g.unit}, ${g.better} is better`));
-    if (g.badge) head.append(el("span", "badge-note", g.badge));
-    if (g.missed) head.append(el("span", "miss", g.missed));
+    head.append(el("span", "name", g.title));
+    const foot = el("p", "foot");
+    foot.append(el("span", "dir", `${g.unit}, ${g.better} is better`));
+    if (g.badge) foot.prepend(el("span", "badge-note", g.badge));
+    if (g.missed) foot.prepend(el("span", "miss", g.missed));
     block.append(head);
     const top = Math.max(...g.rows.map((r) => r.high));
     for (const r of g.rows) {
@@ -102,7 +125,9 @@ function draw(host, groups) {
       const tr = body.insertRow();
       for (const t of [g.title, r.name, `${r.text} ${g.unit}`, g.better]) tr.insertCell().textContent = t;
     }
+    block.append(foot);
     bars.append(block);
+    seen.observe(block);
   }
   const more = el("details", "more data");
   const scroll = el("div", "table-scroll");

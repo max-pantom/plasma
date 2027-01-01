@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>How Pulse works</title>
+<meta name="description" content="How Pulse turns your message into a reply on your own graphics chip.">
+<meta name="theme-color" content="#080808">
+<link rel="canonical" href="https://pulse.primitive8.cc/how">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Pulse by Primitive 8">
+<meta property="og:title" content="How Pulse works">
+<meta property="og:description" content="How Pulse turns your message into a reply on your own graphics chip.">
+<meta property="og:url" content="https://pulse.primitive8.cc/how">
+<meta property="og:image" content="https://pulse.primitive8.cc/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Pulse: run AI models in your browser.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="pulse-mark.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="pulse.css">
+<script defer src="https://signal.primitive8.cc/t/pulse.js"></script>
+</head>
+<body class="">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="nav"><a class="brand2" href="./">Pulse<small>by p8</small></a><nav aria-label="Pages"><a class="tag" href="how.html" aria-current="page">How it works</a><a class="tag" href="benchmarks.html">Benchmarks</a><a class="tag" href="docs.html">Docs</a><div class="fam"><a class="tag" href="family.html">Family</a><div class="drop"><div><a href="cell.html" style="--part:var(--cell)"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-split" fill-rule="evenodd" d="M31 17a12 12 0 1 1 24 0a12 12 0 1 1 -24 0z"/><path class="k-beat w2" fill-rule="evenodd" d="M5 38.5a16 16 0 1 1 32 0a16 16 0 1 1 -32 0z"/></svg><span><b>Cell</b>Splits text into tokens, the pieces a model reads.</span></a><a href="pulse.html" style="--part:var(--pulse)"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-beat" fill-rule="evenodd" d="M10 30a20 20 0 1 1 40 0a20 20 0 1 1 -40 0z"/><path class="k-slash" fill-rule="evenodd" d="M11.06 53.69L54.18 10.55L49.94 6.31L6.82 49.45z"/></svg><span><b>Pulse</b>Loads the model and writes the answers.</span></a><a href="capillary.html" style="--part:var(--capillary)"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-flow" fill-rule="evenodd" d="M9.6 59.6L21.6 47.6L12.4 38.4L0.4 50.4z"/><path class="k-flow w2" fill-rule="evenodd" d="M47.6 21.6L59.6 9.6L50.4 0.4L38.4 12.4z"/><path class="k-beat w1" fill-rule="evenodd" d="M13 13h34v34h-34zM18 18h24v24h-24z"/><path fill-rule="evenodd" d="M16.77 46.77L46.77 16.77L43.23 13.23L13.23 43.23z"/></svg><span><b>Capillary</b>The thin JavaScript layer that sends Vein’s work to the GPU.</span></a><a href="vein.html" style="--part:var(--vein)"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path fill-rule="evenodd" d="M12.6 56.6L54.6 14.6L45.4 5.4L3.4 47.4z"/><path class="k-growy" fill-rule="evenodd" d="M24 39L24 8L18 8L18 39z"/><path class="k-growx w1" fill-rule="evenodd" d="M21 42L52 42L52 36L21 36z"/></svg><span><b>Vein</b>Small GPU programs that do the model’s heavy maths.</span></a></div></div></div></nav><div class="end"><a class="tag" href="https://github.com/max-pantom/plasma">Star on GitHub</a><a class="tag light" href="./#app">Try now</a></div></div></header>
+<div class="rays"></div>
+<main id="main" tabindex="-1"><div class="wrap">
+<header class="hero3" id="top"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path fill-rule="evenodd" d="M25 5h30v11h-30z"/><path class="k-down" fill-rule="evenodd" d="M26 19L34 19L34 29L41 29L30 40L19 29L26 29z"/><path class="k-growx w2" fill-rule="evenodd" d="M5 43h50v12h-50z"/></svg><h1>What happens between pressing Send and reading the reply</h1></header><section class="sec" id="parts"><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-lift" fill-rule="evenodd" d="M30 4L55 14L30 24L5 14z"/><path fill-rule="evenodd" d="M5 18L30 28L55 18L55 24L30 34L5 24z"/><path fill-rule="evenodd" d="M5 28L30 38L55 28L55 34L30 44L5 34z"/><path class="k-sink" fill-rule="evenodd" d="M5 38L30 48L55 38L55 44L30 54L5 44z"/></svg><div class="sec-text"><h2>The four parts</h2>
+<p>Plasma is made of four parts. Your text passes down through them to the graphics chip, and the reply comes back up. Select a part to read how it works.</p></div></div>
+<div class="sec-body"><figure class="diagram"><div class="fig-host" data-fig="stack"></div><figcaption>Arrows show the direction of your text on its way to the GPU.</figcaption></figure></div></section>
+<section class="sec" id="token"><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path fill-rule="evenodd" d="M5 5L55 5L55 38L49 38L49 11L11 11L11 49L24 49L24 55L5 55z"/><path class="k-right" fill-rule="evenodd" d="M23 42L23 60L36 52z"/><path class="k-pop" fill-rule="evenodd" d="M20 20h20v16h-20z"/></svg><div class="sec-text"><h2>How a reply is generated</h2>
+<p>A model produces a reply one token at a time. A token is a word or a piece of a word. Steps 3 to 6 repeat until the model produces its end marker or reaches the length limit.</p></div></div>
+<div class="sec-body"><figure class="diagram"><div class="fig-host" data-fig="loop"></div><figcaption>Follow the arrows from top to bottom, then round the loop on the right.</figcaption></figure>
+<p class="acts"><a class="tag" href="pulse.html#how">The steps in detail</a></p></div></section>
+<section class="sec" id="kv"><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path fill-rule="evenodd" d="M6 6h22v22h-22zM12 12h10v10h-10z"/><path fill-rule="evenodd" d="M32 6h22v22h-22zM38 12h10v10h-10z"/><path fill-rule="evenodd" d="M6 32h22v22h-22zM12 38h10v10h-10z"/><path class="k-pop" fill-rule="evenodd" d="M32 32h22v22h-22z"/></svg><div class="sec-text"><h2>KV-cache</h2>
+<p>For every token the model processes, each layer computes two sets of numbers, called keys and values. Later tokens need them, so Pulse keeps them on the GPU in the KV-cache.</p>
+<p>When a new request begins with the same tokens as the last one, as a continuing chat does, the keys and values for that part are already there. Pulse computes only the new tokens.</p></div></div>
+<div class="sec-body"><figure class="diagram"><div class="fig-host" data-fig="kv"></div><figcaption>Faded tokens are reused. Solid tokens are computed.</figcaption></figure>
+<p class="note">A request that shares nothing with the previous one is not faster.</p></div></section>
+<section class="sec" id="browser"><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path fill-rule="evenodd" d="M6 6h48v8h-48z"/><path fill-rule="evenodd" d="M6 18h48v36h-48zM12 24h36v24h-36z"/><path class="k-beat" fill-rule="evenodd" d="M18 30h24v12h-24z"/></svg><div class="sec-text"><h2>Running in the browser</h2>
+<p>There is no server that runs the model. The page downloads the model file once from Hugging Face, saves it in the browser, and does all the computing on your GPU.</p></div></div>
+<div class="sec-body"><figure class="diagram"><div class="fig-host" data-fig="browser"></div><figcaption>What is downloaded, and what runs where.</figcaption></figure>
+<ul class="plain"><li>The site counts visits and a few actions, such as a model loading or a copy button, with Signal, Primitive 8's own analytics. It keeps a random ID in your browser. Your prompts and answers are never sent.</li><li>The only other site the page contacts is Hugging Face, for the model file.</li><li>Saving a KV-cache to disk is off unless a developer turns it on.</li><li>You can delete a saved model from the model list.</li><li>Speeds were measured in Chromium. Pulse also answered in Safari on the same Mac. Phones have not been measured.</li></ul></div></section>
+</div></main>
+<footer><nav class="stream" aria-label="All pages"><a class="tag" href="how.html">How it works</a><a class="tag" href="cell.html">Cell</a><a class="tag" href="benchmarks.html">Benchmarks</a><a class="tag" href="pulse.html">Pulse</a><a class="tag" href="docs.html">Docs</a><a class="tag" href="capillary.html">Capillary</a><a class="tag" href="https://www.npmjs.com/package/@primitive8/pulse">npm</a><a class="tag" href="vein.html">Vein</a><a class="tag" href="https://github.com/max-pantom/plasma">GitHub</a></nav><div class="foot-line"><p><span>Pulse is made by <a href="https://primitive8.cc">Primitive 8</a> and written in <a href="https://blood-lang.org">Blood</a>.</span></p><p><a href="docs.html#models">Model licences</a><a href="fonts/LICENSE-geist.txt">Font licence</a><a href="llms.txt">llms.txt</a></p></div></footer>
+<p id="sr" class="sr-only" role="status" aria-live="polite"></p>
+<script type="module" src="site.js"></script>
+<script type="module" src="rays.js"></script>
+</body>
+</html>

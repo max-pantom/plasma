@@ -15,7 +15,8 @@ visitor presses download, and the browser keeps it.
 ## Models
 Pulse loads GGUF files of the qwen2 architecture with Q4_0, Q8_0, F16, BF16, or F32 weights, reading each model's own vocabulary (tokens, merges, special tokens, pre-tokenizer) straight from the GGUF header (with bundled Qwen2.5 tokenizer.json as fallback only when a GGUF has no embedded vocab). Llama and Q4_K_M K-quants are planned next.
 Verified: Qwen2.5 0.5B Instruct (284 MB download, Apache-2.0); GGUF header tokenizer parity verified against Hugging Face tokenizers for Qwen2.5-0.5B and DeepSeek-R1-Distill-Qwen-1.5B.
-Should work (bring your own model via `hf:owner/repo`, direct GGUF URL, or local File): Qwen2.5 1.5B/7B, Qwen2.5 Coder, DeepSeek-R1-Distill-Qwen, and Qwen2.5 fine-tunes that fit GPU memory.
+Offered in the chat but not tested yet: Qwen2.5 1.5B and 7B Instruct, Qwen2.5 Coder 0.5B, 1.5B and 7B, DeepSeek-R1-Distill-Qwen-1.5B.
+You can also bring your own model via `hf:owner/repo`, direct GGUF URL, or local File, including Qwen2.5 fine-tunes that fit GPU memory.
 
 ## Measured (one Apple M4; provisional)
 Cell in WebAssembly, Node 22: 4.4 to 22.41 times the speed of the next best JavaScript tokenizer.
