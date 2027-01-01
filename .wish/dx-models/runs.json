@@ -1,0 +1,41 @@
+{
+  "title": "Pulse Q4_K_M for Qwen2.5",
+  "slug": "dx-models",
+  "metric": "accepted headers out of eight",
+  "unit": "files",
+  "lowerIsBetter": false,
+  "baseline": 2,
+  "final": 2,
+  "lockSha": "8d20f5c41680b4c6807e11ba65c2b9992e8a9340",
+  "scale": "auto",
+  "rungs": [
+    {
+      "label": "Part A",
+      "value": 4
+    }
+  ],
+  "tries": [
+    {
+      "n": 1,
+      "idea": "Dispatch inline GGML blocks by tensor format",
+      "kind": "rethink",
+      "before": 2,
+      "after": 4,
+      "equivalence": false,
+      "kept": false,
+      "commit": "15a205aeb0b99ff7db7f6316f28bb9550e7046f3",
+      "patch": "tries/1.patch",
+      "note": "Default tied output failed greedy comparison at step 28."
+    }
+  ],
+  "extra": [
+    {
+      "name": "generation verified out of three",
+      "unit": "configurations",
+      "before": 0,
+      "after": 0
+    }
+  ],
+  "status": "broken",
+  "startedAt": "2027-01-01T10:24:56Z"
+}
