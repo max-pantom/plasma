@@ -54,7 +54,7 @@ function compile(pkg: string, engine: Record<string, string>) {
 // ---- @primitive8/pulse ---------------------------------------------------------------------------------------------
 {
   // The engine keeps the folder layout it has in the repository, so its relative imports and default paths resolve unchanged.
-  const same = ["pulse-wasm/js/pulse.ts", "pulse-wasm/js/kv.ts", "vein/js/capillary.ts"];
+  const same = ["pulse-wasm/js/pulse.ts", "pulse-wasm/js/kv.ts", "pulse-wasm/js/json.ts", "vein/js/capillary.ts"];
   const dist = compile("pulse", Object.fromEntries(same.map((file) => [file, file])));
   copy(at("vein/kernels/manifest.json"), join(dist, "engine/vein/kernels/manifest.json"));
   copy(join(wasmDir, "pulse.wasm"), join(dist, "engine/pulse.wasm"));

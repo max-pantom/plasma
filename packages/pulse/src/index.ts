@@ -182,6 +182,9 @@ function sampling(...sources: (Sampling | undefined)[]): Sampling {
 }
 
 const NOTHING = { reusedTokens: 0, promptTokens: 0, newTokens: 0, tokenizeMs: 0, prefillMs: 0, ttftMs: 0, decodeMs: 0, decodeTokensPerSec: 0 };
+const cutOff = (text: string, stats: GenerateResult["stats"]) => Object.assign(
+  new Error("Pulse: the JSON was cut off at maxTokens before it was complete. Raise maxTokens, or bound the schema with maxLength and maxItems."),
+  { name: "PulseJsonError", text, finishReason: "length" as const, stats });
 const isContextError = (error: unknown) => error instanceof RangeError && /context limit/i.test(error.message);
 
 // ---- the loaded model ---------------------------------------------------------------------------------------------
@@ -212,8 +215,12 @@ function makeModel(backend: Backend, spec: ModelSpec): PulseModel {
           }
           for (;;) {
             try {
-              const r = await backend.generate({ messages: build(), ...sampling(options), signal, onToken: ({ text }) => onPiece(text) });
-              return { text: r.text, finishReason: r.finishReason, stats: r.stats };
+              const { schema, addSchemaToPrompt } = options;
+              const r = await backend.generate({ messages: build(), ...sampling(options), schema, addSchemaToPrompt, signal, onToken: ({ text }) => onPiece(text) });
+              const result: GenerateResult = { text: r.text, finishReason: r.finishReason, stats: r.stats };
+              if (schema === undefined || r.finishReason === "abort") return result;
+              if (r.finishReason === "length") throw cutOff(r.text, r.stats);
+              return { ...result, object: JSON.parse(r.text) };
             } catch (error) {
               if (isContextError(error) && shrink?.()) continue;
               throw error;
