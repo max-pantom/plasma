@@ -47,3 +47,8 @@ the wish rules. A human must resolve the reference conflict before another attem
   violations. Its exclusions miss pulse-chunk weight URLs when inventorying
   and corrupting stored KV. No benchmark edits.
 - Source A.gguf was read-only. No model downloads. Scratch peaked below 3 GB.
+
+## Code put back on benchmark-not-ready
+The owner asked for try 1 to live on `benchmark-not-ready`. This is not a hit: the locked proof still
+fails on this branch, because its llama.cpp answer key disagrees at the step above. A replacement key
+has been written and awaits the owner's approval. Do not merge to `main` before the locked proof passes.

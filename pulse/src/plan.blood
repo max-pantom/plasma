@@ -75,6 +75,8 @@ pub struct Op {
     pub one_row: bool
     /// belongs to the output head: only needed when the step's logits are wanted
     pub head: bool
+    /// GGML type of the matrix, including any inline scale encoding.
+    pub weight_type: u32
     pub weight: u64
     pub bias: u64
     pub a: u32
@@ -130,7 +132,7 @@ fn buf(role: Role, rows: u64, width: u64) -> BufDesc {
 }
 
 fn blank(kind: OpKind, layer: u64) -> Op {
-    Op { kind, layer: layer.to_u32(), one_row: false, head: false, weight: NO_TENSOR, bias: NO_TENSOR, a: 0, b: 0, c: 0, out: 0, n_in: 0, n_out: 0 }
+    Op { kind, layer: layer.to_u32(), one_row: false, head: false, weight_type: 0, weight: NO_TENSOR, bias: NO_TENSOR, a: 0, b: 0, c: 0, out: 0, n_in: 0, n_out: 0 }
 }
 
 fn norm_op(layer: u64, weight: u64, a: u32, out: u32, width: u64) -> Op {
@@ -215,6 +217,10 @@ fn build_ops(g: Gguf, decode: bool) -> Vec<Op> {
     m.one_row = true
     m.head = true
     ops.push(m)
+    for i in 0..ops.len() {
+        let w = ops[i].weight
+        if w != NO_TENSOR { ops[i].weight_type = g.tensors[w].ggml_type }
+    }
     ops
 }
 

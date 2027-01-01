@@ -71,6 +71,7 @@ fn write_plan(plan: pulse.Plan, decode: bool, handles: [u32], weights: [u32], mu
                         && up_op.a == op.a && up_op.n_in == op.n_in && up_op.n_out == op.n_out
                         && act_op.kind == .SiluMul && act_op.a == op.out && act_op.b == up_op.out
                         && dead_after(ops, i + 3, op.out) && dead_after(ops, i + 3, up_op.out)
+                        && op.weight_type == 2 && up_op.weight_type == 2
                         && can_fuse_swiglu(weights, op.weight, up_op.weight, width)
                     {
                         let fused_out = buf(handles, act_op.out)
@@ -96,7 +97,7 @@ fn write_plan(plan: pulse.Plan, decode: bool, handles: [u32], weights: [u32], mu
                         continue
                     }
                 }
-                let add = if op.kind == .MatMul && !op.head && ops[i + 1].kind == .Add { 2 } else if op.bias != pulse.NO_TENSOR { 1 } else { 0 }
+                let add: u32 = if op.kind == .MatMul && !op.head && ops[i + 1].kind == .Add { 2 } else if op.bias != pulse.NO_TENSOR { 1 } else { 0 }
                 let add_buf = if add == 2 { buf(handles, current) } else { buf(handles, pulse.B_LAST) }
                 let target = if add == 2 { buf(handles, if current == pulse.B_X { pulse.B_PROJ } else { pulse.B_X }) } else { out }
                 for s in 0..weights.len() / 7 {
@@ -107,8 +108,17 @@ fn write_plan(plan: pulse.Plan, decode: bool, handles: [u32], weights: [u32], mu
                     let rows = weights[p + 2]
                     let data = binding(weights[p + 3], weights[p + 4])
                     let scales = binding(weights[p + 5], weights[p + 6])
-                    // Quant payload is 16 or 32 bytes per block.
-                    let q8: u32 = if data.size.to_u64() == rows.to_u64() * width.to_u64() { 1 } else { 0 }
+                    let ty = op.weight_type
+                    let q8: u32 = if ty == 8 { 1 } else { 0 }
+                    // Inline scales. Keep the original Q6_K output projection.
+                    if ty == 6 || ty == 12 || (ty == 14 && !op.one_row) {
+                        let embed = op.kind == .Embed
+                        let b = if add == 1 { weight_data(weights, op.bias) } else { add_buf }
+                        let n = if op.one_row { 1 } else { t }
+                        let groups = if embed { ceil(width, 128) } else { ceil(rows, 4) }
+                        r.emit(mut words, 40, [data, a, b, target], [width, rows, n, ty, dst, base, if embed { 3 } else { add }], groups, n, 1)?
+                        continue
+                    }
                     if op.kind == .Embed {
                         r.emit(mut words, 1 + q8, [scales, data, a, target], [width, t, base, rows], ceil(width, 128), t, 1)?
                     } else {
@@ -119,8 +129,8 @@ fn write_plan(plan: pulse.Plan, decode: bool, handles: [u32], weights: [u32], mu
                         let q4_prefill = !single && q8 == 0
                         let row_tile: u32 = if q4_prefill { 32 } else { 4 }
                         let token_tile: u32 = if q4_prefill { 64 } else { 4 }
-                        if scales.size == 0 {
-                            let packed_id: u32 = if op.one_row { 33 } else { 34 }
+                        if ty == 14 || ty == 3 {
+                            let packed_id: u32 = if ty == 14 { 33 } else { 34 }
                             r.emit(mut words, packed_id, [data, a, b, target], [width, rows, n, 0, dst, base, add], ceil(rows, 4), n, 1)?
                             continue
                         }
@@ -259,6 +269,12 @@ pub fn patch(mut words: [u32], pos: u32, tokens: u32, core: u32, k: u32, subgrou
                 words[p] = if (subgroup & 2) != 0 { 21 } else { 20 }
                 words[p + 2] = ceil(tokens, 32)
                 words[args + 2] = tokens
+            },
+            40 => {
+                if p < core.to_u64() {
+                    words[p + 2] = tokens
+                    words[args + 2] = tokens
+                }
             },
             34 => {
                 words[p + 2] = tokens

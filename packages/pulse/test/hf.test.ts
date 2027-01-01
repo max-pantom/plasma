@@ -33,7 +33,7 @@ test("detectQuant classifies supported, unsupported, and split GGUFs", () => {
   assert.deepEqual(detectQuant("qwen2.5-1.5b-instruct-q4_0.gguf"), { quant: "Q4_0", supported: true, split: false });
   assert.deepEqual(detectQuant("qwen2.5-1.5b-instruct-q8_0.gguf"), { quant: "Q8_0", supported: true, split: false });
   assert.deepEqual(detectQuant("qwen2.5-1.5b-instruct-fp16.gguf"), { quant: "F16", supported: true, split: false });
-  assert.deepEqual(detectQuant("qwen2.5-1.5b-instruct-q4_k_m.gguf"), { quant: "Q4_K_M", supported: false, split: false });
+  assert.deepEqual(detectQuant("qwen2.5-1.5b-instruct-q4_k_m.gguf"), { quant: "Q4_K_M", supported: true, split: false });
   assert.deepEqual(detectQuant("Qwen2.5-7B-Instruct-Q4_0_4_4.gguf"), { quant: "Q4_0_4_4", supported: false, split: false });
   assert.deepEqual(detectQuant("qwen2.5-7b-q4_0-00001-of-00002.gguf"), { quant: null, supported: false, split: true });
 });
@@ -76,10 +76,10 @@ test("resolveHfModel fails fast with clear errors for unsupported quants, memory
     () => resolveHfModel("hf:foo/only-kquants", {
       fetchImpl: reply({
         ok: true, status: 200,
-        async json() { return { sha: "deadbeef", siblings: [{ rfilename: "model-Q4_K_M.gguf", size: 500_000_000 }] }; },
+        async json() { return { sha: "deadbeef", siblings: [{ rfilename: "model-Q5_K_M.gguf", size: 500_000_000 }] }; },
       }),
     }),
-    /Q4_K_M.*not supported yet.*Q4_0, Q8_0/
+    /Q5_K_M.*not supported yet.*Q4_0, Q8_0/
   );
 
   await assert.rejects(
@@ -119,8 +119,20 @@ test("formatPulseError translates Blood GGUF errors clearly", () => {
     /Architecture "gemma3" is not supported yet/
   );
   assert.match(
-    formatPulseError(new Error("Pulse GGUF: GGUF: tensor blk.0.attn_q.weight has unsupported ggml type 12")),
-    /Weight format Q4_K in "blk\.0\.attn_q\.weight" is not supported yet/
+    formatPulseError(new Error("Pulse GGUF: GGUF: tensor blk.0.attn_q.weight has unsupported ggml type 13")),
+    /Weight format Q5_K in "blk\.0\.attn_q\.weight" is not supported yet/
   );
   assert.ok(estimateGpuBytes(1_000_000_000) > 1_000_000_000);
+});
+
+test("Q4_K_M is explicit even when the automatic choices exceed the memory budget", async () => {
+  const file = "model-Q4_K_M.gguf";
+  const fetchImpl = reply({ok: true, async json() {
+    return {sha: "abc", siblings: [{ rfilename: file, size: 400_000_000 }, { rfilename: "model-Q8_0.gguf", size: 2_000_000_000 }]};
+  }});
+  const repo = "hf:foo/bar";
+  assert.equal((await resolveHfModel(repo, { fetchImpl }))?.quant, "Q8_0");
+  await assert.rejects(resolveHfModel(repo, { fetchImpl, maxGpuBytes: 1_000_000_000 }), /needs/);
+  assert.equal((await resolveHfModel(repo, { fetchImpl, preferQuant: "Q4_K_M" }))?.file, file);
+  assert.equal((await resolveHfModel(repo + "/" + file, { fetchImpl }))?.quant, "Q4_K_M");
 });

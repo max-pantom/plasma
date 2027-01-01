@@ -44,7 +44,7 @@ export interface ModelInfo {
  * a GGUF URL, or a local File. Hugging Face models must be qwen2 GGUFs for now.
  */
 export type ModelSource = "qwen2.5-0.5b" | `hf:${string}/${string}` | (string & {}) | URL | Blob;
-export type SupportedQuant = "Q4_0" | "Q8_0" | "F16" | "BF16" | "F32";
+export type SupportedQuant = "Q4_K_M" | "Q4_0" | "Q8_0" | "F16" | "BF16" | "F32";
 
 export interface LoadOptions {
   signal?: AbortSignal;
@@ -57,7 +57,7 @@ export interface LoadOptions {
   contextLength?: number;
   /** Optional Hugging Face access token for gated or private models. Attached to live requests only; never stored. */
   hfToken?: string;
-  /** Preferred weight format when resolving a Hugging Face repo (e.g. "Q4_0" or "Q8_0"). */
+  /** Preferred format for a Hugging Face repo. Q4_K_M requires explicit selection. */
   preferQuant?: SupportedQuant;
   /** Use f16 activations during Q4 prefill matmul and fused SwiGLU (opt-in; default false). */
   f16Activations?: boolean;

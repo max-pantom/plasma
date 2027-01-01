@@ -947,7 +947,7 @@ async function streamModel(wasm: Wasm, io: MemoryIO, gpu: Capillary, options: St
         for (let remaining = shard.bytes; remaining;) {
           const take = Math.min(remaining, step);
           await consume(take, input);
-          if (type === 14 || type === 3) {
+          if (type === 14 || type === 12 || type === 6 || type === 3) {
             gpu.upload(shard.data, input, take, d);
             d += take;
             remaining -= take;

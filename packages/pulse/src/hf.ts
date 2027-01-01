@@ -3,7 +3,9 @@
 
 import type { SupportedQuant } from "./types.ts";
 
-const SUPPORTED_ORDER: SupportedQuant[] = ["Q4_0", "Q8_0", "F16", "BF16", "F32"];
+const AUTO_ORDER: SupportedQuant[] = ["Q4_0", "Q8_0", "F16", "BF16", "F32"];
+
+const SUPPORTED = [...AUTO_ORDER, "Q4_K_M"];
 
 const GGML_TYPE_NAMES: Record<number, string> = {
   0: "F32",
@@ -43,6 +45,7 @@ const SPLIT_RE = /-\d{5}-of-\d{5}\.gguf$/i;
 
 const QUANT_PATTERNS: [pattern: RegExp, label: SupportedQuant | null, supported: boolean][] = [
   [/[._-](q4_0_\d+_\d+)(?=[._-]|$)/i, null, false], // repacked for ARM CPUs; not the same as Q4_0
+  [/[._-]q4_k_m(?=[._-]|$)/i, "Q4_K_M", true],
   [/[._-]q4_0(?=[._-]|$)/i, "Q4_0", true],
   [/[._-]q8_0(?=[._-]|$)/i, "Q8_0", true],
   [/[._-](?:f16|fp16)(?=[._-]|$)/i, "F16", true],
@@ -178,7 +181,7 @@ export async function resolveHfModel(input: unknown, {
       throw Error(`"${ref.file}" is a split multi-part GGUF. Pulse currently loads single-file GGUFs only.`);
     }
     if (info.quant && !info.supported) {
-      throw Error(`Format ${info.quant} ("${ref.file}") is not supported yet. Supported formats: ${SUPPORTED_ORDER.join(", ")} (K-quants are next).`);
+      throw Error(`Format ${info.quant} ("${ref.file}") is not supported yet. Supported formats: ${SUPPORTED.join(", ")}.`);
     }
     const size = match?.size ?? null;
     if (size && maxGpuBytes && estimateGpuBytes(size, tiedOutput) > maxGpuBytes) {
@@ -205,10 +208,15 @@ export async function resolveHfModel(input: unknown, {
   const supported: { file: string; size: number | null; quant: string }[] = [];
   const unsupportedQuants = new Set<string>();
   let splitCount = 0;
+  let explicitOnly = false;
 
   for (const s of ggufs) {
     const info = detectQuant(s.rfilename);
     if (info.split) { splitCount++; continue; }
+    if (info.quant === "Q4_K_M" && preferQuant?.toUpperCase() !== "Q4_K_M") {
+      explicitOnly = true;
+      continue;
+    }
     if (info.supported) {
       supported.push({ file: s.rfilename, size: s.size ?? null, quant: info.quant! });
     } else if (info.quant) {
@@ -217,21 +225,24 @@ export async function resolveHfModel(input: unknown, {
   }
 
   if (!supported.length) {
+    if (explicitOnly) {
+      throw Error('Q4_K_M requires an explicit filename or { preferQuant: "Q4_K_M" }.');
+    }
     if (unsupportedQuants.size > 0) {
       throw Error(
         `${ref.owner}/${ref.repo} has GGUF files in ${[...unsupportedQuants].join(", ")}, which are not supported yet. ` +
-        `Pulse currently supports ${SUPPORTED_ORDER.join(", ")} (K-quants like Q4_K_M are next).`
+        `Pulse currently supports ${SUPPORTED.join(", ")}.`
       );
     }
     if (splitCount > 0) {
       throw Error(`${ref.owner}/${ref.repo} only has split multi-part GGUF files, which Pulse does not load yet.`);
     }
-    throw Error(`No supported GGUF files (${SUPPORTED_ORDER.join(", ")}) were found in ${ref.owner}/${ref.repo}.`);
+    throw Error(`No supported GGUF files (${SUPPORTED.join(", ")}) were found in ${ref.owner}/${ref.repo}.`);
   }
 
   const rank = (quant: string) => {
     if (preferQuant && quant.toUpperCase() === preferQuant.toUpperCase()) return -1;
-    const idx = SUPPORTED_ORDER.indexOf(quant as SupportedQuant);
+    const idx = AUTO_ORDER.indexOf(quant as SupportedQuant);
     return idx < 0 ? 99 : idx;
   };
   supported.sort((a, b) => rank(a.quant) - rank(b.quant) || (a.size ?? Infinity) - (b.size ?? Infinity));
@@ -267,17 +278,17 @@ export function formatPulseError(error: unknown): string {
   const archMatch = /unsupported architecture "([^"]*)"/i.exec(msg);
   if (archMatch) {
     const arch = archMatch[1] || "unknown";
-    return `Architecture "${arch}" is not supported yet (Pulse currently supports qwen2; Llama and K-quants are next).`;
+    return `Architecture "${arch}" is not supported yet (Pulse currently supports qwen2).`;
   }
   if (/malformed or unsupported tensor descriptor/i.test(msg)) {
-    return `Pulse cannot run this model yet. It runs qwen2 models (Qwen2.5, Qwen2.5 Coder, DeepSeek-R1-Distill-Qwen) in ${SUPPORTED_ORDER.join(", ")}. If this is one of those, the file may be damaged. (${msg})`;
+    return `Pulse cannot run this model yet. It runs qwen2 models (Qwen2.5, Qwen2.5 Coder, DeepSeek-R1-Distill-Qwen) in ${SUPPORTED.join(", ")}. If this is one of those, the file may be damaged. (${msg})`;
   }
   const typeMatch = /tensor (\S+) has unsupported ggml type (\d+)/i.exec(msg);
   if (typeMatch) {
     const [, tensor, rawId] = typeMatch;
     const id = Number(rawId);
     const name = GGML_TYPE_NAMES[id] || `type ${id}`;
-    return `Weight format ${name} in "${tensor}" is not supported yet (supported: ${SUPPORTED_ORDER.join(", ")}; K-quants are next).`;
+    return `Weight format ${name} in "${tensor}" is not supported yet (supported: ${SUPPORTED.join(", ")}).`;
   }
   if (/too little GPU memory/i.test(msg)) {
     return "Not enough GPU memory to load this model. Try a smaller model, a smaller contextLength, or closing other tabs.";

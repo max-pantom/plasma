@@ -52,14 +52,11 @@ pub fn layout(prefix: [u8], file_bytes: u64, context: u32, batch: u32, limit: u3
         for i in 0..g.tensors.len() {
             let t: view pulse.TensorDesc = g.tensors[i]
             let l = pulse.gpu_layout(t)
-            if t.ggml_type == 14 || t.ggml_type == 3 {
-                // Vein reads these blocks directly from the file representation.
-                l.data_len = t.byte_len
-            } else if t.n_dims == 2 && l.store == .F32 {
-                fail pulse.PulseError { msg: "Pulse WebGPU needs Q4_0 or Q8_0 matrix weights" }
+            if t.n_dims == 2 && l.store == .F32 {
+                fail pulse.PulseError { msg: "Pulse WebGPU needs Q4_0 or Q8_0 matrix weights or supported packed GGML blocks" }
             }
             let row_bytes = l.row_data_len()
-            let scale_bytes: u64 = if l.store == .F32 { 0 } else { l.ne0 / 32 * 2 }
+            let scale_bytes: u64 = if l.scales_len == 0 { 0 } else { l.ne0 / 32 * 2 }
             let source_row = t.byte_len / t.ne1
             let ceiling = std.num.min(binding_limit / row_bytes, groups.to_u64() * 4) * row_bytes
             let rows = pulse.row_splits(l, ceiling)?

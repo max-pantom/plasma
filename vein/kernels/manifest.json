@@ -1863,5 +1863,68 @@
     ],
     "requires": ["shader-f16", "subgroups", "chromium-experimental-subgroup-matrix"],
     "languageFeatures": ["subgroup_id"]
+  },
+  {
+    "id": 40,
+    "name": "packed_ggml",
+    "file": "packed_ggml.wgsl",
+    "entry": "main",
+    "bindings": [
+      {
+        "name": "quants",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "input",
+        "access": "read",
+        "type": "u32"
+      },
+      {
+        "name": "addend",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "output",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "p",
+        "access": "uniform",
+        "type": "Params"
+      }
+    ],
+    "params": [
+      {
+        "name": "width",
+        "type": "u32"
+      },
+      {
+        "name": "rows",
+        "type": "u32"
+      },
+      {
+        "name": "tokens",
+        "type": "u32"
+      },
+      {
+        "name": "format",
+        "type": "u32"
+      },
+      {
+        "name": "output_width",
+        "type": "u32"
+      },
+      {
+        "name": "row_base",
+        "type": "u32"
+      },
+      {
+        "name": "epilogue",
+        "type": "u32"
+      }
+    ]
   }
 ]

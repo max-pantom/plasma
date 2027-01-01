@@ -12,6 +12,7 @@ pub enum Store {
     F32,
     Q4_0,
     Q8_0,
+    Packed,
 }
 
 /// GPU buffer sizes of one tensor. `scales_len` is 0 for F32 and otherwise padded to a multiple of 4.
@@ -29,6 +30,7 @@ pub const BLOCK: u64 = 32
 
 pub fn store_of(t: TensorDesc) -> Store {
     if t.n_dims == 1 { return .F32 }
+    if packed_block_width(t.ggml_type) != 0 { return .Packed }
     if t.ggml_type == 2 { return .Q4_0 }
     if t.ggml_type == 8 { return .Q8_0 }
     .F32
@@ -38,11 +40,22 @@ pub fn pad4(n: u64) -> u64 {
     (n + 3) / 4 * 4
 }
 
+/// These GGML blocks carry their scales inline. Only the WebGPU reader
+/// accepts them, and uploads them unchanged instead of using Splitter.
+pub fn packed_block_width(ty: u32) -> u64 {
+    match ty {
+        3 | 6 => 32,     // Q4_1, Q5_0
+        12 | 14 => 256,  // Q4_K, Q6_K
+        _ => 0,
+    }
+}
+
 /// The GPU layout of `t`.
 pub fn gpu_layout(t: TensorDesc) -> Layout {
     let n: u64 = t.ne0 * t.ne1
     let store: Store = store_of(t)
     match store {
+        .Packed => Layout { store, ne0: t.ne0, ne1: t.ne1, scales_len: 0, data_len: t.byte_len },
         .F32 => Layout { store, ne0: t.ne0, ne1: t.ne1, scales_len: 0, data_len: n * 4 },
         .Q4_0 => Layout { store, ne0: t.ne0, ne1: t.ne1, scales_len: pad4(n / BLOCK * 2), data_len: n / BLOCK * 16 },
         .Q8_0 => Layout { store, ne0: t.ne0, ne1: t.ne1, scales_len: pad4(n / BLOCK * 2), data_len: n / BLOCK * 32 },
@@ -59,7 +72,7 @@ pub fn Layout.row_data_len(l: Layout) -> u64 {
 /// can be bound at an offset. Returns (first_row, row_count) pairs.
 pub fn row_splits(l: Layout, max_binding: u64) -> Vec<(u64, u64)> fails { PulseError } {
     let row: u64 = l.row_data_len()
-    let row_scales: u64 = match l.store { .F32 => 0, .Q4_0 | .Q8_0 => l.ne0 / BLOCK * 2 }
+    let row_scales: u64 = match l.store { .F32 | .Packed => 0, .Q4_0 | .Q8_0 => l.ne0 / BLOCK * 2 }
     // the smallest row step whose offsets are 256-aligned in all three
     let step: u64 = 64
     while step * row % 256 != 0 || step * row_scales % 256 != 0 { step *= 2 }
@@ -92,6 +105,7 @@ pub struct Splitter {
 /// `n_elems` is ne0 * ne1.
 pub fn Splitter.new(src_type: u32, store: Store, n_elems: u64) -> Splitter {
     let total: u64 = match store {
+        .Packed => n_elems / packed_block_width(src_type),
         .F32 => n_elems,
         .Q4_0 | .Q8_0 => n_elems / BLOCK,
     }
@@ -101,6 +115,7 @@ pub fn Splitter.new(src_type: u32, store: Store, n_elems: u64) -> Splitter {
 /// Source bytes of one unit (an element, or a quantization block).
 fn Splitter.unit_len(s: Splitter) -> u64 {
     match s.store {
+        .Packed => match s.src_type { 3 => 20, 6 => 22, 12 => 144, _ => 210 },
         .Q4_0 => 18,
         .Q8_0 => 34,
         .F32 => if s.src_type == 0 { 4 } else { 2 },
@@ -127,6 +142,7 @@ fn f32_of(ty: u32, src: [u8], at: u64) -> f32 {
 fn Splitter.emit(mut s: Splitter, src: [u8], units: u64, mut scales: std.bytes.Bytes, mut data: std.bytes.Bytes) {
     let u: u64 = s.unit_len()
     match s.store {
+        .Packed => data.push_bytes(src[0..units * u]),
         .Q4_0 => { for i in 0..units { put_block(src, i * u, 16, mut scales, mut data) } },
         .Q8_0 => { for i in 0..units { put_block(src, i * u, 32, mut scales, mut data) } },
         .F32 => {
@@ -138,7 +154,7 @@ fn Splitter.emit(mut s: Splitter, src: [u8], units: u64, mut scales: std.bytes.B
         },
     }
     s.done += units
-    if s.done == s.total && s.store != .F32 && s.total % 2 == 1 {
+    if s.done == s.total && s.store != .F32 && s.store != .Packed && s.total % 2 == 1 {
         scales.push_byte(0)
         scales.push_byte(0)
     }
