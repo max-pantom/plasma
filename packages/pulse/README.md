@@ -183,6 +183,8 @@ await chat.send("Hello!");
 
 `@primitive8/pulse/ai-sdk` makes Pulse a language model for the [AI SDK](https://ai-sdk.dev) (version 7), so `streamText`, `generateText` and `useChat` run in the browser.
 
+Starting fresh? Use [`usePulseChat`](#react): it needs no other package and shows loading progress. Already using the AI SDK? Use this.
+
 ```sh
 npm install @primitive8/pulse ai @ai-sdk/provider
 ```
