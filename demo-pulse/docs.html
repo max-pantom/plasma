@@ -123,7 +123,7 @@ if (check.ok) {
 } else {
   // Says in words what does not fit.
   console.log(check.detail);
-}</code></pre><span class="lang">TypeScript</span></div><p class="note">Only Qwen2.5 0.5B has been run from start to finish. Two 1.5B models were checked for compatibility only.</p></div></section>
+}</code></pre><span class="lang">TypeScript</span></div><p class="note">Only Qwen2.5 0.5B has been run from start to finish. <a href="#should-work">27 more models</a> should work, but have not been run.</p></div></section>
 <section class="sec" id="vite"><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-left" fill-rule="evenodd" d="M4 30L19 15L24 20L14 30L24 40L19 45z"/><path class="k-right" fill-rule="evenodd" d="M56 30L41 15L36 20L46 30L36 40L41 45z"/><path class="k-lean" fill-rule="evenodd" d="M28.95 52.54L36.95 8.54L31.05 7.46L23.05 51.46z"/></svg><div class="sec-text"><h2>Vite</h2><p>Add this to the config. Without it, the dev server can lose the files Pulse ships with.</p></div></div><div class="sec-body"><div class="win snippet"><div class="win-bar"><span class="win-title">vite.config.ts</span></div>
 <pre tabindex="0" aria-label="vite.config.ts, TypeScript"><code data-lang="TypeScript">export default {
   // Keep Vite from moving the package away from the files it ships with.
@@ -158,9 +158,41 @@ tok.decode(ids)</code></pre><span class="lang">Python</span></div></div></div></
 <h3 class="sub">Support status</h3>
 <div class="table-scroll" tabindex="0" role="region" aria-label="Model support status"><table><thead><tr><th>Family / Model</th><th>Formats</th><th>Status</th></tr></thead><tbody>
 <tr><td>Qwen2.5 0.5B Instruct</td><td><code>Q4_0</code></td><td>Verified</td></tr>
-<tr><td>Qwen2.5 1.5B / 7B, Qwen2.5 Coder, DeepSeek-R1-Distill-Qwen, Qwen2.5 fine-tunes</td><td><code>Q4_0</code>, <code>Q8_0</code>, <code>F16</code>, <code>BF16</code>, <code>F32</code></td><td>Not tested yet (should work if it fits GPU memory)</td></tr>
-<tr><td>Llama 3.x, SmolLM, TinyLlama, <code>Q4_K_M</code> K-quants</td><td><code>Q4_K_M</code> and more</td><td>Not supported</td></tr>
+<tr><td>Other Qwen2, Qwen2.5 and Qwen1.5 models, and models made from them</td><td><code>Q4_0</code>, <code>Q8_0</code>, <code>F16</code>, <code>BF16</code>, <code>F32</code></td><td>Should work if it fits in GPU memory. Not tested yet.</td></tr>
+<tr><td>Llama, Qwen3, Gemma, Mistral, and any <code>Q4_K_M</code> file</td><td><code>Q4_K_M</code> and more</td><td>Not supported</td></tr>
 </tbody></table></div>
+<h3 class="sub" id="should-work">Models that should work</h3>
+<p>We have not run these 27 models. Pulse read the start of each file on 1 January 2027 and accepted its type, weight format and vocabulary. To try one, pass its Hugging Face name to <code>Pulse.load()</code>.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Models that should work"><table><thead><tr><th>Model</th><th>Hugging Face name</th><th>Download</th><th>GPU memory</th></tr></thead><tbody>
+<tr><td>Qwen2 0.5B</td><td><a href="https://huggingface.co/Qwen/Qwen2-0.5B-Instruct-GGUF" style="white-space:nowrap"><code>Qwen/Qwen2-0.5B-Instruct-GGUF</code></a></td><td>0.4 GB</td><td>0.5 GB</td></tr>
+<tr><td>Dolphin 3.0 0.5B</td><td><a href="https://huggingface.co/bartowski/Dolphin3.0-Qwen2.5-0.5B-GGUF" style="white-space:nowrap"><code>bartowski/Dolphin3.0-Qwen2.5-0.5B-GGUF</code></a></td><td>0.4 GB</td><td>0.5 GB</td></tr>
+<tr><td>Qwen1.5 0.5B Chat</td><td><a href="https://huggingface.co/Qwen/Qwen1.5-0.5B-Chat-GGUF" style="white-space:nowrap"><code>Qwen/Qwen1.5-0.5B-Chat-GGUF</code></a></td><td>0.4 GB</td><td>1.2 GB</td></tr>
+<tr><td>Qwen2.5 Coder 0.5B</td><td><a href="https://huggingface.co/Qwen/Qwen2.5-Coder-0.5B-Instruct-GGUF" style="white-space:nowrap"><code>Qwen/Qwen2.5-Coder-0.5B-Instruct-GGUF</code></a></td><td>0.4 GB</td><td>0.5 GB</td></tr>
+<tr><td>Qwen2.5 1.5B</td><td><a href="https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF" style="white-space:nowrap"><code>Qwen/Qwen2.5-1.5B-Instruct-GGUF</code></a></td><td>1.1 GB</td><td>1.3 GB</td></tr>
+<tr><td>Qwen2.5 Coder 1.5B</td><td><a href="https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF" style="white-space:nowrap"><code>Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF</code></a></td><td>1.1 GB</td><td>1.3 GB</td></tr>
+<tr><td>DeepSeek R1 Distill Qwen 1.5B</td><td><a href="https://huggingface.co/bartowski/DeepSeek-R1-Distill-Qwen-1.5B-GGUF" style="white-space:nowrap"><code>bartowski/DeepSeek-R1-Distill-Qwen-1.5B-GGUF</code></a></td><td>1.1 GB</td><td>1.3 GB</td></tr>
+<tr><td>DeepScaleR 1.5B</td><td><a href="https://huggingface.co/bartowski/agentica-org_DeepScaleR-1.5B-Preview-GGUF" style="white-space:nowrap"><code>bartowski/agentica-org_DeepScaleR-1.5B-Preview-GGUF</code></a></td><td>1.1 GB</td><td>1.3 GB</td></tr>
+<tr><td>Qwen1.5 1.8B Chat</td><td><a href="https://huggingface.co/Qwen/Qwen1.5-1.8B-Chat-GGUF" style="white-space:nowrap"><code>Qwen/Qwen1.5-1.8B-Chat-GGUF</code></a></td><td>1.1 GB</td><td>2.7 GB</td></tr>
+<tr><td>Qwen2.5 3B</td><td><a href="https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF" style="white-space:nowrap"><code>Qwen/Qwen2.5-3B-Instruct-GGUF</code></a></td><td>2.0 GB</td><td>2.3 GB</td></tr>
+<tr><td>Qwen2.5 Coder 3B</td><td><a href="https://huggingface.co/Qwen/Qwen2.5-Coder-3B-Instruct-GGUF" style="white-space:nowrap"><code>Qwen/Qwen2.5-Coder-3B-Instruct-GGUF</code></a></td><td>2.0 GB</td><td>2.3 GB</td></tr>
+<tr><td>SmallThinker 3B</td><td><a href="https://huggingface.co/bartowski/SmallThinker-3B-Preview-GGUF" style="white-space:nowrap"><code>bartowski/SmallThinker-3B-Preview-GGUF</code></a></td><td>2.0 GB</td><td>2.3 GB</td></tr>
+<tr><td>Qwen1.5 4B Chat</td><td><a href="https://huggingface.co/Qwen/Qwen1.5-4B-Chat-GGUF" style="white-space:nowrap"><code>Qwen/Qwen1.5-4B-Chat-GGUF</code></a></td><td>2.3 GB</td><td>5.7 GB</td></tr>
+<tr><td>Qwen2 7B</td><td><a href="https://huggingface.co/Qwen/Qwen2-7B-Instruct-GGUF" style="white-space:nowrap"><code>Qwen/Qwen2-7B-Instruct-GGUF</code></a></td><td>4.4 GB</td><td>5.0 GB</td></tr>
+<tr><td>Qwen2.5 7B</td><td><a href="https://huggingface.co/bartowski/Qwen2.5-7B-Instruct-GGUF" style="white-space:nowrap"><code>bartowski/Qwen2.5-7B-Instruct-GGUF</code></a></td><td>4.4 GB</td><td>5.0 GB</td></tr>
+<tr><td>Qwen2.5 Coder 7B</td><td><a href="https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct-GGUF" style="white-space:nowrap"><code>Qwen/Qwen2.5-Coder-7B-Instruct-GGUF</code></a></td><td>4.4 GB</td><td>4.9 GB</td></tr>
+<tr><td>Qwen2.5 Math 7B</td><td><a href="https://huggingface.co/bartowski/Qwen2.5-Math-7B-Instruct-GGUF" style="white-space:nowrap"><code>bartowski/Qwen2.5-Math-7B-Instruct-GGUF</code></a></td><td>4.4 GB</td><td>5.0 GB</td></tr>
+<tr><td>DeepSeek R1 Distill Qwen 7B</td><td><a href="https://huggingface.co/bartowski/DeepSeek-R1-Distill-Qwen-7B-GGUF" style="white-space:nowrap"><code>bartowski/DeepSeek-R1-Distill-Qwen-7B-GGUF</code></a></td><td>4.4 GB</td><td>5.0 GB</td></tr>
+<tr><td>OpenThinker 7B</td><td><a href="https://huggingface.co/bartowski/OpenThinker-7B-GGUF" style="white-space:nowrap"><code>bartowski/OpenThinker-7B-GGUF</code></a></td><td>4.4 GB</td><td>5.0 GB</td></tr>
+<tr><td>Marco-o1 7B</td><td><a href="https://huggingface.co/bartowski/Marco-o1-GGUF" style="white-space:nowrap"><code>bartowski/Marco-o1-GGUF</code></a></td><td>4.4 GB</td><td>5.0 GB</td></tr>
+<tr><td>AceReason Nemotron 7B</td><td><a href="https://huggingface.co/bartowski/nvidia_AceReason-Nemotron-7B-GGUF" style="white-space:nowrap"><code>bartowski/nvidia_AceReason-Nemotron-7B-GGUF</code></a></td><td>4.4 GB</td><td>5.0 GB</td></tr>
+<tr><td>OpenReasoning Nemotron 7B</td><td><a href="https://huggingface.co/bartowski/nvidia_OpenReasoning-Nemotron-7B-GGUF" style="white-space:nowrap"><code>bartowski/nvidia_OpenReasoning-Nemotron-7B-GGUF</code></a></td><td>4.4 GB</td><td>5.0 GB</td></tr>
+<tr><td>Qwen1.5 7B Chat</td><td><a href="https://huggingface.co/Qwen/Qwen1.5-7B-Chat-GGUF" style="white-space:nowrap"><code>Qwen/Qwen1.5-7B-Chat-GGUF</code></a></td><td>4.5 GB</td><td>8.8 GB</td></tr>
+<tr><td>Qwen2.5 14B</td><td><a href="https://huggingface.co/bartowski/Qwen2.5-14B-Instruct-GGUF" style="white-space:nowrap"><code>bartowski/Qwen2.5-14B-Instruct-GGUF</code></a></td><td>8.5 GB</td><td>10.2 GB</td></tr>
+<tr><td>Qwen2.5 Coder 14B</td><td><a href="https://huggingface.co/Qwen/Qwen2.5-Coder-14B-Instruct-GGUF" style="white-space:nowrap"><code>Qwen/Qwen2.5-Coder-14B-Instruct-GGUF</code></a></td><td>8.5 GB</td><td>10.2 GB</td></tr>
+<tr><td>DeepSeek R1 Distill Qwen 14B</td><td><a href="https://huggingface.co/bartowski/DeepSeek-R1-Distill-Qwen-14B-GGUF" style="white-space:nowrap"><code>bartowski/DeepSeek-R1-Distill-Qwen-14B-GGUF</code></a></td><td>8.5 GB</td><td>10.2 GB</td></tr>
+<tr><td>DeepCoder 14B</td><td><a href="https://huggingface.co/bartowski/agentica-org_DeepCoder-14B-Preview-GGUF" style="white-space:nowrap"><code>bartowski/agentica-org_DeepCoder-14B-Preview-GGUF</code></a></td><td>8.5 GB</td><td>10.2 GB</td></tr>
+</tbody></table></div>
+<p class="note">GPU memory is an estimate for a 4,096-token chat. The name matters: the same model from another uploader can use a weight format Pulse does not read. For example, bartowski’s <code>Q4_0</code> files of Qwen2.5 1.5B and 3B do not load, but Qwen’s own files pass the check. Some models, including Qwen2.5 3B, have licences that limit commercial use, so read the licence first.</p>
 <p class="note">Models are by the Qwen team at Alibaba Cloud and by DeepSeek, fetched from Hugging Face at a fixed revision. Some files are bartowski's GGUF conversions. Fonts: <a href="fonts/LICENSE-geist.txt">Geist</a>, SIL Open Font License, served from this site.</p></div></section>
 
 
