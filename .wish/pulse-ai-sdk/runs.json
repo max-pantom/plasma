@@ -1,0 +1,7 @@
+{
+  "title": "Pulse works with the Vercel AI SDK", "slug": "pulse-ai-sdk", "metric": "locked checks passing", "unit": "checks",
+  "lowerIsBetter": false, "baseline": 0, "final": 31, "lockSha": "348f32e37e1a4cbdc6f44a2d8677fb4715efe7da", "scale": "linear",
+  "status": "broken", "startedAt": "2027-01-01T10:25:00Z", "budget": "3 hours or 40 tries",
+  "rungs": [{ "label": "all", "value": 34 }],
+  "tries": [{ "n": 1, "idea": "LanguageModelV4 over the shared model store", "kind": "rethink", "before": 0, "after": 31, "equivalence": "PASS", "kept": true }]
+}
