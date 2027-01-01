@@ -28,6 +28,7 @@ interface Wasm {
   pulse_select: Call;
   pulse_position_offsets: Call;
   pulse_position: Call;
+  pulse_rebind_kv: Call;
   pulse_patch: Call;
   pulse_convert: Call;
   pulse_pack: Call;
@@ -93,6 +94,7 @@ interface Graph {
   logits: number;
   width: number;
   kv: number[];
+  kvCapacity: number;
   stride: number;
   lists: CommandList[];
   tokenizer: Tokenizer | null;
@@ -830,14 +832,18 @@ async function streamModel(wasm: Wasm, io: MemoryIO, gpu: Capillary, options: St
       const bindings = io.words(handles, nbuf * 2);
       const sizes = io.words(hdr + 28, nbuf);
       const rows = io.words(weights, count * 7);
+      const kvStride = sizes[13] / context;
+      const kvCap = Math.min(context, INITIAL_KV_TOKENS);
+      const kvInitBytes = kvCap * kvStride;
       const shards: { type: number; offset: number; bytes: number; data: number; scales: number }[] = [];
       gpu.device.pushErrorScope("out-of-memory");
       gpu.device.pushErrorScope("validation");
       let graph: Graph;
       try {
         for (let i = 0; i < nbuf; i++) {
-          bindings[i * 2] = gpu.alloc(sizes[i]);
-          bindings[i * 2 + 1] = sizes[i];
+          const bytes = i >= 13 ? kvInitBytes : sizes[i];
+          bindings[i * 2] = gpu.alloc(bytes);
+          bindings[i * 2 + 1] = bytes;
         }
         const tiles = gpu.alloc(Math.ceil(vocab / 1024) * 32 * 8);
         const selected = gpu.alloc(32 * 8);
@@ -854,7 +860,8 @@ async function streamModel(wasm: Wasm, io: MemoryIO, gpu: Capillary, options: St
           ids: bindings[0], logits: bindings[24], width: sizes[1] / (batch * 4),
           // pulse.B_CACHE = 13, followed by K then V for each layer.
           kv: Array.from({ length: layers * 2 }, (_, i) => bindings[2 * (13 + i)]),
-          stride: sizes[13] / context,
+          kvCapacity: kvCap,
+          stride: kvStride,
           lists: [],
         } as unknown as Graph;
       } finally {
@@ -1215,6 +1222,24 @@ export interface EngineInfo {
   prefillPath: string;
   contextLength: number;
   prefillBatchSize: number;
+  kvCapacity: number;
+  kvBytes: number;
+  f16Kv: boolean;
+}
+
+const INITIAL_KV_TOKENS = 128;
+
+function kvCapacityFor(tokens: number, context: number): number {
+  let cap = Math.min(context, INITIAL_KV_TOKENS);
+  while (cap < tokens && cap < context) cap = Math.min(context, cap * 2);
+  return cap;
+}
+
+class KvGrowthError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "KvGrowthError";
+  }
 }
 
 export interface Engine {
@@ -1260,6 +1285,65 @@ function makeEngine(
   const prefix = new Uint32Array(context);
   let valid = 0;
   lost.then(() => { valid = 0; });
+
+  async function ensureKv(needed: number, preserve = valid): Promise<void> {
+    if (needed <= graph.kvCapacity) return;
+    gpu.ready();
+    const target = kvCapacityFor(needed, context);
+    const newBytes = target * graph.stride;
+    const newHandles: number[] = [];
+    gpu.device.pushErrorScope("out-of-memory");
+    gpu.device.pushErrorScope("validation");
+    let allocErr: unknown;
+    try {
+      for (let i = 0; i < graph.kv.length; i++) newHandles.push(gpu.alloc(newBytes));
+    } catch (error) {
+      allocErr = error;
+    } finally {
+      const validation = await gpu.device.popErrorScope();
+      const oom = await gpu.device.popErrorScope();
+      if (allocErr || oom || validation) {
+        for (const h of newHandles) if (!gpu.error) gpu.free(h);
+        const detail = oom
+          ? "out of GPU memory"
+          : validation
+            ? validation.message
+            : allocErr instanceof Error
+              ? allocErr.message
+              : String(allocErr);
+        throw new KvGrowthError(
+          `Pulse: failed to grow KV cache from ${graph.kvCapacity} to ${target} tokens (${detail}); current chat remains usable at ${graph.kvCapacity} tokens`,
+        );
+      }
+    }
+    const copyBytes = Math.min(preserve, graph.kvCapacity) * graph.stride;
+    if (copyBytes > 0) {
+      const encoder = gpu.device.createCommandEncoder();
+      for (let i = 0; i < newHandles.length; i++) {
+        encoder.copyBufferToBuffer(
+          gpu.range(graph.kv[i], 0, copyBytes), 0,
+          gpu.range(newHandles[i], 0, copyBytes), 0,
+          copyBytes,
+        );
+      }
+      gpu.submit(encoder);
+    }
+    const kvPtr = io.alloc(newHandles.length * 4);
+    try {
+      io.words(kvPtr, newHandles.length).set(newHandles);
+      for (const list of lists) {
+        if (wasm.pulse_rebind_kv(list.ptr, list.words, kvPtr, newHandles.length, newBytes) !== graph.kv.length) {
+          throw Error("Pulse failed to rebind KV cache handles");
+        }
+      }
+    } finally {
+      io.free(kvPtr, newHandles.length * 4);
+    }
+    const oldHandles = graph.kv.slice();
+    for (let i = 0; i < newHandles.length; i++) graph.kv[i] = newHandles[i];
+    graph.kvCapacity = target;
+    for (const h of oldHandles) gpu.free(h);
+  }
 
   async function prepare(prompt: Uint32Array): Promise<number> {
     const memory = Math.min(prompt.length - 1, common(prefix.subarray(0, valid), prompt));
@@ -1360,6 +1444,8 @@ function makeEngine(
         attentionSubgroups: Boolean(subgroup & ATTENTION),
         f16Activations: f16Act, subgroupMatrix: smActive, prefillPath,
         contextLength: context, prefillBatchSize: batch,
+        kvCapacity: graph.kvCapacity, kvBytes: graph.kvCapacity * graph.stride * graph.kv.length,
+        f16Kv: false,
       };
     },
     async kvSaved() { await disk?.done(); },
@@ -1376,9 +1462,10 @@ function makeEngine(
         throw RangeError("Pulse prefill activation trace requires one batch");
       busy = true;
       const track = reuse && reuseKv && !trace && !decodeLast;
-      if (!track) valid = 0;
       let traceBuffer: number | undefined, tracePtr: number | undefined, traceBytes: number;
       try {
+        await ensureKv(promptIds.length, track ? valid : 0);
+        if (!track) valid = 0;
         if (track) promptIds = promptIds.slice();
         let capture: Checkpoint[] | undefined;
         if (trace) {
@@ -1416,7 +1503,7 @@ function makeEngine(
           })),
         };
       } catch (error) {
-        valid = 0;
+        if (!(error instanceof KvGrowthError)) valid = 0;
         throw error;
       } finally {
         if (traceBuffer && !gpu.error) gpu.free(traceBuffer);
@@ -1469,9 +1556,12 @@ function makeEngine(
         if (!signal?.aborted && maxTokens > 0) {
           // Snapshot caller-owned ids before yielding or invoking callbacks.
           prompt = prompt.slice();
-          if (reuseKv) reusedTokens = await prepare(prompt);
-          else { valid = 0; prefix.set(prompt); }
-          ready = await prefill(prompt, signal, mode, k, undefined, batch, reusedTokens, true);
+          await ensureKv(prompt.length, reuseKv ? valid : 0);
+          if (!signal?.aborted) {
+            if (reuseKv) reusedTokens = await prepare(prompt);
+            else { valid = 0; prefix.set(prompt); }
+            ready = await prefill(prompt, signal, mode, k, undefined, batch, reusedTokens, true);
+          }
         }
         const prefillMs = ready ? performance.now() - prefillStart : 0;
         if (signal?.aborted) finishReason = "abort";
@@ -1502,10 +1592,16 @@ function makeEngine(
           onToken?.({ id, text: chunk });
           if (signal?.aborted) { finishReason = "abort"; break; }
           if (n === maxTokens) break;
+          if (!queued && prompt.length + n > graph.kvCapacity) {
+            await ensureKv(prompt.length + n, valid);
+            if (signal?.aborted) { finishReason = "abort"; break; }
+          }
           views();
           inputView[0] = id;
           const current = queued ?? step(n, 0, false);
-          queued = greedy && n + 1 < maxTokens ? step(n + 1, current.slot ^ 1, true) : undefined;
+          queued = greedy && n + 1 < maxTokens && prompt.length + n + 1 <= graph.kvCapacity
+            ? step(n + 1, current.slot ^ 1, true)
+            : undefined;
           await current.done;
           // The speculative next step may consume a stop token. Only claim
           // this confirmed input, never the last emitted but unfed token.
@@ -1523,7 +1619,7 @@ function makeEngine(
           },
         };
       } catch (error) {
-        valid = 0;
+        if (!(error instanceof KvGrowthError)) valid = 0;
         throw error;
       } finally {
         // After a stop or abort the queued step has no use. Its KV entries are

@@ -69,7 +69,8 @@ async function checkTied({ fileBytes, standaloneBytes }) {
   const [more] = await listSavedModels();
   assert(more.bytes > part.bytes && !more.complete, "cut discarded saved chunks");
   const resumed = await probe(modelUrl, { cacheWeights: true });
-  assert(resumed.gpuBytes === estimate.gpuBytes && resumed.requests.length === 1 &&
+  const kvSavedAtStart = (512 - 128) * 24 * 2 * 512;
+  assert(resumed.gpuBytes === estimate.gpuBytes - kvSavedAtStart && resumed.requests.length === 1 &&
     resumed.requests[0].range.startsWith("bytes=" + (150590816 + more.bytes - 6029312) + "-"),
     "resume or GPU estimate mismatch " + JSON.stringify([estimate, resumed.gpuBytes, resumed.requests]));
   assert((await listSavedModels())[0].complete, "resume did not commit");

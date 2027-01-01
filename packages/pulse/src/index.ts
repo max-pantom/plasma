@@ -57,7 +57,7 @@ interface Job {
   onToken?: (token: { id: number; text: string }) => void;
 }
 
-function connectWorker(worker: Worker) {
+function connectWorker(worker: Worker, onInfo?: (info: ReturnType<Backend["info"]>) => void) {
   const pending = new Map<number, Job>();
   let counter = 0, dead: Error | null = null;
   let loseLost: (error: Error) => void;
@@ -69,6 +69,7 @@ function connectWorker(worker: Worker) {
   };
   worker.addEventListener("message", ({ data }: MessageEvent<FromWorker>) => {
     if (data.type === "lost") return loseLost(revive(data.error));
+    if (data.type === "info") return void onInfo?.(data.value);
     const job = pending.get(data.id);
     if (!job) return;
     if (data.type === "progress") job.onProgress?.(data.value);
@@ -96,9 +97,10 @@ function connectWorker(worker: Worker) {
 
 async function startWorker(request: true | Worker, spec: ModelSpec, assets: ResolvedAssets, { signal, onProgress, f16Activations, subgroupMatrix }: StartOptions): Promise<Backend> {
   const worker = request instanceof Worker ? request : new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
-  const link = connectWorker(worker);
+  let info!: ReturnType<Backend["info"]>;
+  const link = connectWorker(worker, (next) => { info = next; });
   try {
-    const info = await link.call<ReturnType<Backend["info"]>>("load", {
+    info = await link.call<ReturnType<Backend["info"]>>("load", {
       kernels: assets.kernels ?? null,
       options: {
         wasmUrl: assets.wasm, tokenizerUrl: assets.tokenizer, modelUrl: spec.url,

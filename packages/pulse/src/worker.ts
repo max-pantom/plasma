@@ -31,6 +31,7 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
         ...data.options, signal: controller.signal,
         onToken: (token) => send({ id, type: "token", value: token }),
       });
+      send({ type: "info", value: engine!.info() });
       send({ id, type: "result", value });
     }
   } catch (error) {
