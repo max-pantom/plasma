@@ -10,6 +10,7 @@
   ],
   "exclude": [
     "packages/pulse/test/types.check.ts",
-    "packages/pulse/test/ai-sdk.check.ts"
+    "packages/pulse/test/ai-sdk.check.ts",
+    "packages/pulse/test/turns.test.ts"
   ]
 }

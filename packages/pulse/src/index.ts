@@ -5,6 +5,7 @@ import type { ModelSpec } from "./models.ts";
 import { formatPulseError } from "./hf.ts";
 import { packageAssets } from "./urls.ts";
 import { withKernels } from "./assets.ts";
+import { joinLine, lineLength, sharedModels, unlessAborted } from "./turns.ts";
 import type { Backend, EngineProgress, FromWorker, WorkerError } from "./protocol.ts";
 import type {
   Assets, Chat, ChatOptions, CheckOptions, CheckResult, GenerateOptions, GenerateResult, LoadOptions, Message, ModelInfo, ModelSource,
@@ -180,22 +181,35 @@ function sampling(...sources: (Sampling | undefined)[]): Sampling {
   return out;
 }
 
+const NOTHING = { reusedTokens: 0, promptTokens: 0, newTokens: 0, tokenizeMs: 0, prefillMs: 0, ttftMs: 0, decodeMs: 0, decodeTokensPerSec: 0 };
 const isContextError = (error: unknown) => error instanceof RangeError && /context limit/i.test(error.message);
 
 // ---- the loaded model ---------------------------------------------------------------------------------------------
 
 function makeModel(backend: Backend, spec: ModelSpec): PulseModel {
-  let busy = false, disposed = false, current: Stream | null = null;
+  let disposed = false, shared = false, current: Stream | null = null;
+  let lose!: () => void;
+  const gone = new Promise<void>((resolve) => { lose = resolve; });
 
   // `build` returns the messages to send. After a context-limit error `shrink` may drop old messages and return true to retry.
-  function generate(build: () => Message[], options: GenerateOptions, shrink?: () => boolean): Stream {
+  // With `wait`, a request made while another is running waits its turn; without it that is an error.
+  function generate(build: () => Message[], options: GenerateOptions, shrink?: () => boolean, wait = shared): Stream {
     if (disposed) throw new Error("Pulse was disposed");
-    if (busy) throw new Error("Pulse is already generating. Wait for the current stream or chat.send() to finish, or abort it.");
-    busy = true;
-    let stream: Stream;
+    if (!wait && lineLength(ai)) throw new Error("Pulse is already generating. Wait for the current stream or chat.send() to finish, or abort it.");
+    const place = joinLine(ai);
+    let stream: Stream | undefined;
     try {
       stream = startStream((signal, onPiece) => (async () => {
         try {
+          if (place.mustWait) {
+            try {
+              await unlessAborted(Promise.race([place.ahead, gone]), signal);
+            } catch {
+              return { text: "", finishReason: "abort" as const, stats: { ...NOTHING } }; // stopped before its turn
+            }
+            if (disposed) throw new Error("Pulse was disposed");
+            current = stream!;
+          }
           for (;;) {
             try {
               const r = await backend.generate({ messages: build(), ...sampling(options), signal, onToken: ({ text }) => onPiece(text) });
@@ -206,15 +220,15 @@ function makeModel(backend: Backend, spec: ModelSpec): PulseModel {
             }
           }
         } finally {
-          busy = false;
-          current = null;
+          place.leave();
+          if (current === stream) current = null;
         }
       })(), options?.signal);
     } catch (error) {
-      busy = false;
+      place.leave();
       throw error;
     }
-    current = stream;
+    if (!place.mustWait) current = stream;
     return stream;
   }
 
@@ -232,11 +246,13 @@ function makeModel(backend: Backend, spec: ModelSpec): PulseModel {
       return ai.stream(prompt, options).result;
     },
     chat({ system, messages, ...defaults }: ChatOptions = {}): Chat {
+      let pending = false; // one chat answers one message at a time, shared model or not
       const history = messages?.length ? toMessages(messages) : [];
       if (history[0]?.role === "system") system ??= history.shift()!.content;
       const all = (): Message[] => [...(system ? [{ role: "system", content: system } as const] : []), ...history];
       function send(text: string, options: Omit<GenerateOptions, "system"> = {}): Stream {
         if (typeof text !== "string" || !text) throw new TypeError("Pulse: chat.send needs a non-empty string");
+        if (pending) throw new Error("Pulse is already generating. Wait for the current stream or chat.send() to finish, or abort it.");
         const user: Message = { role: "user", content: text };
         const before = history.length;
         history.push(user);
@@ -249,17 +265,20 @@ function makeModel(backend: Backend, spec: ModelSpec): PulseModel {
         let stream: Stream;
         try {
           stream = generate(all, { ...defaults, ...options }, shrink);
+          pending = true;
         } catch (error) {
           history.length = before;
           throw error;
         }
         const result = stream.result.then(
           (r) => {
+            pending = false;
             if (r.text || r.finishReason !== "abort") history.push({ role: "assistant", content: r.text });
             else history.pop();
             return r;
           },
           (error) => {
+            pending = false;
             const at = history.indexOf(user);
             if (at >= 0) history.splice(at);
             throw error;
@@ -273,7 +292,7 @@ function makeModel(backend: Backend, spec: ModelSpec): PulseModel {
         send,
         stream: send,
         reset() {
-          if (busy) throw new Error("Pulse is generating; abort the stream before reset()");
+          if (pending || (!shared && lineLength(ai))) throw new Error("Pulse is generating; abort the stream before reset()");
           history.length = 0;
         },
       };
@@ -281,11 +300,16 @@ function makeModel(backend: Backend, spec: ModelSpec): PulseModel {
     dispose() {
       if (disposed) return;
       disposed = true;
+      lose();
       current?.abort();
       backend.unload();
     },
   };
   (ai as PulseModel).unload = ai.dispose;
+  sharedModels.set(ai as PulseModel, {
+    share() { shared = true; },
+    wait: (messages, options) => generate(() => messages, options, undefined, true),
+  });
   return ai as PulseModel;
 }
 

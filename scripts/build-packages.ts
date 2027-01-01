@@ -16,7 +16,7 @@ const copy = (from: string, to: string) => { mkdirSync(dirname(to), { recursive:
 const config = ts.parseJsonConfigFileContent(ts.readConfigFile(at("tsconfig.json"), ts.sys.readFile).config, ts.sys, root);
 
 // No public type mentions these, and the engine has no published types.
-const PRIVATE = new Set(["assets.ts", "hf.ts", "protocol.ts", "urls.ts", "vocabularies.ts", "worker.ts"]);
+const PRIVATE = new Set(["assets.ts", "hf.ts", "protocol.ts", "turns.ts", "urls.ts", "vocabularies.ts", "worker.ts"]);
 
 // Type-checks src/*.ts of one package and writes the .js and .d.ts into its dist. Sources import the engine where it is in the
 // repository ("../../../pulse-wasm/js/pulse.ts"); in the package it sits in ./engine.

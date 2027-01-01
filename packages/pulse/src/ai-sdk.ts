@@ -8,6 +8,7 @@ import type {
 import { createModel } from "./chat.ts";
 import type { ModelOptions, ModelStore } from "./chat.ts";
 import { DEFAULT_MODEL } from "./models.ts";
+import { joinLine, sharedModels, unlessAborted } from "./turns.ts";
 import type { GenerateOptions, GenerateResult, Message, ModelSource, PulseModel, Stream } from "./types.ts";
 
 /** How to load the model. Ignored when pulse() is given a model that is already loaded. */
@@ -42,20 +43,23 @@ export function pulse(model: ModelSource | PulseModel = DEFAULT_MODEL, options: 
     throw error ?? new DOMException("Pulse load aborted", "AbortError");
   }
 
-  // Loads the model, waits for this request's turn and starts generating.
+  // Loads the model and starts generating, after the requests ahead of this one.
   async function start(call: LanguageModelV4CallOptions): Promise<{ stream: Stream; warnings: SharedV4Warning[] }> {
     const messages = toMessages(call.prompt);
     const { abortSignal: signal } = call;
     signal?.throwIfAborted();
     const ai = await unlessAborted(load(), signal);
-    const done = await turn(ai, signal);
+    const shared = sharedModels.get(ai);
+    if (shared) return { stream: shared.wait(messages, settings(call)), warnings: warningsFor(call) };
+    // Something else with the shape of a PulseModel, such as a wrapper around one: take turns out here.
+    const place = joinLine(ai);
     try {
-      signal?.throwIfAborted();
+      await unlessAborted(place.ahead, signal);
       const stream = ai.stream(messages, settings(call));
-      stream.result.then(done, done);
+      stream.result.then(place.leave, place.leave);
       return { stream, warnings: warningsFor(call) };
     } catch (error) {
-      done();
+      place.leave();
       throw error;
     }
   }
@@ -111,37 +115,6 @@ export function pulse(model: ModelSource | PulseModel = DEFAULT_MODEL, options: 
       };
     },
   };
-}
-
-// ---- one request at a time --------------------------------------------------------------------------------------------
-// The engine answers one request at a time, so requests for one loaded model take turns.
-
-const turns = new WeakMap<PulseModel, Promise<unknown>>();
-
-/** Waits for the requests ahead and returns the function that gives the turn away. */
-async function turn(ai: PulseModel, signal: AbortSignal | undefined): Promise<() => void> {
-  const ahead = turns.get(ai) ?? Promise.resolve();
-  let done!: () => void;
-  const mine = new Promise<void>((resolve) => { done = resolve; });
-  turns.set(ai, ahead.then(() => mine));
-  try {
-    await unlessAborted(ahead, signal);
-  } catch (error) {
-    done();
-    throw error;
-  }
-  return done;
-}
-
-/** The promise, unless the signal fires first. The work behind the promise carries on. */
-function unlessAborted<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-  if (!signal) return promise;
-  return new Promise<T>((resolve, reject) => {
-    const abort = () => reject(signal.reason);
-    if (signal.aborted) abort();
-    else signal.addEventListener("abort", abort, { once: true });
-    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
-  });
 }
 
 // ---- translating --------------------------------------------------------------------------------------------------------
