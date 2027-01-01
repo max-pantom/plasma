@@ -34,7 +34,7 @@ Machine: base M4 Mac mini, 16 GB unified memory, macOS. As of 2026-12-26 Blood i
 - Also build a hello-world WASM module and call it from Node, to prove the WASM toolchain works on the Mac.
 - **Exit:** splits match, or every difference is listed with a plan (for example a hand-written scanner for that pattern). WASM module builds and runs.
 
-**Build 1b:** see `BUILD-PROMPT-STEP-1.md`.
+**Build 1b:** see `docs/archive/BUILD-PROMPT-STEP-1.md`.
 
 **Exit criteria for step 1:**
 - Byte-identical token IDs versus the reference on the whole fixed corpus, for GPT-2 (tiktoken and `tokenizer.json`), a Llama 3 style tokenizer and a Qwen style tokenizer.
@@ -51,7 +51,7 @@ Machine: base M4 Mac mini, 16 GB unified memory, macOS. As of 2026-12-26 Blood i
 
 ## Step 2 — Browser inference engine (Pulse + Vein)
 
-Build prompt: `BUILD-PROMPT-STEP-2.md`. Uses Cell's WASM tokenizer (`plasma-tok-wasm`). Not started.
+Build prompt: `docs/archive/BUILD-PROMPT-STEP-2.md`. Uses Cell's WASM tokenizer (`plasma-tok-wasm`). Not started.
 
 **Goal:** run an existing ~0.5–1B open model, 4-bit, in the browser with Blood compiled to WASM driving WebGPU kernels, and race WebLLM and Transformers.js.
 
