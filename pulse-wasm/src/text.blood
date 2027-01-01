@@ -30,6 +30,8 @@ pub fn pack(src: [u8], mut hdr: [u64], mut b8: [u8], mut b32: [u32], mut b64: [u
             else { eos }
         sizes[4] = eot
         sizes[5] = eos
+        // Which default system prompt the model's own chat template uses; pulse_chat takes this number back.
+        sizes[8] = if pulse.gguf_chat_template(src).contains(pulse_text.SMOLLM_DEFAULT_SYSTEM) { 1 } else { 0 }
         sizes[6] = tok.vocab.arena.len().to_u32()
         sizes[7] = tok.vocab.tstart.len().to_u32()
         if sizes[5] == TEXT_ERROR { fail plasma_tok.LoadError { msg: "Pulse vocabulary is missing an end-of-turn / EOS token" } }
@@ -59,7 +61,7 @@ struct Turn {
 }
 
 @export("pulse_chat")
-pub fn chat(hdr: [u64], b8: [u8], b32: [u32], b64: [u64], json: [u8], mut out: [u32], mut err: [u8]) -> u32 {
+pub fn chat(hdr: [u64], b8: [u8], b32: [u32], b64: [u64], system: u32, json: [u8], mut out: [u32], mut err: [u8]) -> u32 {
     try {
         let t = plasma_tok.Tok.from_parts_with(hdr, b8, b32, b64, true)?
         let src = std.text.from_utf8_slice(json)?
@@ -68,7 +70,8 @@ pub fn chat(hdr: [u64], b8: [u8], b32: [u32], b64: [u64], json: [u8], mut out: [
         for i in 0..turns.len() {
             messages.push(pulse_text.Message { role: pulse_text.Role.from_str(turns[i].role)?, content: turns[i].content.clone() })
         }
-        let ids = pulse_text.render_chat_auto(t, messages.view_of(), true)?
+        let prompt = if system == 1 { pulse_text.SMOLLM_DEFAULT_SYSTEM } else { pulse_text.QWEN25_DEFAULT_SYSTEM }
+        let ids = pulse_text.render_chat_with_system(t, prompt, messages.view_of(), true)?
         if ids.len() <= out.len() {
             for i in 0..ids.len() { out[i] = ids[i] }
         }

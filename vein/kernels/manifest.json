@@ -1667,5 +1667,73 @@
         "type": "u32"
       }
     ]
+  },
+  {
+    "id": 35,
+    "name": "rope_cache_adjacent",
+    "file": "rope_cache_adjacent.wgsl",
+    "entry": "main",
+    "bindings": [
+      {
+        "name": "q",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "k",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "v",
+        "access": "read",
+        "type": "f32"
+      },
+      {
+        "name": "cache_k",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "cache_v",
+        "access": "read_write",
+        "type": "f32"
+      },
+      {
+        "name": "p",
+        "access": "uniform",
+        "type": "Params"
+      }
+    ],
+    "params": [
+      {
+        "name": "q_heads",
+        "type": "u32"
+      },
+      {
+        "name": "kv_heads",
+        "type": "u32"
+      },
+      {
+        "name": "head_dim",
+        "type": "u32"
+      },
+      {
+        "name": "rotary_dim",
+        "type": "u32"
+      },
+      {
+        "name": "position",
+        "type": "u32"
+      },
+      {
+        "name": "tokens",
+        "type": "u32"
+      },
+      {
+        "name": "theta",
+        "type": "f32"
+      }
+    ]
   }
 ]

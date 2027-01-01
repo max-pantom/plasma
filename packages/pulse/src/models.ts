@@ -1,6 +1,6 @@
 // Models that resolve by short name. Every URL is pinned to a Hugging Face revision.
 // A model is listed here only after it has been loaded and run with Pulse: Qwen2.5-0.5B-Instruct is the only one so far.
-// Any other qwen2 GGUF (Q4_0, Q8_0, F16, BF16, F32) can be loaded via hf:owner/repo, URL, or a local File.
+// Any other qwen2 or llama GGUF (Q4_0, Q8_0, F16, BF16, F32) can be loaded via hf:owner/repo, URL, or a local File.
 import { authHeaders, parseHfRef, resolveHfModel } from "./hf.ts";
 import type { CheckOptions, ModelInfo, ModelSource } from "./types.ts";
 

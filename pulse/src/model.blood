@@ -31,6 +31,8 @@ pub struct Hparams {
     pub context_length: u64
     pub n_vocab: u64
     pub rope_base: f32
+    /// RoPE rotates adjacent elements (2i, 2i + 1), as llama.cpp stores `llama` weights; otherwise (i, i + head_dim / 2).
+    pub rope_adjacent: bool
     pub rms_eps: f32
 }
 
@@ -73,7 +75,7 @@ pub struct LayerTensors {
     pub ffn_down: u64
 }
 
-/// A parsed Qwen2 GGUF header.
+/// A parsed Qwen2 or Llama GGUF header.
 pub struct Gguf {
     pub hp: Hparams
     pub tok: TokenizerMeta
@@ -141,6 +143,16 @@ fn need_f(m: Meta, key: str) -> f32 fails { PulseError } {
 
 fn str_or_empty(m: Meta, key: str) -> str {
     m.s.lookup(key) ?? ""
+}
+
+/// The chat template in a GGUF header prefix, or "" when there is none or the prefix is not a readable GGUF header.
+pub fn gguf_chat_template(prefix: [u8]) -> str {
+    let info: gguf.Info = gguf.inspect(prefix, 0)
+    let it: gguf.KvIter = gguf.KvIter.new(info)
+    while it.next(prefix) is .Some(e) {
+        if e.key.to_str(prefix) is .Some(k) && k == "tokenizer.chat_template" { return e.to_str(prefix) ?? "" }
+    }
+    ""
 }
 
 /// The `key` string array (tokenizer.ggml.tokens, tokenizer.ggml.merges) as byte strings.
@@ -227,21 +239,27 @@ priv fn parse_model(prefix: [u8], file_size: u64, tied_output: bool, packed: boo
     }
     let m: Meta = collect_meta(prefix, info)?
     let arch: str = str_or_empty(m, "general.architecture")
-    if arch != "qwen2" { fail bad("GGUF: unsupported architecture \"$arch\" (only qwen2)") }
-    let n_embd: u64 = need_u(m, "qwen2.embedding_length", MAX_EMBD)?
-    let n_layers: u64 = need_u(m, "qwen2.block_count", MAX_LAYERS)?
-    let n_ff: u64 = need_u(m, "qwen2.feed_forward_length", MAX_EMBD * 16)?
-    let n_heads: u64 = need_u(m, "qwen2.attention.head_count", MAX_EMBD)?
-    let n_kv: u64 = need_u(m, "qwen2.attention.head_count_kv", MAX_EMBD)?
-    let ctx: u64 = need_u(m, "qwen2.context_length", MAX_CONTEXT)?
+    if arch != "qwen2" && arch != "llama" { fail bad("GGUF: unsupported architecture \"$arch\" (only qwen2 and llama)") }
+    let llama: bool = arch == "llama"
+    let n_embd: u64 = need_u(m, "$arch.embedding_length", MAX_EMBD)?
+    let n_layers: u64 = need_u(m, "$arch.block_count", MAX_LAYERS)?
+    let n_ff: u64 = need_u(m, "$arch.feed_forward_length", MAX_EMBD * 16)?
+    let n_heads: u64 = need_u(m, "$arch.attention.head_count", MAX_EMBD)?
+    let n_kv: u64 = need_u(m, "$arch.attention.head_count_kv", MAX_EMBD)?
+    let ctx: u64 = need_u(m, "$arch.context_length", MAX_CONTEXT)?
     if n_embd % n_heads != 0 { fail bad("GGUF: embedding length $n_embd is not divisible by $n_heads heads") }
     let head_dim: u64 = n_embd / n_heads
     if head_dim % 2 != 0 { fail bad("GGUF: head dimension $head_dim must be even for RoPE") }
     if n_heads % n_kv != 0 { fail bad("GGUF: $n_heads heads are not divisible by $n_kv key/value heads") }
-    if m.u.lookup("qwen2.rope.dimension_count") is .Some(d) {
+    for key in ["$arch.attention.key_length", "$arch.attention.value_length"] {
+        if m.u.lookup(key.clone()) is .Some(d) {
+            if d != head_dim { fail bad("GGUF: $key = $d differs from the head dimension $head_dim, which is unsupported") }
+        }
+    }
+    if m.u.lookup("$arch.rope.dimension_count") is .Some(d) {
         if d != head_dim { fail bad("GGUF: partial RoPE (dimension_count $d, head_dim $head_dim) is unsupported") }
     }
-    let scaling: str = str_or_empty(m, "qwen2.rope.scaling.type")
+    let scaling: str = str_or_empty(m, "$arch.rope.scaling.type")
     if scaling != "" && scaling != "none" { fail bad("GGUF: RoPE scaling \"$scaling\" is unsupported") }
 
     let ts: Vec<TensorDesc> = collect_tensors(prefix, info, packed)?
@@ -274,11 +292,11 @@ priv fn parse_model(prefix: [u8], file_size: u64, tied_output: bool, packed: boo
         layers.push(LayerTensors {
             attn_norm: expect_tensor(ts, by_name, mut used, "${p}attn_norm.weight", n_embd, 1, 1)?,
             q: expect_tensor(ts, by_name, mut used, "${p}attn_q.weight", n_embd, n_embd, 2)?,
-            q_bias: expect_tensor(ts, by_name, mut used, "${p}attn_q.bias", n_embd, 1, 1)?,
+            q_bias: if llama { NO_TENSOR } else { expect_tensor(ts, by_name, mut used, "${p}attn_q.bias", n_embd, 1, 1)? },
             k: expect_tensor(ts, by_name, mut used, "${p}attn_k.weight", n_embd, kv_dim, 2)?,
-            k_bias: expect_tensor(ts, by_name, mut used, "${p}attn_k.bias", kv_dim, 1, 1)?,
+            k_bias: if llama { NO_TENSOR } else { expect_tensor(ts, by_name, mut used, "${p}attn_k.bias", kv_dim, 1, 1)? },
             v: expect_tensor(ts, by_name, mut used, "${p}attn_v.weight", n_embd, kv_dim, 2)?,
-            v_bias: expect_tensor(ts, by_name, mut used, "${p}attn_v.bias", kv_dim, 1, 1)?,
+            v_bias: if llama { NO_TENSOR } else { expect_tensor(ts, by_name, mut used, "${p}attn_v.bias", kv_dim, 1, 1)? },
             attn_out: expect_tensor(ts, by_name, mut used, "${p}attn_output.weight", n_embd, n_embd, 2)?,
             ffn_norm: expect_tensor(ts, by_name, mut used, "${p}ffn_norm.weight", n_embd, 1, 1)?,
             ffn_gate: expect_tensor(ts, by_name, mut used, "${p}ffn_gate.weight", n_embd, n_ff, 2)?,
@@ -287,7 +305,7 @@ priv fn parse_model(prefix: [u8], file_size: u64, tied_output: bool, packed: boo
         })
     }
     for i in 0..ts.len() {
-        if !used[i] { fail bad("GGUF: unexpected tensor ${ts[i].name} (this is not a plain Qwen2 model)") }
+        if !used[i] { fail bad("GGUF: unexpected tensor ${ts[i].name} (this is not a plain $arch model)") }
     }
 
     let tok: TokenizerMeta = TokenizerMeta {
@@ -311,8 +329,9 @@ priv fn parse_model(prefix: [u8], file_size: u64, tied_output: bool, packed: boo
         head_dim,
         context_length: ctx,
         n_vocab,
-        rope_base: need_f(m, "qwen2.rope.freq_base")?,
-        rms_eps: need_f(m, "qwen2.attention.layer_norm_rms_epsilon")?,
+        rope_base: need_f(m, "$arch.rope.freq_base")?,
+        rope_adjacent: llama,
+        rms_eps: need_f(m, "$arch.attention.layer_norm_rms_epsilon")?,
     }
     .Some(Gguf { hp, tok, tensors: ts, token_embd: embd, output, output_norm: out_norm, layers, data_offset: info.data_offset })
 }
