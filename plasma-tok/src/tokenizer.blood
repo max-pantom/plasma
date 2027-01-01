@@ -308,7 +308,8 @@ pub fn Tok.encode_into(t: Tok, d: [u8], o: Options, mut out: Vec<u32>, mut s: Sc
         let ok: u64 = valid_prefix(rest)
         if ok > 0 { encode_text(t, rest[0..ok], o.special, mut out, mut s)? }
         if ok >= rest.len() { break () }
-        out.push(t.vocab.byte_id[rest[ok].to_u64()])
+        let bad: u32 = t.vocab.byte_id[rest[ok].to_u64()]
+        if bad != 4294967295 { out.push(bad) }
         at += ok + 1
     }
     if s.err.len() > 0 {
