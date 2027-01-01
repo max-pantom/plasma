@@ -261,7 +261,7 @@ dialog::backdrop { background: #000c; }
 .iso polygon.ghost { fill: color-mix(in srgb, currentColor 5%, transparent); }
 .iso .ghost { stroke-dasharray: 3 3; }
 .iso.stack .e, .iso.core-mark .e { stroke-width: 0.75; }
-.iso .rung { stroke-width: 0.5; opacity: 0.3; }
+.iso .rung { opacity: 0.3; }
 .iso .outline { transition: opacity 400ms var(--ease); }
 .iso.full .outline { opacity: 0; }
 .iso .plate { opacity: 0; transform: translateY(-14px); transition: opacity 240ms var(--ease), transform 360ms var(--ease); }

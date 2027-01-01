@@ -8,8 +8,9 @@ export type Draw = (state: State, view: ReturnType<typeof stageView>) => void;
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
 /** An element with properties and children. Text children become text nodes, never HTML. */
-export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]) {
-  const el = Object.assign(document.createElement(tag), props);
+export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  Object.assign(el, props);
   el.append(...children);
   return el;
 }

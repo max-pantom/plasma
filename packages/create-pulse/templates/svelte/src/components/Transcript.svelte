@@ -18,6 +18,7 @@
   });
 </script>
 
+<!-- svelte-ignore a11y_no_noninteractive_tabindex (the log scrolls, so the keyboard has to reach it) -->
 <div id="transcript" bind:this={log} class="transcript" tabindex="0" role="log" aria-live="off" aria-label="Conversation" {hidden} onscroll={() => follow.scrolled(log)}>
   {#if !s.messages.length && s.engine}<Empty model={s.engine} />{/if}
   {#each s.messages as turn, i (turn.id)}

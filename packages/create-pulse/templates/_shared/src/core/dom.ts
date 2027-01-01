@@ -2,8 +2,8 @@
 
 /** The message box grows with its text, up to 160px. */
 export function autosize(textarea: HTMLTextAreaElement) {
-  textarea.style.height = "auto";
-  textarea.style.height = Math.min(textarea.scrollHeight + 2, 160) + "px";
+  textarea.style.height = "";
+  if (textarea.value) textarea.style.height = Math.min(textarea.scrollHeight + 2, 160) + "px";
 }
 
 /** Enter sends and Shift+Enter makes a new line. On touch keyboards Return makes a new line and the Send button sends. */
