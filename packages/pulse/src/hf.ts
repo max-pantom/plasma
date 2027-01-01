@@ -267,11 +267,12 @@ export function formatPulseError(error: unknown): string {
   const archMatch = /unsupported architecture "([^"]*)"/i.exec(msg);
   if (archMatch) {
     const arch = archMatch[1] || "unknown";
-    return `Architecture "${arch}" is not supported yet (Pulse currently supports qwen2 and llama; K-quants are next).`;
+    return `Architecture "${arch}" is not supported yet (Pulse currently supports qwen2 models and SmolLM2).`;
   }
   if (/malformed or unsupported tensor descriptor/i.test(msg)) {
-    return `Pulse cannot run this model yet. It runs qwen2 and llama models (Qwen2.5, DeepSeek-R1-Distill-Qwen, SmolLM2) in ${SUPPORTED_ORDER.join(", ")}. If this is one of those, the file may be damaged. (${msg})`;
+    return `Pulse cannot run this model yet. It runs qwen2 models (Qwen2.5, Qwen2.5 Coder, DeepSeek-R1-Distill-Qwen) and SmolLM2 in ${SUPPORTED_ORDER.join(", ")}. If this is one of those, the file may be damaged. (${msg})`;
   }
+  if (/unsupported llama model/i.test(msg)) return "Pulse cannot run this Llama model yet. SmolLM2 is the only one supported so far.";
   const typeMatch = /tensor (\S+) has unsupported ggml type (\d+)/i.exec(msg);
   if (typeMatch) {
     const [, tensor, rawId] = typeMatch;

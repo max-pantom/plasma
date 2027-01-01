@@ -145,12 +145,12 @@ fn str_or_empty(m: Meta, key: str) -> str {
     m.s.lookup(key) ?? ""
 }
 
-/// The chat template in a GGUF header prefix, or "" when there is none or the prefix is not a readable GGUF header.
-pub fn gguf_chat_template(prefix: [u8]) -> str {
+/// The string `key` in a GGUF header prefix, or "" when there is none or the prefix is not a readable GGUF header.
+pub fn gguf_str(prefix: [u8], key: str) -> str {
     let info: gguf.Info = gguf.inspect(prefix, 0)
     let it: gguf.KvIter = gguf.KvIter.new(info)
     while it.next(prefix) is .Some(e) {
-        if e.key.to_str(prefix) is .Some(k) && k == "tokenizer.chat_template" { return e.to_str(prefix) ?? "" }
+        if e.key.to_str(prefix) is .Some(k) && k == key { return e.to_str(prefix) ?? "" }
     }
     ""
 }
@@ -318,6 +318,8 @@ priv fn parse_model(prefix: [u8], file_size: u64, tied_output: bool, packed: boo
         add_bos: (m.u.lookup("tokenizer.ggml.add_bos_token") ?? 0) == 1,
         chat_template: str_or_empty(m, "tokenizer.chat_template"),
     }
+    // Other `llama` models have chat templates Pulse does not render, so they would load and then answer badly.
+    if llama && tok.pre != "smollm" { fail bad("GGUF: unsupported llama model with the \"${tok.pre}\" tokenizer (only SmolLM2)") }
     if tok.eos is .Some(e) {
         if e >= n_vocab { fail bad("GGUF: end-of-sequence token $e is outside the vocabulary") }
     }

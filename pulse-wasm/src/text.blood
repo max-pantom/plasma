@@ -30,8 +30,8 @@ pub fn pack(src: [u8], mut hdr: [u64], mut b8: [u8], mut b32: [u32], mut b64: [u
             else { eos }
         sizes[4] = eot
         sizes[5] = eos
-        // Which default system prompt the model's own chat template uses; pulse_chat takes this number back.
-        sizes[8] = if pulse.gguf_chat_template(src).contains(pulse_text.SMOLLM_DEFAULT_SYSTEM) { 1 } else { 0 }
+        // Which default system prompt the model gets; pulse_chat takes this number back.
+        sizes[8] = if pulse.gguf_str(src, "tokenizer.ggml.pre") == "smollm" { 1 } else { 0 }
         sizes[6] = tok.vocab.arena.len().to_u32()
         sizes[7] = tok.vocab.tstart.len().to_u32()
         if sizes[5] == TEXT_ERROR { fail plasma_tok.LoadError { msg: "Pulse vocabulary is missing an end-of-turn / EOS token" } }

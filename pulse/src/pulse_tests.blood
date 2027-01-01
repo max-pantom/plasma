@@ -18,6 +18,8 @@ fn Rng.next(mut r: Rng) -> u64 {
 struct Fix {
     /// 0 qwen2; 1 llama (llama.* keys, no Q/K/V biases); 2 an unsupported architecture
     pub arch: u32
+    /// a tokenizer other than SmolLM's
+    pub other_llama: bool
     pub heads: u32
     pub drop_tensor: bool
     pub bad_shape: bool
@@ -28,7 +30,7 @@ struct Fix {
 }
 
 fn good() -> Fix {
-    Fix { arch: 0, heads: 4, drop_tensor: false, bad_shape: false, bad_type: false, extra_tensor: false, quant_bias: false, eos: 3 }
+    Fix { arch: 0, other_llama: false, heads: 4, drop_tensor: false, bad_shape: false, bad_type: false, extra_tensor: false, quant_bias: false, eos: 3 }
 }
 
 fn put_str(mut b: std.bytes.Bytes, s: str) {
@@ -119,7 +121,7 @@ fn tiny(f: Fix) -> Vec<u8> {
     b.push_u32_le(0x4655_4747)
     b.push_u32_le(3)
     b.push_u64_le(ts.len())
-    b.push_u64_le(15)
+    b.push_u64_le(16)
     let a: str = if f.arch == 1 { "llama" } else { "qwen2" }
     kv_str(mut b, "general.architecture", if f.arch == 2 { "gemma3" } else { a.clone() })
     kv_str(mut b, "general.name", "tiny")
@@ -132,6 +134,7 @@ fn tiny(f: Fix) -> Vec<u8> {
     kv_f32(mut b, "$a.rope.freq_base", 10000.0)
     kv_f32(mut b, "$a.attention.layer_norm_rms_epsilon", 0.000001)
     kv_str(mut b, "tokenizer.ggml.model", "gpt2")
+    kv_str(mut b, "tokenizer.ggml.pre", if f.other_llama { "llama-bpe" } else { "smollm" })
     kv_u32(mut b, "tokenizer.ggml.eos_token_id", f.eos)
     kv_str(mut b, "tokenizer.chat_template", "{{ m }}")
     put_str(mut b, "tokenizer.ggml.tokens")
@@ -293,6 +296,8 @@ test "llama has no Q/K/V biases and rotates adjacent pairs" {
         return
     } }
     assert !q.hp.rope_adjacent
+    f.other_llama = true
+    assert error_of(tiny(f), 0).contains("unsupported llama model")
 }
 
 test "malformed and unsupported files give clear errors" {

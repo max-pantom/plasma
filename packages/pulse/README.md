@@ -47,7 +47,7 @@ const ai = await Pulse.load("hf:Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF");
 | `"hf:owner/repo"` with `{ hfToken }` | a private or gated repo. Never put your own token in a public page: visitors can read it. |
 | `"https://.../model.gguf"` or a `File` | any GGUF URL, or a file the visitor picks |
 
-**What fits today:** single-file GGUF models of the `qwen2` type, in `Q4_0`, `Q8_0`, `F16`, `BF16` or `F32`. That covers Qwen2.5, Qwen2.5 Coder, DeepSeek-R1-Distill-Qwen and fine-tunes of them. From the next release, SmolLM2 135M and 360M Instruct (`llama` type, `Q4_0`) also run; other Llama models are untested, and `Q4_K_M` files do not load yet. Check before downloading:
+**What fits today:** single-file GGUF models of the `qwen2` type, in `Q4_0`, `Q8_0`, `F16`, `BF16` or `F32`. That covers Qwen2.5, Qwen2.5 Coder, DeepSeek-R1-Distill-Qwen and fine-tunes of them. From the next release, SmolLM2 135M and 360M Instruct (`llama` type, `Q4_0`) also run; other Llama models are refused, and `Q4_K_M` files do not load yet. Check before downloading:
 
 ```ts
 const check = await Pulse.checkModel("hf:owner/repo"); // reads only the start of the file

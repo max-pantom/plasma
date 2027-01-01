@@ -119,6 +119,10 @@ test("formatPulseError translates Blood GGUF errors clearly", () => {
     /Architecture "gemma3" is not supported yet/
   );
   assert.match(
+    formatPulseError(new Error('Pulse GGUF: GGUF: unsupported llama model with the "llama-bpe" tokenizer (only SmolLM2)')),
+    /SmolLM2 is the only one supported/
+  );
+  assert.match(
     formatPulseError(new Error("Pulse GGUF: GGUF: tensor blk.0.attn_q.weight has unsupported ggml type 12")),
     /Weight format Q4_K in "blk\.0\.attn_q\.weight" is not supported yet/
   );
