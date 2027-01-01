@@ -93,14 +93,16 @@ function loop() {
   // The dashed frame marks what happens again for every new token.
   let body = `<rect class="ring" x="8" y="${y(2) - 40}" width="318" height="${y(5) - y(2) + 76}"/>`;
   steps.forEach(([title, detail], i) => {
-    if (i) body += wire([[x, y(i - 1) + 22], [x, y(i) - 26]], { dot: 1, delay: i * 0.25 });
-    body += part(i, i % 2 ? 6 : -6, 0, plate(x, y(i), 34, 8) + glyph[i](y(i) - 4) +
+    const again = i > 1 ? " twice" : "", t = f([0, 0.5, 1, 1.4, 1.8, 2.2][i]);
+    if (i) body += wire([[x, y(i - 1) + 22], [x, y(i) - 26]], { flow: false }) + `<circle class="run${i > 2 ? again : ""}" style="--t:${f(t - 0.28)}" cx="${x}" cy="${y(i - 1) + 24}" r="4"/>`;
+    body += part(i, i % 2 ? 6 : -6, 0, `<g class="step${again}" style="--t:${t}">` + plate(x, y(i), 34, 8) + glyph[i](y(i) - 4) +
       `<rect class="badge" x="14" y="${y(i) - 9}" width="17" height="17"/>` + text(22.5, y(i) + 3, i + 1, "badge-n", "middle") +
-      note(108, y(i) - 3, title, detail));
+      "</g>" + note(108, y(i) - 3, title, detail));
   });
-  body += wire([[296, y(5)], [340, y(5)], [340, y(2)], [296, y(2)]], { dot: 2.4 });
+  body += wire([[296, y(5)], [340, y(5)], [340, y(2)], [296, y(2)]], { flow: false }) + `<circle class="run back" style="--t:2.45" cx="296" cy="${y(5)}" r="4"/>`;
   const mid = (y(2) + y(5)) / 2;
   body += `<g transform="translate(354 ${mid}) rotate(-90)">${text(0, 0, "again, once for each new token", "t", "middle")}</g>`;
+  body = `<g class="cap">${body}</g>`;
   return svg(y(5) + 52, "How one reply is generated", "Your message is split into tokens once. Then steps 3 to 6 repeat: list the GPU work, run the layers, pick a token, turn it into text.", body, "loop");
 }
 
@@ -149,34 +151,43 @@ function dispatch() {
   const cmds = [["7", "rmsnorm"], ["3", "matmul_q4_decode  Q"], ["3", "matmul_q4_decode  K"], ["3", "matmul_q4_decode  V"], ["8", "rope_cache"], ["30", "attention_64"]];
   let body = text(14, 16, "Pulse writes a list of commands", "t") + text(14, 30, "(the start of one layer, decoding)", "s");
   cmds.forEach(([id, name], i) => {
-    body += part(i, i * 2, (i - 3) * 2, brick(20, 46 + i * 24, 252, 18, i === 1 ? "acc" : "") +
-      text(30, 59 + i * 24, "#" + id, i === 1 ? "on" : "s") + text(66, 59 + i * 24, name, i === 1 ? "on" : ""));
+    body += part(i, i * 2, (i - 3) * 2, `<g class="lit" style="--t:${f(i * 0.2)}">${brick(20, 46 + i * 24, 252, 18) +
+      text(30, 59 + i * 24, "#" + id, "s") + text(66, 59 + i * 24, name)}</g>`);
   });
-  body += wire([[150, 192], [150, 246]], { dot: 1 }) + note(164, 214, "one queue.submit()", "the whole list at once");
+  // One way in, three ways out. The same strokes twice, wide then narrow, leave the two walls.
+  const pipes = [-46, 0, 46].map((x) => `M146 192V212C146 228 ${146 + x} 222 ${146 + x} 248`).join("");
+  body += `<path class="pipe" d="${pipes}"/><path class="pipe in" d="${pipes}"/>` +
+    [-46, 0, 46].map((x) => `<circle class="split" style="--t:1.4;--x:${x}px" cx="146" cy="218" r="4.5"/>`).join("") +
+    note(210, 208, "one queue.submit()", "the whole list at once");
   body += text(14, 270, "The GPU runs each command in parallel", "t") + text(14, 284, "one tile = one workgroup = 4 rows", "s");
   for (let i = 0; i < 4; i++) for (let j = 0; j < 8; j++) {
     const cx = 104 + (j - i) * 22, cy = 312 + (i + j) * 12.7;
-    body += `<g class="tile" style="--d:${j}">${cube(cx, cy, 19, 7, "")}</g>`;
+    body += `<g class="wg" style="--t:2">${cube(cx, cy, 19, 7, "")}</g>`;
   }
   body += text(346, 326, "Q weights", "s", "end") + text(346, 339, "896 rows", "s", "end") + text(346, 357, "224 tiles", "t", "end");
+  body = `<g class="cap">${body}</g>`;
   return svg(466, "Vein: one command list, run in parallel on the GPU", "Pulse records commands such as matmul_q4_decode. They are submitted once. The GPU splits each into workgroups that run side by side.", body, "dispatch");
 }
 
 /* ---------------------------------------------------------------- Capillary: words in memory to WebGPU calls */
 function capillary() {
   const fields = [["3", "kernel: matmul_q4_decode"], ["224 1 1", "workgroups x, y, z"], ["5 7", "5 buffers, 7 settings"], ["5 × (id, offset, size)", "scales, quants, input, …"], ["896 896 1 0 …", "width, rows, tokens, …"]];
+  // --t is when each piece takes its turn, in seconds (see .cap in pulse.css).
+  const lit = (t, inner) => `<g class="lit" style="--t:${t}">${inner}</g>`;
+  const channel = (y, t) => `<path class="tube" d="M168 ${y}C168 ${y + 9} 172 ${y + 9} 172 ${y + 17}S168 ${y + 25} 168 ${y + 34}M192 ${y}C192 ${y + 9} 188 ${y + 9} 188 ${y + 17}S192 ${y + 25} 192 ${y + 34}"/><circle class="bead" style="--t:${t}" cx="180" cy="${y + 17}" r="5.5"/>`;
   let body = text(14, 16, "One command, as numbers in WASM memory", "t");
   fields.forEach(([v, what], i) => {
-    body += part(i, (i - 2) * 3, 0, brick(14, 34 + i * 34, 326, 24, i === 0 ? "acc" : "") +
-      text(24, 50 + i * 34, v, i === 0 ? "on" : "t") + text(332, 50 + i * 34, what, i === 0 ? "on" : "s", "end"));
+    body += part(i, (i - 2) * 3, 0, lit(i * 0.26, brick(14, 34 + i * 34, 326, 24) +
+      text(24, 50 + i * 34, v, "t") + text(332, 50 + i * 34, what, "s", "end")));
   });
-  body += wire([[180, 204], [180, 236]], { dot: 0.9 });
+  body += channel(202, 1.4);
   body += text(14, 256, "capillary.js turns it into WebGPU calls", "t");
   ["setPipeline(program)", "setBindGroup(buffers, settings)", "dispatchWorkgroups(224, 1, 1)"].forEach((call, i) => {
-    body += part(i + 5, 0, i * 4, brick(34, 272 + i * 34, 286, 24) + text(46, 288 + i * 34, call));
+    body += part(i + 5, 0, i * 4, lit(2 + i * 0.32, brick(34, 272 + i * 34, 286, 24) + text(46, 288 + i * 34, call)));
   });
-  body += wire([[180, 370], [180, 402]], { dot: 0.9, delay: 0.4 });
-  body += plate(180, 432, 50, 9, "acc") + note(240, 434, "GPU");
+  body += channel(372, 3.05);
+  body += `<g class="gpu" style="--t:3.5">${plate(180, 438, 50, 9, "acc")}</g>` + note(240, 440, "GPU");
+  body = `<g class="cap">${body}</g>`;
   return svg(480, "Capillary: from numbers in memory to WebGPU", "Each command is a short run of numbers: which program, how many workgroups, which buffers and settings. Capillary reads them and makes the matching WebGPU calls.", body, "capillary");
 }
 
@@ -223,14 +234,14 @@ function kv(data) {
 
 /* ---------------------------------------------------------------- Cell: split, then merge. Real output for the Qwen2.5 vocabulary. */
 function bpe() {
-  let body = text(14, 18, "1. Split the text into pieces", "t") + brick(14, 34, 326, 24) + text(177, 50, "Tokenizers split words into pieces.", "", "middle");
-  body += wire([[177, 62], [177, 84]], { dot: 0.9 });
+  let body = text(14, 18, "1. Split the text into pieces", "t") + `<g class="lit" style="--t:0">${brick(14, 34, 326, 24)}${text(177, 50, "Tokenizers split words into pieces.", "", "middle")}</g>`;
+  body += wire([[177, 62], [177, 84]], { flow: false });
   const rows = [[["Token", 3323], ["izers", 12230], ["␣split", 6718], ["␣words", 4244]], [["␣into", 1119], ["␣pieces", 9666], [".", 13]]];
   rows.forEach((row, r) => {
     let x = 14;
     row.forEach(([s, id], i) => {
       const w = Math.max(42, s.length * 7 + 18);
-      body += part(i + r * 4, (i - 1.5) * 5, r * 6, brick(x, 96 + r * 56, w, 22) + text(x + w / 2, 111 + r * 56, s, "", "middle") + text(x + w / 2, 132 + r * 56, id, "s", "middle"));
+      body += part(i + r * 4, (i - 1.5) * 5, r * 6, `<g class="lit" style="--t:${f(0.5 + (i + r * 4) * 0.1)}">${brick(x, 96 + r * 56, w, 22)}${text(x + w / 2, 111 + r * 56, s, "", "middle")}</g>` + text(x + w / 2, 132 + r * 56, id, "s", "middle"));
       x += w + 14;
     });
   });
@@ -243,12 +254,13 @@ function bpe() {
     parts.forEach((p) => {
       const w = p.length * 30 - 5;
       const merged = r && !prev.includes(p);
-      body += `<g class="merge" style="--d:${r}">${brick(x, 252 + r * 28, w, 20, merged ? "acc" : "", 4)}${text(x + w / 2, 266 + r * 28, p, merged ? "on" : "", "middle")}</g>`;
+      body += `<g class="${merged ? "join" : ""}" style="--t:${f(1.3 + r * 0.28)}">${brick(x, 252 + r * 28, w, 20, merged ? "acc" : "", 4)}${text(x + w / 2, 266 + r * 28, p, merged ? "on" : "", "middle")}</g>`;
       x += w + 5;
     });
   });
-  body += wire([[12, 256], [12, 464]]);
-  body += text(105, 488, "14772", "t", "middle") + text(240, 488, "5638", "t", "middle") + text(14, 508, "Result: two token numbers", "s");
+  body += wire([[12, 256], [12, 464]], { flow: false });
+  body += `<g>${text(105, 488, "14772", "t out\" style=\"--t:3.6", "middle") + text(240, 488, "5638", "t out\" style=\"--t:3.6", "middle")}</g>` + text(14, 508, "Result: two token numbers", "s");
+  body = `<g class="cap">${body}</g>`;
   return svg(520, "How Cell tokenizes", "The text is split into word-like pieces. Inside each piece, the highest-ranked pair of neighbours is merged again and again until no listed pair remains. The pieces left are looked up as numbers.", body, "bpe");
 }
 

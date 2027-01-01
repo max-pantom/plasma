@@ -22,6 +22,7 @@ if (host) {
     return `<a class="tag" href="${href}" style="left:${x.toFixed(0)}px;top:${y}px;rotate:${{ vein: -17.7, cell: 15.9, capillary: 20.5, pulse: -28 }[name]}deg">${name}</a>`;
   }).join("") + "</div>";
   const root = host.querySelector("svg"), paths = [...root.querySelectorAll("path")], drops = [];
+  let tint = ""; // the colour of the icon being pointed at; each pulse keeps the one it left with
   let turn = 0, frame = 0, last = 0, fast = 0;
   const step = (now) => {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
@@ -36,7 +37,7 @@ if (host) {
   const drop = () => {
     if (still.matches || document.hidden || scrollY > 1300 || drops.length > 60) return;
     const path = paths[(turn = (turn + 5) % paths.length)], el = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-    el.setAttribute("width", 6); el.setAttribute("height", 6);
+    el.setAttribute("width", 6); el.setAttribute("height", 6); el.style.fill = tint;
     const p0 = path.getPointAtLength(0); el.setAttribute("x", p0.x - 3); el.setAttribute("y", p0.y - 3); root.append(el);
     drops.push({ el, path, len: path.getTotalLength(), at: 0 });
     if (!frame) { last = performance.now(); frame = requestAnimationFrame(step); }
@@ -46,7 +47,7 @@ if (host) {
     if (still.matches) return;
     for (const [beat, w] of [[0, power], [260, power * 0.6]]) for (const path of paths) {
       const p = path.cloneNode();
-      p.setAttribute("class", "wave"); p.setAttribute("pathLength", 1); p.style.strokeWidth = w; root.append(p);
+      p.setAttribute("class", "wave"); p.setAttribute("pathLength", 1); p.style.strokeWidth = w; p.style.stroke = tint; root.append(p);
       p.animate([{ strokeDashoffset: 0.3, opacity: 1 }, { opacity: 1, offset: 0.7 }, { strokeDashoffset: -1, opacity: 0 }], { duration: 1300, delay: beat, easing: "cubic-bezier(.2,.6,.4,1)", fill: "both" }).finished.then(() => p.remove());
     }
     host.querySelectorAll("a").forEach((a) => a.animate([{ scale: 1 }, { scale: 1 + power / 40 }, { scale: 1 }], { duration: 360, delay: 620, easing: "ease-out" }));
@@ -55,8 +56,8 @@ if (host) {
   // The heart rate goes up while the pointer is on the page's own icon, or on the logo on the home page.
   for (const el of document.querySelectorAll(".mark, #top > .glyph, #top .marks a")) {
     let timers = [];
-    const calm = () => { timers.forEach(clearInterval); if (timers.length) fast--; timers = []; };
-    el.addEventListener("pointerenter", () => { if (still.matches || timers.length) return; fast++; wave(4); drop(); timers = [setInterval(() => wave(4), 950), setInterval(drop, 120)]; });
+    const calm = () => { timers.forEach(clearInterval); if (timers.length) { fast--; tint = ""; } timers = []; };
+    el.addEventListener("pointerenter", () => { if (still.matches || timers.length) return; fast++; if (el.matches(".marks a")) tint = getComputedStyle(el).getPropertyValue("--part"); wave(4); drop(); timers = [setInterval(() => wave(4), 950), setInterval(drop, 120)]; });
     el.addEventListener("pointerleave", calm); el.addEventListener("pointercancel", calm);
   }
   logo(() => { if (!document.querySelector(".mark:hover")) wave(4); }).catch(() => {});

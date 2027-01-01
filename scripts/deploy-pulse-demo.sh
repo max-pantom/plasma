@@ -27,7 +27,7 @@ mkdir -p "$DIST/src" "$DIST/fonts" "$DIST/vocab" "$DIST/logo"
 for asset in index.html how.html benchmarks.html docs.html family.html cell.html pulse.html vein.html capillary.html \
   style.css pulse.css chat.css app.js chat.js site.js docs.js vein.js rays.js stream.js logo.js pulse-mark.svg pulse-wordmark.svg \
   models.js markdown.js figures.js figs.js charts.js cache.js mock-engine.js \
-  favicon.svg apple-touch-icon.png og.png llms.txt robots.txt sitemap.xml; do
+  favicon.ico favicon.svg apple-touch-icon.png og.png llms.txt robots.txt sitemap.xml; do
   cp "demo-pulse/$asset" "$DIST/"
 done
 cp demo-pulse/src/icons.js "$DIST/src/"
