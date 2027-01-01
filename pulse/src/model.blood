@@ -145,16 +145,6 @@ fn str_or_empty(m: Meta, key: str) -> str {
     m.s.lookup(key) ?? ""
 }
 
-/// The string `key` in a GGUF header prefix, or "" when there is none or the prefix is not a readable GGUF header.
-pub fn gguf_str(prefix: [u8], key: str) -> str {
-    let info: gguf.Info = gguf.inspect(prefix, 0)
-    let it: gguf.KvIter = gguf.KvIter.new(info)
-    while it.next(prefix) is .Some(e) {
-        if e.key.to_str(prefix) is .Some(k) && k == key { return e.to_str(prefix) ?? "" }
-    }
-    ""
-}
-
 /// The `key` string array (tokenizer.ggml.tokens, tokenizer.ggml.merges) as byte strings.
 pub fn gguf_strings(prefix: [u8], key: str) -> Vec<Vec<u8>> fails { PulseError } {
     let .Some(a) = gguf.get_array_info(prefix, key) else { fail bad("GGUF: no string array $key in the header prefix") }

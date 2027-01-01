@@ -1069,25 +1069,25 @@ export async function load({
 }
 
 function packTokenizer(wasm: Wasm, io: MemoryIO, source: number, length: number, err: number, context: number): Tokenizer | null {
-  const sizes = io.alloc(36);
+  const sizes = io.alloc(32);
   const empty = [0, 0, 0, 0, 0, 0, 0, 0];
-  let packed: number[], eot: number, eos: number, arena: number, tokenRanges: number, count: number, system: number;
+  let packed: number[], eot: number, eos: number, arena: number, tokenRanges: number, count: number;
   try {
     const args = [source, length];
-    const probe = wasm.pulse_pack(...args, ...empty, sizes, 9, err, 1024) >>> 0;
+    const probe = wasm.pulse_pack(...args, ...empty, sizes, 8, err, 1024) >>> 0;
     if (probe === 2) return null; // GGUF has no embedded vocabulary; caller may fall back to tokenizerUrl.
     if (probe !== 1) throw Error(io.string(err, 1024) || "Pulse vocabulary sizing failed");
     let arenaLength: number;
-    [eot, eos, arenaLength, count, system] = io.words(sizes + 16, 5);
+    [eot, eos, arenaLength, count] = io.words(sizes + 16, 4);
     packed = Array.from(io.words(sizes, 4)).flatMap((n, i) => [io.alloc(n * [8, 1, 4, 8][i]), n]);
-    if (wasm.pulse_pack(...args, ...packed, sizes, 9, err, 1024) !== 0)
+    if (wasm.pulse_pack(...args, ...packed, sizes, 8, err, 1024) !== 0)
       throw Error(io.string(err, 1024) || "Pulse vocabulary packing failed");
     arena = io.alloc(arenaLength);
     tokenRanges = io.alloc(count * 8);
     if (wasm.pulse_vocab(...packed, arena, arenaLength, tokenRanges, count * 2, err, 1024) !== 0)
       throw Error(io.string(err, 1024) || "Pulse token byte table failed");
   } finally {
-    io.free(sizes, 36);
+    io.free(sizes, 32);
   }
   const output = io.alloc(context * 4);
   let memory: ArrayBuffer, ranges: Words;
@@ -1101,7 +1101,7 @@ function packTokenizer(wasm: Wasm, io: MemoryIO, source: number, length: number,
       const p = io.alloc(json.length);
       try {
         io.bytes(p, json.length).set(json);
-        const n = wasm.pulse_chat(...packed, system, p, json.length, output, context, err, 1024) >>> 0;
+        const n = wasm.pulse_chat(...packed, p, json.length, output, context, err, 1024) >>> 0;
         if (n === 0xffffffff) throw Error(io.string(err, 1024));
         if (n > context) throw RangeError(`Pulse context limit is ${context} tokens (prompt has ${n})`);
         return io.words(output, n).slice();
