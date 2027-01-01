@@ -7,7 +7,10 @@ async function main() {
   if (!Pulse.supported()) return;
   const check = await Pulse.checkModel("qwen2.5-0.5b");
   const reason: string | null = check.reason;
-  const ai: PulseModel = await Pulse.load("qwen2.5-0.5b", { worker: true, onProgress: (p) => console.log(p.stage, p.fraction) });
+  const ai: PulseModel = await Pulse.load("qwen2.5-0.5b", {
+    worker: true, f16Activations: true, subgroupMatrix: false,
+    onProgress: (p) => console.log(p.stage, p.fraction),
+  });
   const s: Stream = ai.stream("hi", { maxTokens: 10, system: "x" });
   for await (const piece of s) { const t: string = piece; console.log(t); }
   const r: GenerateResult = await s.result;

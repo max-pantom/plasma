@@ -198,6 +198,8 @@ True when `navigator.gpu` exists in a secure context. It says nothing about the 
 | `preferQuant` | Preferred quant when resolving an `hf:owner/repo` (`"Q4_0"`, `"Q8_0"`, `"F16"`, `"BF16"`, `"F32"`). Defaults to `"Q4_0"`. |
 | `tiedOutput` | Skip downloading a separate `output.weight` tensor when `true`. Defaults to the catalog setting, or `false` for custom URLs/files. |
 | `contextLength` | Tokens of memory for prompt plus answer. Default 4096 (1 to 32768). |
+| `f16Activations` | Opt-in: stage Q4 prefill activations in `f16` (requires `shader-f16`, falls back if unavailable). Faster prompt reading with small numerical differences vs `f32`. Default `false`. |
+| `subgroupMatrix` | Opt-in: use experimental WebGPU subgroup matrices (`chromium-experimental-subgroup-matrix`) during Q4 prefill when the adapter reports a supported configuration; falls back silently otherwise. Default `false`. |
 | `assets` | `{ wasm, tokenizer, kernels }`: URLs that replace the files inside the package, for hosting them elsewhere. `kernels` is a `manifest.json` with the `.wgsl` files beside it (the folder `vein/kernels` of this repository). |
 
 ### `PulseModel`
@@ -209,7 +211,7 @@ True when `navigator.gpu` exists in a secure context. It says nothing about the 
 - `ai.generate(prompt, options?)` is `ai.stream(...).result`.
 - Options for both: `system`, `maxTokens` (default 512), `temperature` (default 0, greedy), `topP`, `topK`, `seed`, `signal`.
 - `ai.chat({ system, messages, maxTokens, temperature, ... })` (`messages` carries on a saved conversation) returns `{ send(text, options?), stream(text, options?), messages, reset() }`. `send` and `stream` return a stream and add both sides of the turn to the history when it ends. An aborted turn keeps the text produced so far. A failed turn is taken out of the history. When the history no longer fits the context, the oldest turns are dropped; a single message that is too long for the context rejects with a `RangeError`.
-- `ai.info()` describes the model, the adapter and the memory in use. In worker mode it is the snapshot taken when the load finished.
+- `ai.info()` describes the model, the adapter, the memory in use, and the active prefill path (`f16Activations`, `subgroupMatrix`, `prefillPath`). In worker mode it is the snapshot taken when the load finished.
 - `ai.lost` is a promise that settles with an error if the GPU device is lost. The model cannot be used afterwards; load it again.
 - `ai.dispose()` frees the GPU memory (and ends the worker). The same as `ai.unload()`.
 

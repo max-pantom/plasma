@@ -137,6 +137,8 @@ export interface EngineLoadOptions extends Omit<CheckOptions, "wasmUrl"> {
   onDeviceLost?: (error: Error) => void;
   subgroups?: boolean | "auto";
   f16?: boolean;
+  f16Activations?: boolean;
+  subgroupMatrix?: boolean;
   cacheWeights?: boolean;
   profile?: boolean;
   reuseKv?: boolean;
@@ -999,10 +1001,34 @@ async function streamModel(wasm: Wasm, io: MemoryIO, gpu: Capillary, options: St
 // true requires decode and prefill matmul. Attention is always optional.
 const DECODE = 1, MATMUL = 2, ATTENTION = 4;
 
+interface SubgroupMatrixConfig {
+  componentType: string;
+  resultComponentType: string;
+  M: number;
+  N: number;
+  K: number;
+}
+
+interface PrefillConfig {
+  f16Activations: boolean;
+  subgroupMatrix: boolean;
+  smFallback?: [Capillary["kernels"] extends Map<number, infer K> ? K : never, Capillary["kernels"] extends Map<number, infer K> ? K : never];
+}
+
+function hasSubgroupMatrixConfig(adapter: GPUAdapterInfo | undefined, type: "f32" | "f16"): boolean {
+  if (!adapter || adapter.subgroupMinSize !== 32 || adapter.subgroupMaxSize !== 32) return false;
+  const configs = (adapter as GPUAdapterInfo & { subgroupMatrixConfigs?: Iterable<SubgroupMatrixConfig> }).subgroupMatrixConfigs;
+  if (!configs) return false;
+  return Array.from(configs).some(c =>
+    c.componentType === type && c.resultComponentType === type && c.M === 8 && c.N === 8 && c.K === 8,
+  );
+}
+
 export async function load({
   signal, wasmUrl, modelUrl, tokenizerUrl, kernelsUrl, onProgress, onDeviceLost, headers,
   contextLength = 4096, prefillBatchSize = Math.min(128, contextLength),
-  subgroups = "auto", f16 = true, bindingLimit, cacheWeights = true, profile = false,
+  subgroups = "auto", f16 = true, f16Activations = false, subgroupMatrix = false,
+  bindingLimit, cacheWeights = true, profile = false,
   // Project logits with the 4-bit embedding; output.weight is never fetched.
   // `false` loads the file's separate 8-bit output layer instead.
   tiedOutput = true, reuseKv = true, saveKv = false,
@@ -1026,7 +1052,12 @@ export async function load({
   const lost = new Promise<Error>(resolve => { lose = resolve; });
   const gpu = await createDevice(wasm.memory, {
     signal, manifestUrl: kernelsUrl, sources, maxCommands: MAX_COMMANDS, bindingLimit,
-    optionalFeatures: [...(subgroups === false ? [] : ["subgroups"] as const), ...(f16 ? ["shader-f16"] as const : []), ...(profile ? ["timestamp-query"] as const : [])],
+    optionalFeatures: [
+      ...(subgroups === false ? [] : ["subgroups"] as const),
+      ...(f16 || f16Activations ? ["shader-f16"] as const : []),
+      ...(subgroupMatrix && subgroups !== false ? ["chromium-experimental-subgroup-matrix" as GPUFeatureName] : []),
+      ...(profile ? ["timestamp-query"] as const : []),
+    ],
     onLost(error) { lose(error); onDeviceLost?.(error); },
   });
   // Kernel 17 is the shader-f16 form of the Q4 prefill matmul (kernel 5), and
@@ -1037,6 +1068,33 @@ export async function load({
     if (gpu.kernels.has(fast) && !gpu.kernels.has(halfFast)) continue;
     gpu.kernels.set(plain, gpu.kernels.get(half)!);
     if (gpu.kernels.has(halfFast)) gpu.kernels.set(fast, gpu.kernels.get(halfFast)!);
+  }
+  // Opt-in f16 activations (kernels 24-27) and experimental subgroup matrices (28-29 f32, 35-36 f16).
+  let activeF16Activations = false;
+  if (f16Activations && gpu.kernels.has(24) && gpu.kernels.has(26) &&
+      (!gpu.kernels.has(18) || (gpu.kernels.has(25) && gpu.kernels.has(27)))) {
+    gpu.kernels.set(5, gpu.kernels.get(24)!);
+    gpu.kernels.set(20, gpu.kernels.get(26)!);
+    if (gpu.kernels.has(25) && gpu.kernels.has(27)) {
+      gpu.kernels.set(18, gpu.kernels.get(25)!);
+      gpu.kernels.set(21, gpu.kernels.get(27)!);
+    }
+    activeF16Activations = true;
+  }
+  let smCandidate = false;
+  let smFallback: PrefillConfig["smFallback"];
+  if (subgroupMatrix && subgroups !== false) {
+    const smType = activeF16Activations ? "f16" : "f32";
+    const [smMatmul, smSwiglu] = activeF16Activations ? [35, 36] : [28, 29];
+    if (hasSubgroupMatrixConfig(gpu.adapter, smType) && gpu.kernels.has(smMatmul) && gpu.kernels.has(smSwiglu)) {
+      if (gpu.kernels.has(18) && gpu.kernels.has(21)) smFallback = [gpu.kernels.get(18)!, gpu.kernels.get(21)!];
+      gpu.kernels.set(18, gpu.kernels.get(smMatmul)!);
+      gpu.kernels.set(21, gpu.kernels.get(smSwiglu)!);
+      smCandidate = true;
+    }
+  }
+  if (sources && (activeF16Activations || smCandidate)) {
+    sources.push(`prefill:${Number(activeF16Activations)}:${Number(smCandidate)}`);
   }
   try {
     // Hash in parallel with the weights stream. Missing crypto disables saving.
@@ -1054,7 +1112,9 @@ export async function load({
       progress("tokenizer");
       tokenizer = await loadText(wasm, io, tokenizerUrl, err, graph.context, signal);
     }
-    const engine = makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile, reuseKv, (await code && saveKv) as boolean | SaveKvOptions | null | undefined);
+    const engine = makeEngine(wasm, io, gpu, graph, tokenizer, lost, profile, reuseKv,
+      (await code && saveKv) as boolean | SaveKvOptions | null | undefined,
+      { f16Activations: activeF16Activations, subgroupMatrix: smCandidate, smFallback });
     if (subgroups !== false) await engine.verifySubgroups(subgroups === true);
     signal?.throwIfAborted();
     engine.loadMs = performance.now() - loadedAt;
@@ -1150,6 +1210,9 @@ export interface EngineInfo {
   decodeSubgroups: boolean;
   prefillSubgroups: boolean;
   attentionSubgroups: boolean;
+  f16Activations: boolean;
+  subgroupMatrix: boolean;
+  prefillPath: string;
   contextLength: number;
   prefillBatchSize: number;
 }
@@ -1171,6 +1234,7 @@ export interface Engine {
 function makeEngine(
   wasm: Wasm, io: MemoryIO, gpu: Capillary, graph: Graph, tokenizer: Tokenizer, lost: Promise<Error>,
   profile: boolean, reuseKv: boolean, saveKv?: boolean | SaveKvOptions | null,
+  prefillConfig: PrefillConfig = { f16Activations: false, subgroupMatrix: false },
 ): Engine {
   const { vocab, batch, context, ids, logits, selected, lists } = graph;
   // Keep raw logits for comparisons, but never sample GGUF padding rows.
@@ -1187,7 +1251,7 @@ function makeEngine(
   const input = io.alloc(batch * 4);
   const output = io.alloc(vocab * 4 + 16);
   let inputView: Words, outputWords: Words, memory: ArrayBuffer;
-  let busy = false, subgroup = 0;
+  let busy = false, subgroup = 0, activeSubgroupMatrix = prefillConfig.subgroupMatrix;
   const cands = io.alloc(vocab * 8);
   const prob = io.alloc(vocab * 8);
   const rng = io.alloc(8);
@@ -1278,14 +1342,24 @@ function makeEngine(
     lost,
     info() {
       const a = gpu.adapter;
+      const prefillSubgroups = Boolean(subgroup & MATMUL);
+      const smActive = activeSubgroupMatrix && prefillSubgroups;
+      const f16Act = prefillConfig.f16Activations;
+      const prefillPath = smActive
+        ? (f16Act ? "subgroup-matrix-f16" : "subgroup-matrix-f32")
+        : f16Act
+          ? (prefillSubgroups ? "f16-activations-subgroups" : "f16-activations")
+          : (prefillSubgroups ? "f32-subgroups" : "f32");
       return {
         model: graph.ident, adapter: [a.vendor, a.architecture, a.device, a.description].filter(Boolean).join(" "),
         features: [...gpu.device.features], limits, gpuBytes: gpu.gpuBytes,
         wasmBytes: engine.wasmBytes, wasmMemoryBytes: wasm?.memory.buffer.byteLength ?? wasmMemoryBytes,
         loadMs: engine.loadMs, downloadBytes: graph.downloadBytes, cached: graph.cached,
         cacheAvailable: graph.cacheAvailable, subgroup: Boolean(subgroup),
-        decodeSubgroups: Boolean(subgroup & DECODE), prefillSubgroups: Boolean(subgroup & MATMUL),
-        attentionSubgroups: Boolean(subgroup & ATTENTION), contextLength: context, prefillBatchSize: batch,
+        decodeSubgroups: Boolean(subgroup & DECODE), prefillSubgroups,
+        attentionSubgroups: Boolean(subgroup & ATTENTION),
+        f16Activations: f16Act, subgroupMatrix: smActive, prefillPath,
+        contextLength: context, prefillBatchSize: batch,
       };
     },
     async kvSaved() { await disk?.done(); },
@@ -1482,7 +1556,7 @@ function makeEngine(
       }
       return io.floats(output, vocab).slice();
     }
-    async function verify(mask: number): Promise<boolean> {
+    async function verify(mask: number, canFallback = false): Promise<boolean> {
       const previous = subgroup;
       try {
         const baseline = await logits(mask === DECODE);
@@ -1494,12 +1568,15 @@ function makeEngine(
           if (variant[i] > variant[b]) b = i;
           peak = Math.max(peak, Math.abs(baseline[i] - variant[i]));
         }
-        if (!(peak < 0.02) || a !== b) throw Error(`Pulse subgroup verification failed (max difference ${peak}, ids ${a}/${b})`);
+        // Only f16 subgroup-matrix accumulation (f16 -> f16 8x8x8 MMA across full K) differs
+        // appreciably from the f16-activation f32-accumulator baseline; all other paths keep < 0.02.
+        const limit = (mask & MATMUL) && activeSubgroupMatrix && prefillConfig.f16Activations ? 1.0 : 0.02;
+        if (!(peak < limit) || a !== b) throw Error(`Pulse subgroup verification failed (max difference ${peak}, ids ${a}/${b})`);
         return true;
       } catch (error) {
         subgroup = previous;
         gpu.ready();
-        if (required && !(mask & ATTENTION)) throw error;
+        if (required && !(mask & ATTENTION) && !canFallback) throw error;
         return false;
       }
     }
@@ -1508,11 +1585,25 @@ function makeEngine(
     // WGSL does not guarantee linear lane mapping. Exercise the matmul
     // four-lane transposes and attention's 16-wide XOR rows across tiles,
     // including a final batch at a nonzero position when context permits.
-    const matmul = has(18) && has(21) ? MATMUL : 0;
     const attention = gpu.adapter?.subgroupMinSize! >= 16 && has(32) ? ATTENTION : 0;
-    if (matmul || attention) {
-      if (!await verify(matmul | attention) && attention && matmul)
-        await verify(matmul);
+    const verifyPrefill = async (canFallback: boolean) => {
+      const matmul = has(18) && has(21) ? MATMUL : 0;
+      if (matmul || attention) {
+        if (!await verify(matmul | attention, canFallback) && attention && matmul)
+          await verify(matmul, canFallback);
+      }
+    };
+    await verifyPrefill(activeSubgroupMatrix);
+    if (activeSubgroupMatrix && !(subgroup & MATMUL)) {
+      activeSubgroupMatrix = false;
+      if (prefillConfig.smFallback) {
+        gpu.kernels.set(18, prefillConfig.smFallback[0]);
+        gpu.kernels.set(21, prefillConfig.smFallback[1]);
+      } else {
+        gpu.kernels.delete(18);
+        gpu.kernels.delete(21);
+      }
+      await verifyPrefill(false);
     }
     if (required && (subgroup & (DECODE | MATMUL)) !== (DECODE | MATMUL))
       throw Error("Pulse subgroup kernels are unavailable");
