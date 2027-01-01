@@ -1,5 +1,7 @@
 # Spike 2a — yes with limits
 
+> The code for this experiment was removed from the tree after commit `7b27acf`. To see it: `git show 7b27acf:spikes/spike-2a`.
+
 Use Blood-recorded lists and one WebGPU compute pass and submission per dependency boundary. Batching dominates the savings. The two single-submit ranges overlap, so the list's smaller median alone is weak evidence. It also keeps the ABI small and synchronous, with JS awaiting only the final readback.
 
 Provisional shared M4 results, headless Playwright Chromium 158.0.8127.18 with --enable-gpu and --enable-unsafe-webgpu. Adapter vendor apple, architecture metal-3 (hardware, excludes SwiftShader). Both maxBufferSize and maxStorageBufferBindingSize were 4,294,967,292 bytes, maxComputeWorkgroupSizeX 1,024. These are adapter ceilings. Request device limits explicitly. Features included shader-f16, timestamp-query, subgroups, subgroup-size-control, float32-filterable and chromium-experimental-subgroup-matrix. The page reports the full feature set.
