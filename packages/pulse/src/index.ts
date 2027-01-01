@@ -15,7 +15,12 @@ import type {
 export type * from "./types.ts";
 
 type ResolvedAssets = Assets & { wasm: string | URL; tokenizer: string | URL };
-type StartOptions = { signal?: AbortSignal; onProgress?: (progress: EngineProgress) => void };
+type StartOptions = {
+  signal?: AbortSignal;
+  onProgress?: (progress: EngineProgress) => void;
+  f16Activations?: boolean;
+  subgroupMatrix?: boolean;
+};
 type Sampling = Pick<GenerateOptions, "maxTokens" | "temperature" | "topP" | "topK" | "seed">;
 
 let enginePromise: Promise<typeof import("../../../pulse-wasm/js/pulse.ts")> | undefined;
@@ -89,7 +94,7 @@ function connectWorker(worker: Worker) {
   return { call, lost, terminate() { failAll(new Error("Pulse was disposed")); worker.terminate(); } };
 }
 
-async function startWorker(request: true | Worker, spec: ModelSpec, assets: ResolvedAssets, { signal, onProgress }: StartOptions): Promise<Backend> {
+async function startWorker(request: true | Worker, spec: ModelSpec, assets: ResolvedAssets, { signal, onProgress, f16Activations, subgroupMatrix }: StartOptions): Promise<Backend> {
   const worker = request instanceof Worker ? request : new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
   const link = connectWorker(worker);
   try {
@@ -98,6 +103,7 @@ async function startWorker(request: true | Worker, spec: ModelSpec, assets: Reso
       options: {
         wasmUrl: assets.wasm, tokenizerUrl: assets.tokenizer, modelUrl: spec.url,
         tiedOutput: spec.tiedOutput, contextLength: spec.contextLength, headers: spec.headers,
+        f16Activations, subgroupMatrix,
       },
     }, { signal, onProgress });
     return {
@@ -112,12 +118,12 @@ async function startWorker(request: true | Worker, spec: ModelSpec, assets: Reso
   }
 }
 
-async function startDirect(spec: ModelSpec, assets: ResolvedAssets, { signal, onProgress }: StartOptions): Promise<Backend> {
+async function startDirect(spec: ModelSpec, assets: ResolvedAssets, { signal, onProgress, f16Activations, subgroupMatrix }: StartOptions): Promise<Backend> {
   const pulse = await loadEngine();
   const engine = await withKernels(assets.kernels, (kernelsUrl) => pulse.load({
     wasmUrl: assets.wasm, tokenizerUrl: assets.tokenizer, kernelsUrl,
     modelUrl: spec.url, tiedOutput: spec.tiedOutput, contextLength: spec.contextLength,
-    headers: spec.headers, signal, onProgress,
+    headers: spec.headers, f16Activations, subgroupMatrix, signal, onProgress,
   }));
   return { info: () => engine.info(), lost: engine.lost, generate: (options) => engine.generate(options), unload: () => engine.unload() };
 }
@@ -323,18 +329,19 @@ function rethrowFriendly(error: any): never {
 }
 
 async function load(model?: ModelSource, options: LoadOptions = {}): Promise<PulseModel> {
-  const { signal, onProgress, worker = false } = options;
+  const { signal, onProgress, worker = false, f16Activations, subgroupMatrix } = options;
   signal?.throwIfAborted?.();
   if (!supported()) throw new Error("Pulse needs WebGPU, in a secure context (HTTPS or localhost). Check Pulse.supported() first.");
   const spec = await resolveModelSpec(model, options);
   const assets = assetsFrom(options);
   const progress = onProgress && ((p: EngineProgress) => onProgress({ ...p, fraction: p.total > 0 ? Math.min(1, p.loaded / p.total) : p.stage === "ready" ? 1 : null }));
   if (worker && typeof Worker === "undefined") throw new Error("Pulse: this environment has no Web Workers");
+  const startOptions: StartOptions = { signal, onProgress: progress, f16Activations, subgroupMatrix };
   let backend: Backend;
   try {
     backend = worker
-      ? await startWorker(worker as true | Worker, spec, assets, { signal, onProgress: progress })
-      : await startDirect(spec, assets, { signal, onProgress: progress });
+      ? await startWorker(worker as true | Worker, spec, assets, startOptions)
+      : await startDirect(spec, assets, startOptions);
   } catch (error) {
     rethrowFriendly(error);
   }

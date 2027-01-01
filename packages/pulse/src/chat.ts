@@ -95,7 +95,7 @@ export interface ChatStore extends Store<ChatState>, ChatActions {
 const IDLE: ModelState = Object.freeze({ status: "idle", progress: null, percent: null, error: null, ai: null });
 const UNSUPPORTED: ModelState = Object.freeze({ ...IDLE, status: "unsupported" });
 const SAMPLING = ["maxTokens", "temperature", "topP", "topK", "seed"] as const;
-const LOADING = ["worker", "tiedOutput", "contextLength", "hfToken", "preferQuant", "assets"] as const;
+const LOADING = ["worker", "tiedOutput", "contextLength", "hfToken", "preferQuant", "f16Activations", "subgroupMatrix", "assets"] as const;
 const pick = <T extends object, K extends keyof T>(from: T, names: readonly K[]) => Object.fromEntries(names.filter((name) => from[name] !== undefined).map((name) => [name, from[name]])) as Pick<T, K>;
 
 // ---- shared models --------------------------------------------------------------------------------------------------

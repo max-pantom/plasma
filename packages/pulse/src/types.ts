@@ -59,6 +59,10 @@ export interface LoadOptions {
   hfToken?: string;
   /** Preferred weight format when resolving a Hugging Face repo (e.g. "Q4_0" or "Q8_0"). */
   preferQuant?: SupportedQuant;
+  /** Use f16 activations during Q4 prefill matmul and fused SwiGLU (opt-in; default false). */
+  f16Activations?: boolean;
+  /** Use experimental WebGPU subgroup matrices during Q4 prefill when supported, falling back silently otherwise (default false). */
+  subgroupMatrix?: boolean;
   assets?: Assets;
 }
 
