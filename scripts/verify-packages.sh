@@ -49,7 +49,7 @@ echo "pulse:  $(wc -c < "$PULSE_TGZ" | tr -d ' ') bytes packed, $(tar -tzf "$PUL
 echo "cell:   $(wc -c < "$CELL_TGZ" | tr -d ' ') bytes packed, $(tar -tzf "$CELL_TGZ" | wc -l | tr -d ' ') files"
 echo "create: $(wc -c < "$CREATE_TGZ" | tr -d ' ') bytes packed, $(tar -tzf "$CREATE_TGZ" | wc -l | tr -d ' ') files"
 tar -tzf "$PULSE_TGZ" | grep -E "LICENSE|NOTICES|README" ; tar -tzf "$CELL_TGZ" | grep -E "LICENSE|NOTICES|README" ; tar -tzf "$CREATE_TGZ" | grep -E "LICENSE|README|bin.js"
-node --test packages/pulse/test/hf.test.mjs
+node --test packages/pulse/test/hf.test.ts
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/pulse-verify.XXXXXX")
 PIDS=""
@@ -67,20 +67,20 @@ cp -R examples/vite/. "$WORK/"
   && npm install --no-audit --no-fund 2>&1 | tail -2)
 
 step "vite build (production)"
-(cd "$WORK" && npx vite build 2>&1 | tail -14)
+(cd "$WORK" && check npx vite build)
 
 step "TypeScript check against the installed types"
 mkdir -p "$WORK/types" && cp packages/pulse/test/types.check.ts "$WORK/types/check.ts"
 (cd "$WORK" && npx tsc --noEmit --strict --target es2022 --module esnext --moduleResolution bundler --lib dom,es2022,dom.asynciterable types/check.ts && echo "types ok")
 
 step "Cell in Node, against reference ids (tokenizers 1.0.1, tiktoken 0.14.0, and GGUF headers), using the installed package"
-mkdir -p "$WORK/celltest" && cp packages/cell/test/cell.test.mjs packages/cell/test/gguf.test.mjs packages/cell/test/reference-ids.json "$WORK/celltest/"
-(cd "$WORK" && CELL_MODULE=@primitive8/cell PLASMA_ROOT="$ROOT" PULSE_MODEL="$MODEL" node --test celltest/cell.test.mjs celltest/gguf.test.mjs > "$WORK/node-test.out" 2>&1; rc=$?; grep -E "^(ok|not ok)|^# (pass|fail)" "$WORK/node-test.out"; exit $rc)
+mkdir -p "$WORK/celltest" && cp packages/cell/test/cell.test.ts packages/cell/test/gguf.test.ts packages/cell/test/reference-ids.json "$WORK/celltest/"
+(cd "$WORK" && CELL_MODULE=@primitive8/cell PLASMA_ROOT="$ROOT" PULSE_MODEL="$MODEL" node --test celltest/cell.test.ts celltest/gguf.test.ts > "$WORK/node-test.out" 2>&1; rc=$?; grep -E "^(ok|not ok)|^# (pass|fail)" "$WORK/node-test.out"; exit $rc)
 
 step "browser: the built app, and the installed package imported without a bundler"
-node packages/pulse/test/serve.mjs "$WORK/dist" "$MODEL" 0 > "$WORK/serve-dist.log" &
+node packages/pulse/test/serve.ts "$WORK/dist" "$MODEL" 0 > "$WORK/serve-dist.log" &
 PIDS="$PIDS $!"
-node packages/pulse/test/serve.mjs "$WORK" "$MODEL" 0 > "$WORK/serve-root.log" &
+node packages/pulse/test/serve.ts "$WORK" "$MODEL" 0 > "$WORK/serve-root.log" &
 PIDS="$PIDS $!"
 sleep 1
 DIST=$(cat "$WORK/serve-dist.log"); ROOTURL=$(cat "$WORK/serve-root.log")
@@ -89,26 +89,26 @@ HOLD=1
 printf 'verify-packages %s\n' "$$" > /tmp/plasma-heavy.lock/owner
 for q in "" "worker=1&"; do
   echo "-- app, ${q:-main thread}"
-  check node packages/pulse/test/browser.mjs "$DIST/?${q}model=$DIST/model.gguf" --prompt "My name is Zed. Say hello to me by name." --expect zed \
+  check node packages/pulse/test/browser.ts "$DIST/?${q}model=$DIST/model.gguf" --prompt "My name is Zed. Say hello to me by name." --expect zed \
     --followup "What is my name?" --followup-expect zed --reload
 done
 echo "-- app, abort a long answer"
-TAIL=3 check node packages/pulse/test/browser.mjs "$DIST/?model=$DIST/model.gguf" --stop --prompt "Write a long story about a dragon who learns to code."
+TAIL=3 check node packages/pulse/test/browser.ts "$DIST/?model=$DIST/model.gguf" --stop --prompt "Write a long story about a dragon who learns to code."
 for w in "" "--worker"; do
   echo "-- API checks on the installed package ${w:-(main thread)}"
-  TAIL=40 check node packages/pulse/test/api.browser.mjs "$ROOTURL" /node_modules/@primitive8/pulse/dist/index.js "$ROOTURL/model.gguf" --page /package.json $w
+  TAIL=40 check node packages/pulse/test/api.browser.ts "$ROOTURL" /node_modules/@primitive8/pulse/dist/index.js "$ROOTURL/model.gguf" --page /package.json $w
 done
 echo "-- React hooks on the installed package"
 mkdir -p "$WORK/hooks/src" && cp examples/vite/index.html "$WORK/hooks/" && cp packages/pulse/test/react.fixture.tsx "$WORK/hooks/src/main.tsx"
 (cd "$WORK" && npx vite build hooks --config vite.config.ts >/dev/null 2>&1)
-node packages/pulse/test/serve.mjs "$WORK/hooks/dist" "$MODEL" 0 > "$WORK/serve-hooks.log" &
+node packages/pulse/test/serve.ts "$WORK/hooks/dist" "$MODEL" 0 > "$WORK/serve-hooks.log" &
 PIDS="$PIDS $!"
 sleep 1
-check node packages/pulse/test/react.browser.mjs "$(cat "$WORK/serve-hooks.log")"
+check node packages/pulse/test/react.browser.ts "$(cat "$WORK/serve-hooks.log")"
 echo "-- Cell in the browser (installed package)"
 cp examples/html/cell.html "$WORK/cell.html"
 sed -i.bak 's#../../packages/cell/dist/index.js#/node_modules/@primitive8/cell/dist/index.js#' "$WORK/cell.html" && rm -f "$WORK/cell.html.bak"
-TAIL=8 check node packages/cell/test/browser.mjs "$ROOTURL/cell.html"
+TAIL=8 check node packages/cell/test/browser.ts "$ROOTURL/cell.html"
 unlock
 
 step "ALL CHECKS PASSED"

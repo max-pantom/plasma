@@ -4,7 +4,7 @@
 #   scripts/build-packages.sh --no-pack    stops after packages/*/dist
 # The output is reproducible: Blood's builds are deterministic and npm pack writes fixed timestamps, so a second run
 # prints the same SHA-256 for each tarball. Nothing is published or uploaded.
-# Needs: Blood 0.0.23 and wasm-ld (scripts/setup.sh), node 18+, npm, curl (only when data/vocab/qwen2.5.tokenizer.json is missing).
+# Needs: Blood 0.0.23 and wasm-ld (scripts/setup.sh), node 22.18+ (it runs the TypeScript build script), npm, curl (only when data/vocab/qwen2.5.tokenizer.json is missing).
 set -eu
 PACK=1
 case "${1:-}" in
@@ -37,7 +37,8 @@ blood build pulse_wasm --target wasm32-unknown-unknown --emit cdylib --opt 3 --l
 blood build plasma_tok_wasm --target wasm32-unknown-unknown --emit cdylib --opt 3 --lto full -o "$OUT/wasm/cell.wasm"
 test -s "$OUT/wasm/pulse.wasm" && test -s "$OUT/wasm/cell.wasm"
 
-node scripts/build-packages.mjs "$OUT/wasm" "$VOCAB"
+[ -d node_modules/typescript ] || npm ci --no-audit --no-fund
+node scripts/build-packages.ts "$OUT/wasm" "$VOCAB"
 
 if [ "$PACK" = "1" ]; then
   rm -f "$OUT"/*.tgz

@@ -1,0 +1,32 @@
+{
+  "compilerOptions": {
+    "target": "esnext",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "lib": [
+      "esnext",
+      "dom",
+      "dom.iterable",
+      "dom.asynciterable"
+    ],
+    "types": [
+      "@webgpu/types",
+      "node"
+    ],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "rewriteRelativeImportExtensions": true
+  },
+  "include": [
+    "pulse-wasm/js/*.ts",
+    "vein/js/*.ts",
+    "plasma-tok-wasm/js/*.ts",
+    "packages/*/src/*.ts",
+    "packages/create-pulse/bin.ts",
+    "scripts/*.ts"
+  ]
+}

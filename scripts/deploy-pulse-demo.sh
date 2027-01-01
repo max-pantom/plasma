@@ -56,6 +56,8 @@ cp "$VOCAB_SRC" "$DIST/vocab/qwen2.5.tokenizer.json"
 blood build pulse_wasm --target wasm32-unknown-unknown --emit cdylib --opt 3 --lto full -o "$DIST/pulse.wasm"
 test -s "$DIST/pulse.wasm"
 mkdir -p "$DIST/pulse-wasm/js" "$DIST/vein/js" "$DIST/vein/kernels"
+[ -d node_modules/typescript ] || npm ci --no-audit --no-fund
+node scripts/build-ts.ts
 cp pulse-wasm/js/pulse.js pulse-wasm/js/kv.js "$DIST/pulse-wasm/js/"
 cp vein/js/capillary.js "$DIST/vein/js/"
 cp vein/kernels/manifest.json vein/kernels/*.wgsl "$DIST/vein/kernels/"

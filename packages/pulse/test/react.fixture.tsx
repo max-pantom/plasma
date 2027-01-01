@@ -1,4 +1,4 @@
-// The page react.browser.mjs drives: two chats on one model, and a plain usePulse, in Strict Mode.
+// The page react.browser.ts drives: two chats on one model, and a plain usePulse, in Strict Mode.
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";

@@ -41,7 +41,7 @@ const ai = await Pulse.load("hf:Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF");
 
 | you write | what loads |
 |---|---|
-| `"hf:owner/repo"` or `"owner/repo"` | the `Q4_0` (4-bit) file, or else the next format Pulse supports that fits your GPU |
+| `"hf:owner/repo"` or `"owner/repo"` | the `Q4_0` (4-bit) file, or else the next format Pulse supports |
 | `"hf:owner/repo/file.gguf"` | exactly that file |
 | `"hf:owner/repo@revision"` | that version of the repo |
 | `"hf:owner/repo"` with `{ hfToken }` | a private or gated repo. Never put your own token in a public page: visitors can read it. |
@@ -140,6 +140,45 @@ Options: `model`, `system`, `initialMessages`, `onFinish`, `onError`, the sampli
 - **Server rendering** is safe: nothing runs until the page is in the browser, and the file is marked `"use client"`.
 - React 18 or later. It is an optional peer dependency.
 
+### Vue
+
+The same two functions, returning refs. Pass a getter to follow options that change:
+
+```vue
+<script setup lang="ts">
+import { usePulseChat } from "@primitive8/pulse/vue";
+const { messages, send, stop, isBusy, percent } = usePulseChat({ model: "Qwen/Qwen2.5-1.5B-Instruct-GGUF" });
+</script>
+```
+
+### Svelte
+
+`createChat` from `@primitive8/pulse/chat` is a Svelte store:
+
+```svelte
+<script lang="ts">
+  import { onDestroy } from "svelte";
+  import { createChat } from "@primitive8/pulse/chat";
+  const chat = createChat();
+  onDestroy(chat.destroy);
+</script>
+
+{#each $chat.messages as m (m.id)}<p>{m.content}</p>{/each}
+<button onclick={() => chat.send("Hello!")}>Say hello</button>
+```
+
+### Anything else
+
+The same store works in plain TypeScript, or under any framework:
+
+```ts
+import { createChat } from "@primitive8/pulse/chat";
+
+const chat = createChat({ system: "You are a concise assistant." });
+chat.subscribe(({ messages, status }) => render(messages, status)); // called at once, then after every change
+await chat.send("Hello!");
+```
+
 ## API
 
 ### `Pulse.supported(): boolean`
@@ -188,7 +227,7 @@ The weights are kept in Cache Storage. `listSavedModels()` resolves with `[{ id,
 
 The models that resolve by short name, with their size, pinned URL, SHA-256 and licence.
 
-TypeScript types are included (`dist/index.d.ts`, `dist/react.d.ts`).
+Pulse is written in TypeScript, and its types are included.
 
 ## Models
 
@@ -207,7 +246,18 @@ await Pulse.load("https://example.com/qwen2.5-1.5b-instruct-q4_0.gguf");
 await Pulse.load(fileInput.files[0]);
 ```
 
-Pulse reads the GGUF header first and fails fast with a clear message if the architecture, weight format, or GPU memory does not fit. Llama and `Q4_K_M` K-quants are planned next. **Only Qwen2.5-0.5B-Instruct has been verified end-to-end so far.**
+Pulse reads the GGUF header first and fails fast with a clear message if it cannot run the architecture or weight format. Browsers do not say how much GPU memory there is, so a model that is too big fails while loading; `checkModel()` tells you how much it needs (`gpuBytes`). Llama and `Q4_K_M` K-quants are planned next.
+
+**Only Qwen2.5-0.5B-Instruct has been run end to end so far.** `checkModel()` accepted the headers of these on 2027-01-01 (4096 tokens of context):
+
+| model on Hugging Face | download | GPU memory |
+|---|---:|---:|
+| `Qwen/Qwen2.5-Coder-0.5B-Instruct-GGUF`, `Qwen/Qwen2-0.5B-Instruct-GGUF` | 0.4 GB | 0.5 GB |
+| `Qwen/Qwen1.5-0.5B-Chat-GGUF` | 0.4 GB | 1.2 GB |
+| `Qwen/Qwen2.5-1.5B-Instruct-GGUF`, `Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF`, `bartowski/DeepSeek-R1-Distill-Qwen-1.5B-GGUF` | 1.1 GB | 1.3 GB |
+| `Qwen/Qwen2.5-3B-Instruct-GGUF`, `Qwen/Qwen2.5-Coder-3B-Instruct-GGUF` | 2.0 GB | 2.3 GB |
+| `bartowski/Qwen2.5-7B-Instruct-GGUF`, `Qwen/Qwen2.5-Coder-7B-Instruct-GGUF`, `bartowski/Qwen2.5-Math-7B-Instruct-GGUF`, `bartowski/DeepSeek-R1-Distill-Qwen-7B-GGUF` | 4.4 GB | 4.9 GB |
+| `bartowski/Qwen2.5-14B-Instruct-GGUF`, `Qwen/Qwen2.5-Coder-14B-Instruct-GGUF`, `bartowski/DeepSeek-R1-Distill-Qwen-14B-GGUF` | 8.5 GB | 10.2 GB |
 
 ## Browser support and limits
 
@@ -239,6 +289,6 @@ Reading a long prompt is not faster than WebLLM: about 94% of Pulse's prefill ti
 
 ## What is in the package
 
-`dist/index.js` and friends (the API above), `dist/engine/` (the engine's own JavaScript, unchanged, and `pulse.wasm` built from [Blood](https://github.com/anomalyco/blood) source), `dist/kernels.js` (the WGSL kernels as strings), `dist/qwen2.5.tokenizer.json` (7 MB, Apache-2.0) and `dist/worker.js`. About 2.3 MB packed, 8.1 MB unpacked, almost all of it the tokenizer.
+`dist/index.js` and friends (the API above), `dist/engine/` (the engine, and `pulse.wasm` built from [Blood](https://github.com/anomalyco/blood) source), `dist/kernels.js` (the WGSL kernels as strings), `dist/qwen2.5.tokenizer.json` (7 MB, Apache-2.0) and `dist/worker.js`. About 2.3 MB packed, 8.1 MB unpacked, almost all of it the tokenizer.
 
 Licence: [LICENSE](LICENSE) (MIT, Primitive 8). Third-party files are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

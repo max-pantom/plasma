@@ -14,3 +14,8 @@ build/
 .wrangler/
 packages/*/dist/
 *.tgz
+# Generated from the .ts next to them by scripts/build-ts.ts
+pulse-wasm/js/*.js
+vein/js/capillary.js
+plasma-tok-wasm/js/*.js
+/packages/create-pulse/bin.js

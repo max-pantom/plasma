@@ -115,7 +115,7 @@ Cell in WebAssembly (Node 22, one core of the M4, 8 MB of text): 24 to 35 MB/s, 
 
 ## Build the packages
 
-Needs Blood 0.0.23 and `wasm-ld` (`scripts/setup.sh` installs and checks them), Node 18+ and npm.
+Needs Blood 0.0.23 and `wasm-ld` (`scripts/setup.sh` installs and checks them), Node 22.18+ and npm. The packages themselves run on Node 18+.
 
 ```sh
 scripts/build-packages.sh          # builds both .wasm files, assembles packages/*/dist, packs build/packages/*.tgz
@@ -131,8 +131,8 @@ The build is reproducible: a second run gives byte-identical tarballs (the scrip
 |---|---|
 | `packages/` | the npm packages (`pulse`, `cell`, `create-pulse`): hand-written sources and tests (`dist/` is generated) |
 | `examples/` | plain HTML pages and a Vite app |
-| `plasma-tok/`, `plasma-tok-wasm/`, `plasma-tok-cli/` | Cell: the Blood library (`caps: []`), its WebAssembly exports and wrapper, the command line tool |
-| `pulse/`, `pulse-text/`, `pulse-wasm/`, `vein/` | Pulse: plan and model loading, chat template and sampling, WebAssembly exports and JS, the WebGPU kernels and Capillary |
+| `plasma-tok/`, `plasma-tok-wasm/`, `plasma-tok-cli/` | Cell: the Blood library (`caps: []`), its WebAssembly exports and TypeScript wrapper, the command line tool |
+| `pulse/`, `pulse-text/`, `pulse-wasm/`, `vein/` | Pulse: plan and model loading, chat template and sampling, WebAssembly exports and TypeScript, the WebGPU kernels and Capillary. `node scripts/build-ts.ts` writes the `.js` files that the benchmarks and demos load. |
 | `docs/engineering.md` | how Plasma is built, tested and measured (the tokenizer CLI, Blood library, locked tests, benchmarks) |
 | `bench/`, `tests/locked/` | the locked proof and benchmarks |
 

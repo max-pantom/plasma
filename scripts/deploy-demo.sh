@@ -11,6 +11,8 @@ PROJECT=plasma-tok-demo
 blood build plasma_tok_wasm --target wasm32-unknown-unknown --emit cdylib --opt 3 --lto full -o demo/dist/plasma_tok.wasm
 mkdir -p demo/dist/vocab
 cp demo/index.html demo/style.css demo/app.js demo/src/icons.js demo/dist/
+[ -d node_modules/typescript ] || npm ci --no-audit --no-fund
+node scripts/build-ts.ts
 cp plasma-tok-wasm/js/plasma-tok.js demo/dist/
 # only vocabularies whose licences allow redistribution are hosted: GPT-2 (MIT) and Qwen 2.5 (Apache-2.0). Never Llama 3.
 cp data/vocab/gpt2.tokenizer.json data/vocab/qwen2.5.tokenizer.json demo/dist/vocab/
