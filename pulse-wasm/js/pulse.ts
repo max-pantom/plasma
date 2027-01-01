@@ -160,6 +160,9 @@ export interface EngineGenerateOptions {
   /** The answer is JSON that matches this JSON Schema. See json.ts. */
   schema?: object;
   addSchemaToPrompt?: boolean;
+  /** Required with `schema`: `constrain` from json.ts. The caller loads it, so that this file has no lazy import:
+   *  it also runs in a Web Worker, which most bundlers cannot split. */
+  constrain?: typeof import("./json.ts").constrain;
 }
 
 type StepStats = ReadMetrics & { textMs?: number };
@@ -1372,7 +1375,7 @@ function makeEngine(
     },
     async generate({
       messages, promptIds, maxTokens = 128, temperature = 0, topP = 1, topK = 0,
-      seed = 0, ignoreEos = false, signal, onToken, schema, addSchemaToPrompt = true,
+      seed = 0, ignoreEos = false, signal, onToken, schema, addSchemaToPrompt = true, constrain,
     }: EngineGenerateOptions = {}): Promise<EngineResult> {
       if (busy) throw Error("Pulse engine is already generating");
       gpu.ready();
@@ -1383,7 +1386,8 @@ function makeEngine(
       let queued: { done: Promise<void>; stats?: StepStats; slot: number } | undefined;
       try {
         // With a schema, the CPU picks each token from those that keep the answer valid JSON (json.ts).
-        const json = schema === undefined ? null : (await import("./json.ts")).constrain(schema, messages, addSchemaToPrompt,
+        if (schema !== undefined && !constrain) throw Error("Pulse engine needs `constrain` from json.js to use a schema");
+        const json = schema === undefined ? null : constrain!(schema, messages, addSchemaToPrompt,
           { count: tokenCount, bytes: (id) => tokenizer.bytes(id), isStop: (id) => id === graph.eos || tokenizer.isStop(id) });
         const start = performance.now();
         let prompt = promptIds ?? tokenizer.chat(json ? json.messages : messages);

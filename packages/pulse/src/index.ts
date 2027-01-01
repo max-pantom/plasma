@@ -119,7 +119,10 @@ async function startDirect(spec: ModelSpec, assets: ResolvedAssets, { signal, on
     modelUrl: spec.url, tiedOutput: spec.tiedOutput, contextLength: spec.contextLength,
     headers: spec.headers, signal, onProgress,
   }));
-  return { info: () => engine.info(), lost: engine.lost, generate: (options) => engine.generate(options), unload: () => engine.unload() };
+  // The schema checker is downloaded the first time a schema is used.
+  const generate: Backend["generate"] = async (options) => options?.schema === undefined ? engine.generate(options)
+    : engine.generate({ ...options, constrain: (await import("../../../pulse-wasm/js/json.ts")).constrain });
+  return { info: () => engine.info(), lost: engine.lost, generate, unload: () => engine.unload() };
 }
 
 // ---- streams ------------------------------------------------------------------------------------------------------
