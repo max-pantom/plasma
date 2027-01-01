@@ -136,7 +136,7 @@ Options: `model`, `system`, `initialMessages`, `onFinish`, `onError`, the sampli
 
 `usePulse(model, options)` gives you only the model: `{ status, percent, progress, error, ai, load, dispose }`.
 
-- **One copy per model.** Components that ask for the same model with the same options share it, and it is freed when the last one unmounts. Chats that share a model take turns.
+- **One copy per model.** Components that ask for the same model with the same options share it, and it is freed when the last one unmounts. Everything that uses a shared model takes turns ([One request at a time](#one-request-at-a-time)).
 - **Server rendering** is safe: nothing runs until the page is in the browser, and the file is marked `"use client"`.
 - React 18 or later. It is an optional peer dependency.
 
@@ -179,6 +179,50 @@ chat.subscribe(({ messages, status }) => render(messages, status)); // called at
 await chat.send("Hello!");
 ```
 
+### Vercel AI SDK
+
+`@primitive8/pulse/ai-sdk` makes Pulse a language model for the [AI SDK](https://ai-sdk.dev) (version 7), so `streamText`, `generateText` and `useChat` run in the browser.
+
+Starting fresh? Use [`usePulseChat`](#react): it needs no other package and shows loading progress. Already using the AI SDK? Use this.
+
+```sh
+npm install @primitive8/pulse ai @ai-sdk/provider
+```
+
+```ts
+import { streamText } from "ai";
+import { pulse } from "@primitive8/pulse/ai-sdk";
+
+const { textStream } = streamText({ model: pulse("qwen2.5-0.5b"), prompt: "Why is the sky blue?" });
+for await (const text of textStream) document.body.append(text);
+```
+
+`useChat` needs no server or API route. Give it the AI SDK's `DirectChatTransport` (this also needs `@ai-sdk/react`):
+
+```tsx
+"use client";
+import { useChat } from "@ai-sdk/react";
+import { pulse } from "@primitive8/pulse/ai-sdk";
+import { DirectChatTransport, ToolLoopAgent } from "ai";
+
+const transport = new DirectChatTransport({ agent: new ToolLoopAgent({ model: pulse("qwen2.5-0.5b") }) });
+
+export function Chat() {
+  const { messages, sendMessage, status } = useChat({ transport });
+  return (
+    <>
+      {messages.map((m) => <p key={m.id}>{m.parts.map((p) => (p.type === "text" ? p.text : ""))}</p>)}
+      <button disabled={status !== "ready"} onClick={() => sendMessage({ text: "Hello!" })}>Say hello</button>
+    </>
+  );
+}
+```
+
+- `pulse(model, options)` takes what `Pulse.load()` takes (including `worker`, `onProgress`, `hfToken`), or a model you have already loaded. The download starts at the first request; call `model.load()` to start it sooner and `model.dispose()` to free it.
+- `maxOutputTokens` (default 512), `temperature` (default greedy), `topP`, `topK`, `seed` and `abortSignal` work. Usage counts and finish reasons (`stop`, `length`) are reported, and Pulse's timings are in `providerMetadata.pulse`.
+- Penalties, stop sequences, tools, reasoning effort and JSON response formats (`Output.object()`) are not supported yet: you get a warning and ordinary text. Images and files are refused with `UnsupportedFunctionalityError`.
+- Requests to one model take turns, including with a `usePulseChat` on the same model (see [One request at a time](#one-request-at-a-time)).
+
 ## API
 
 ### `Pulse.supported(): boolean`
@@ -213,7 +257,16 @@ True when `navigator.gpu` exists in a secure context. It says nothing about the 
 - `ai.lost` is a promise that settles with an error if the GPU device is lost. The model cannot be used afterwards; load it again.
 - `ai.dispose()` frees the GPU memory (and ends the worker). The same as `ai.unload()`.
 
-One request runs at a time. Starting a second stream while one is running throws; abort the first or wait for it. A request that continues the previous conversation starts almost at once, because the engine keeps the shared part of the prompt in memory.
+#### One request at a time
+
+The engine answers one request at a time.
+
+- **A model you load with `Pulse.load()`** refuses a second stream while one is running: it throws, so abort the first or wait for it.
+- **A shared model** makes the second request wait instead. A model is shared when it comes from the store: `usePulse`, `usePulseChat`, `createModel`, `createChat` and `pulse("name")`. This covers chats, the AI SDK and your own `ai.generate()` or `ai.stream()` on that model. `pulse(ai)` also waits for whatever `ai` is doing.
+- A waiting request can be aborted (`signal`, `abort()`, `stop()`, `abortSignal`). If the running one fails or is aborted, the next one starts. Disposing the model rejects the waiting ones with "Pulse was disposed".
+- One chat still takes one message at a time: a second `chat.send()` on the same `ai.chat()` throws.
+
+A request that continues the previous conversation starts almost at once, because the engine keeps the shared part of the prompt in memory.
 
 ### `Pulse.checkModel(model?, { signal, tiedOutput, contextLength, hfToken, preferQuant, assets }): Promise<Check>`
 
@@ -289,6 +342,6 @@ Reading a long prompt is not faster than WebLLM: about 94% of Pulse's prefill ti
 
 ## What is in the package
 
-`dist/index.js` and friends (the API above), `dist/engine/` (the engine, and `pulse.wasm` built from [Blood](https://github.com/anomalyco/blood) source), `dist/kernels.js` (the WGSL kernels as strings), `dist/qwen2.5.tokenizer.json` (7 MB, Apache-2.0) and `dist/worker.js`. About 2.3 MB packed, 8.1 MB unpacked, almost all of it the tokenizer.
+`dist/index.js` and friends (the API above, with `ai-sdk.js` for the AI SDK), `dist/engine/` (the engine, and `pulse.wasm` built from [Blood](https://github.com/anomalyco/blood) source), `dist/kernels.js` (the WGSL kernels as strings), `dist/qwen2.5.tokenizer.json` (7 MB, Apache-2.0) and `dist/worker.js`. About 2.3 MB packed, 8.1 MB unpacked, almost all of it the tokenizer.
 
 Licence: [LICENSE](LICENSE) (MIT, Primitive 8). Third-party files are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
