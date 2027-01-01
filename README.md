@@ -1,3 +1,7 @@
+<p align="center">
+  <a href="https://pulse.primitive8.cc"><img src="docs/pulse-logo.gif" alt="Pulse" width="396"></a>
+</p>
+
 # Plasma
 
 Language-model tools that run in the browser, with no server. Three npm packages come out of this repository:
