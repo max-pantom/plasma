@@ -1,21 +1,22 @@
-// The Pulse logo. Blood fills the box and sloshes, then a pulse runs through the letters. The box never changes size.
-const W = 99, H = 36, FILL = 1500, BEAT = 950;
+// The Pulse logo, and the 404 drawn in the same letters. Blood fills the box and sloshes, then a pulse runs through the letters. The box never changes size.
+const FILL = 1500, BEAT = 950;
 const mark = document.querySelector(".mark"), still = matchMedia("(prefers-reduced-motion: reduce)");
 
 export async function logo(onStart) {
   const img = mark?.querySelector("img");
   if (!img) return;
   const file = new DOMParser().parseFromString(await (await fetch(img.src)).text(), "image/svg+xml");
+  const [, , W, H] = file.documentElement.getAttribute("viewBox").split(" ").map(Number), rule = file.querySelector("path").getAttribute("fill-rule");
   const points = file.querySelector("path").getAttribute("d").match(/[MLZ][^MLZ]*/g).map((c) => [c[0], ...(c.slice(1).match(/-?[\d.]+/g) ?? []).map(Number)]);
   const box = document.createElement("div");
   // Empty box with red letters behind; red blood with white letters in front, cut to the liquid's surface.
-  box.innerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Pulse"><defs><clipPath id="logo-blood"><path/></clipPath></defs><rect width="${W}" height="${H}" fill="#2a0505"/><path class="word" fill="#ff1717"/><g clip-path="url(#logo-blood)"><rect width="${W}" height="${H}" fill="#ff1717"/><path class="word" fill="#fff"/></g></svg>`;
+  box.innerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${img.alt}"><defs><clipPath id="logo-blood"><path/></clipPath></defs><rect width="${W}" height="${H}" fill="#2a0505"/><path class="word" fill="#ff1717" fill-rule="${rule}"/><g clip-path="url(#logo-blood)"><rect width="${W}" height="${H}" fill="#ff1717"/><path class="word" fill="#fff" fill-rule="${rule}"/></g></svg>`;
   const svg = box.firstChild, words = svg.querySelectorAll(".word"), blood = svg.querySelector("clipPath path");
   const bump = (x, at, wide) => Math.exp(-(((x - at) / wide) ** 2));
 
   function draw(level, slosh, t, beat) {
     let top = `M0 ${H}`;
-    for (let x = 0; x <= W; x += 3) top += `L${x} ${(level + slosh * (Math.sin(x / 11 + t / 95) + 0.5 * Math.sin(x / 5.5 - t / 70))).toFixed(2)}`;
+    for (let x = 0; x < W + 3; x += 3) top += `L${x} ${(level + slosh * (Math.sin(x / 11 + t / 95) + 0.5 * Math.sin(x / 5.5 - t / 70))).toFixed(2)}`;
     blood.setAttribute("d", `${top}L${W} ${H}Z`);
     const at = -30 + beat * (W + 60), on = beat > 0 && beat < 1;
     const d = points.map(([c, x, y]) => {

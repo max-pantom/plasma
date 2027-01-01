@@ -19,7 +19,7 @@ if (host) {
   }).join("");
   host.innerHTML = `<div class="field"><svg width="${W}" height="1220" viewBox="0 0 ${W} 1220" aria-hidden="true">${svg}</svg>` + TAGS.filter((t) => t[1] !== here).map(([name, href, ray, y]) => {
     const [ex, ey] = ENDS[ray], x = C[0] + ((ex - C[0]) * (y - C[1])) / (ey - C[1]);
-    return `<a class="tag" href="${href}" style="left:${x.toFixed(0)}px;top:${y}px;rotate:${{ vein: -17.7, cell: 15.9, capillary: 20.5, pulse: -28 }[name]}deg">${name}</a>`;
+    return `<a class="tag" href="/${href}" style="left:${x.toFixed(0)}px;top:${y}px;rotate:${{ vein: -17.7, cell: 15.9, capillary: 20.5, pulse: -28 }[name]}deg">${name}</a>`;
   }).join("") + "</div>";
   const root = host.querySelector("svg"), paths = [...root.querySelectorAll("path")], drops = [];
   let tint = ""; // the colour of the icon being pointed at; each pulse keeps the one it left with

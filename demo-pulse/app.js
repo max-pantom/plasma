@@ -1,3 +1,4 @@
+import { swap } from "./morph.js";
 import { ICONS } from "./src/icons.js";
 import { MODELS } from "./models.js";
 import "./site.js";
@@ -487,14 +488,13 @@ $("reload-btn").addEventListener("click", () => startLoad(state.selected));
 async function copyText(text, button) {
   try {
     await navigator.clipboard.writeText(text);
-    const old = button.textContent;
     const target = button.querySelector(".label") || button;
-    const before = target.textContent;
+    const before = button.dataset.text ??= target.textContent;
     button.style.minWidth = button.offsetWidth + "px";
-    target.textContent = "Copied";
+    swap(target, "Copied");
     say("Copied.");
     if (!USE_MOCK) window.signal?.("answer_copied");
-    setTimeout(() => { target.textContent = before || old; }, 1400);
+    setTimeout(() => swap(target, before), 1600);
   } catch {
     showError("The browser blocked clipboard access.");
   }
@@ -632,7 +632,7 @@ async function answer() {
   body.classList.add("streaming");
   decorate();
   toBottom();
-  $("run-note").textContent = "Reading…";
+  swap($("run-note"), "Reading…");
   $("s-tps").textContent = $("s-ttft").textContent = "–";
   trace(null);
   render();
@@ -667,7 +667,7 @@ async function answer() {
         if (!first) {
           first = now;
           $("s-ttft").textContent = fmtMs(now - start);
-          $("run-note").textContent = "Writing…";
+          swap($("run-note"), "Writing…");
           trace(60);
         } else {
           trace(now - previous);
@@ -726,7 +726,7 @@ async function answer() {
       if (!reply.content) body.textContent = "(no answer)";
     }
     state.generating = null;
-    $("run-note").textContent = "";
+    swap($("run-note"), "");
     decorate();
     render();
     if (document.activeElement === document.body) (narrow.matches || !state.engine ? $("transcript") : $("prompt")).focus({ preventScroll: true });

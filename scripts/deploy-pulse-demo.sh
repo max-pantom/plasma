@@ -24,12 +24,15 @@ rm -rf "$DIST"
 mkdir -p "$DIST/src" "$DIST/fonts" "$DIST/vocab" "$DIST/logo"
 
 # Static page assets and mock engine (?mock=1)
-for asset in index.html how.html benchmarks.html docs.html family.html cell.html pulse.html vein.html capillary.html \
-  style.css pulse.css chat.css app.js chat.js site.js docs.js vein.js rays.js stream.js logo.js pulse-mark.svg pulse-wordmark.svg \
+for asset in index.html how.html benchmarks.html docs.html family.html cell.html pulse.html vein.html capillary.html 404.html \
+  style.css pulse.css chat.css app.js chat.js site.js docs.js vein.js rays.js stream.js logo.js morph.js pulse-404.svg pulse-mark.svg pulse-wordmark.svg \
   models.js markdown.js figures.js figs.js charts.js cache.js mock-engine.js \
   favicon.ico favicon.svg apple-touch-icon.png og.png llms.txt robots.txt sitemap.xml; do
   cp "demo-pulse/$asset" "$DIST/"
 done
+# Morphing text (npm package torph, MIT).
+[ -d node_modules/torph ] || npm ci --no-audit --no-fund
+{ echo "/*! torph, MIT, https://github.com/lochie/torph"; cat node_modules/torph/LICENSE; echo "*/"; cat node_modules/torph/dist/index.mjs; } > "$DIST/torph.js"
 cp demo-pulse/src/icons.js "$DIST/src/"
 cp demo-pulse/logo/*.svg "$DIST/logo/"
 mkdir -p "$DIST/data"
@@ -63,6 +66,8 @@ node scripts/build-ts.ts
 cp pulse-wasm/js/pulse.js pulse-wasm/js/kv.js "$DIST/pulse-wasm/js/"
 cp vein/js/capillary.js "$DIST/vein/js/"
 cp vein/kernels/manifest.json vein/kernels/*.wgsl "$DIST/vein/kernels/"
+
+node scripts/stamp-site.ts "$DIST"
 
 # Verify no file in demo-pulse/dist exceeds Cloudflare Pages' 25 MiB (26,214,400 byte) per-file limit.
 MAX_BYTES=26214400

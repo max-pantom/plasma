@@ -29,15 +29,19 @@
 <header class="top"><div class="nav"><a class="brand2" href="./">Pulse<small>by p8</small></a><nav aria-label="Pages"><a class="tag" href="how.html">How it works</a><a class="tag" href="benchmarks.html">Benchmarks</a><a class="tag" href="docs.html" aria-current="page">Docs</a><div class="fam"><a class="tag" href="family.html">Family</a><div class="drop"><div><a href="cell.html" style="--part:var(--cell)"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-neck" d="M16 18Q32 27 48 19V37Q32 29 16 38z"/><path class="k-bud" fill-rule="evenodd" d="M31 17a12 12 0 1 1 24 0a12 12 0 1 1 -24 0z"/><path class="k-mother" fill-rule="evenodd" d="M5 38.5a16 16 0 1 1 32 0a16 16 0 1 1 -32 0z"/></svg><span><b>Cell</b>Splits text into tokens, the pieces a model reads.</span></a><a href="pulse.html" style="--part:var(--pulse)"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-heart" fill-rule="evenodd" d="M10 30a20 20 0 1 1 40 0a20 20 0 1 1 -40 0z"/><path class="k-dart" fill-rule="evenodd" d="M11.06 53.69L54.18 10.55L49.94 6.31L6.82 49.45z"/></svg><span><b>Pulse</b>Loads the model and writes the answers.</span></a><a href="capillary.html" style="--part:var(--capillary)"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-wall" fill-rule="evenodd" d="M6 6H38L6 38z"/><path class="k-wall b" fill-rule="evenodd" d="M54 54H22L54 22z"/><path class="k-bead" fill-rule="evenodd" d="M21.5 30a8.5 8.5 0 1 1 17 0a8.5 8.5 0 1 1 -17 0z"/></svg><span><b>Capillary</b>The thin JavaScript layer that sends Vein’s work to the GPU.</span></a><a href="vein.html" style="--part:var(--vein)"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-wall" fill-rule="evenodd" d="M6 6H20V26L6 40z"/><path class="k-wall b" fill-rule="evenodd" d="M54 54V40H34L20 54z"/><path fill-rule="evenodd" d="M34 6H54V26H34z"/><path class="k-fork" fill-rule="evenodd" d="M20 33a7 7 0 1 1 14 0a7 7 0 1 1 -14 0z"/><path class="k-fork b" fill-rule="evenodd" d="M20 33a7 7 0 1 1 14 0a7 7 0 1 1 -14 0z"/></svg><span><b>Vein</b>Small GPU programs that do the model’s heavy maths.</span></a></div></div></div></nav><div class="end"><a class="tag" href="https://github.com/max-pantom/plasma">Star on GitHub</a><a class="tag light" href="./#app">Try now</a></div></div></header>
 <div class="rays"></div>
 <main id="main" tabindex="-1"><div class="wrap">
-<header class="hero3" id="top"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path fill-rule="evenodd" d="M11 10L31 30L11 50L6 45L21 30L6 15z"/><path class="k-blink" fill-rule="evenodd" d="M33 43h21v7h-21z"/></svg><h1>Install Pulse, load a model and stream a reply</h1></header><section class="sec" id="developers"><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-down" fill-rule="evenodd" d="M24 6L36 6L36 20L46 20L30 36L14 20L24 20z"/><path fill-rule="evenodd" d="M6 34H14V46H46V34H54V54H6z"/></svg><div class="sec-text"><h2>Start a new app</h2><p data-now>This makes a small chat app that already uses Pulse, in plain JavaScript.</p><p data-soon hidden>This makes a small chat app that already uses Pulse, in React or plain TypeScript.</p></div></div><div class="sec-body"><div class="win snippet"><div class="win-bar"><span class="win-title">Terminal</span></div>
+<header class="hero3" id="top"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path fill-rule="evenodd" d="M11 10L31 30L11 50L6 45L21 30L6 15z"/><path class="k-blink" fill-rule="evenodd" d="M33 43h21v7h-21z"/></svg><h1>Install Pulse, load a model and stream a reply</h1></header><section class="sec" id="developers"><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-down" fill-rule="evenodd" d="M24 6L36 6L36 20L46 20L30 36L14 20L24 20z"/><path fill-rule="evenodd" d="M6 34H14V46H46V34H54V54H6z"/></svg><div class="sec-text"><h2>Start a new app</h2><p>This makes a small chat app that already uses Pulse, in React.</p></div></div><div class="sec-body"><div class="win snippet"><div class="win-bar"><span class="win-title">Terminal</span></div>
 <pre tabindex="0" aria-label="Terminal, Shell"><code data-lang="Shell"># Make a new folder with a chat app in it.
 npm create @primitive8/pulse@latest my-chat
 # Go into it and fetch the packages.
 cd my-chat
 npm install
 # Start it, then open the address it prints.
-npm run dev</code></pre><span class="lang">Shell</span></div><div data-soon hidden><p class="note">For plain TypeScript, without React, use this first line instead:</p><div class="win snippet"><div class="win-bar"><span class="win-title">Terminal</span></div>
-<pre tabindex="0" aria-label="Terminal, Shell"><code data-lang="Shell"># The same app without React.
+npm run dev</code></pre><span class="lang">Shell</span></div><div><p class="note">For Vue, Svelte or plain TypeScript, use one of these as the first line instead:</p><div class="win snippet"><div class="win-bar"><span class="win-title">Terminal</span></div>
+<pre tabindex="0" aria-label="Terminal, Shell"><code data-lang="Shell"># Vue
+npm create @primitive8/pulse@latest my-chat -- --template vue
+# Svelte
+npm create @primitive8/pulse@latest my-chat -- --template svelte
+# Plain TypeScript
 npm create @primitive8/pulse@latest my-chat -- --template vanilla</code></pre><span class="lang">Shell</span></div></div></div></section>
 <section class="sec" id="add"><div class="sec-head solo"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path fill-rule="evenodd" d="M11 10L31 30L11 50L6 45L21 30L6 15z"/><path class="k-blink" fill-rule="evenodd" d="M33 43h21v7h-21z"/></svg><div class="sec-text"><h2>Add Pulse to an app you have</h2></div></div><div class="sec-body"><div class="win snippet"><div class="win-bar"><span class="win-title">Terminal</span></div>
 <pre tabindex="0" aria-label="Terminal, Shell"><code data-lang="Shell"># Add Pulse to your project.
@@ -51,30 +55,7 @@ const ai = await Pulse.load("qwen2.5-0.5b");
 for await (const text of ai.stream("Why is the sky blue?")) {
   document.body.append(text);
 }</code></pre><span class="lang">TypeScript</span></div><p class="note">Vein and Capillary come inside the package. There is nothing else to install.</p></div></section>
-<!-- data-soon: waits for @primitive8/pulse 0.1.1, create-pulse 0.1.1 and primitive8-cell on PyPI. data-now: what works until then.
-     To look at the waiting parts, add ?preview to the address. After the release, delete the data-now parts and the words "data-soon hidden". -->
-<section class="sec" id="react" data-now><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-pop" fill-rule="evenodd" d="M26 6h28v14h-28z"/><path class="k-pop w2" fill-rule="evenodd" d="M6 24h40v30h-40zM12 31h28v6h-28zM12 41h16v6h-16z"/></svg><div class="sec-text"><h2>React</h2><p><code>usePulse</code> loads the model and tells you how far it is.</p></div></div><div class="sec-body"><div class="win snippet"><div class="win-bar"><span class="win-title">Ask.tsx</span></div>
-<pre tabindex="0" aria-label="Ask.tsx, TypeScript"><code data-lang="TypeScript">import { useState } from "react";
-import { usePulse } from "@primitive8/pulse/react";
-
-export function Ask() {
-  const [answer, setAnswer] = useState("");
-  // load() downloads the model on the first visit, then reads the saved copy.
-  const { status, progress, error, ai, load } = usePulse("qwen2.5-0.5b");
-
-  async function ask() {
-    setAnswer("");
-    // The reply arrives in small pieces, as the model writes it.
-    for await (const text of ai!.stream("Why is the sky blue?")) setAnswer((a) =&gt; a + text);
-  }
-
-  if (status === "unsupported") return &lt;p&gt;This browser has no WebGPU.&lt;/p&gt;;
-  if (status === "error") return &lt;p role="alert"&gt;{error?.message}&lt;/p&gt;;
-  if (status === "loading") return &lt;p&gt;Loading {Math.round((progress?.fraction ?? 0) * 100)}%&lt;/p&gt;;
-  if (status !== "ready") return &lt;button onClick={load}&gt;Load the model&lt;/button&gt;;
-  return &lt;&gt;&lt;button onClick={ask}&gt;Ask&lt;/button&gt;&lt;p&gt;{answer}&lt;/p&gt;&lt;/&gt;;
-}</code></pre><span class="lang">TypeScript</span></div><p class="note">The model is freed when the component goes away.</p></div></section>
-<section class="sec" id="react-chat" data-soon hidden><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-pop" fill-rule="evenodd" d="M26 6h28v14h-28z"/><path class="k-pop w2" fill-rule="evenodd" d="M6 24h40v30h-40zM12 31h28v6h-28zM12 41h16v6h-16z"/></svg><div class="sec-text"><h2>React</h2><p><code>usePulseChat</code> runs a whole chat: it loads the model, keeps the messages, and streams each reply.</p></div></div><div class="sec-body"><div class="win snippet"><div class="win-bar"><span class="win-title">Chat.tsx</span></div>
+<section class="sec" id="react"><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-pop" fill-rule="evenodd" d="M26 6h28v14h-28z"/><path class="k-pop w2" fill-rule="evenodd" d="M6 24h40v30h-40zM12 31h28v6h-28zM12 41h16v6h-16z"/></svg><div class="sec-text"><h2>React</h2><p><code>usePulseChat</code> runs a whole chat: it loads the model, keeps the messages, and streams each reply.</p></div></div><div class="sec-body"><div class="win snippet"><div class="win-bar"><span class="win-title">Chat.tsx</span></div>
 <pre tabindex="0" aria-label="Chat.tsx, TypeScript"><code data-lang="TypeScript">import { useState } from "react";
 import { usePulseChat } from "@primitive8/pulse/react";
 
@@ -99,7 +80,34 @@ export function Chat() {
     &lt;/form&gt;
   );
 }</code></pre><span class="lang">TypeScript</span></div><p class="note">Components that use the same model with the same settings share one copy, so it takes up GPU memory once. If you only want the model, without the chat, use <code>usePulse</code>.</p></div></section>
-<section class="sec" id="ai-sdk" data-soon hidden><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-split" fill-rule="evenodd" d="M6 6h22v22h-22z"/><path fill-rule="evenodd" d="M32 6h22v22h-22zM6 32h22v22h-22z"/><path class="k-pop" fill-rule="evenodd" d="M32 32h22v22h-22z"/></svg><div class="sec-text"><h2>Already using the AI SDK?</h2><p>Pulse can be the model behind Vercel’s <a href="https://ai-sdk.dev">AI SDK</a>, version 7. If you don’t use the AI SDK, skip this. Nothing extra is installed.</p></div></div><div class="sec-body"><div class="win snippet"><div class="win-bar"><span class="win-title">Terminal</span></div>
+<section class="sec" id="vue"><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-pop" fill-rule="evenodd" d="M26 6h28v14h-28z"/><path class="k-pop w2" fill-rule="evenodd" d="M6 24h40v30h-40zM12 31h28v6h-28zM12 41h16v6h-16z"/></svg><div class="sec-text"><h2>Vue</h2><p>The same chat as in React. The values it returns are refs.</p></div></div><div class="sec-body"><div class="win snippet"><div class="win-bar"><span class="win-title">Chat.vue</span></div>
+<pre tabindex="0" aria-label="Chat.vue, Vue"><code data-lang="Vue">&lt;script setup lang="ts"&gt;
+import { usePulseChat } from "@primitive8/pulse/vue";
+
+// The first send() also loads the model.
+const { messages, send, stop, isBusy, percent } = usePulseChat({
+  model: "qwen2.5-0.5b",
+});
+&lt;/script&gt;
+
+&lt;template&gt;
+  &lt;p v-for="m in messages" :key="m.id"&gt;{{ m.content }}&lt;/p&gt;
+  &lt;button v-if="isBusy" @click="stop()"&gt;Stop&lt;/button&gt;
+  &lt;button v-else @click="send('Hello!')"&gt;Say hello&lt;/button&gt;
+&lt;/template&gt;</code></pre><span class="lang">Vue</span></div></div></section>
+<section class="sec" id="svelte"><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-pop" fill-rule="evenodd" d="M26 6h28v14h-28z"/><path class="k-pop w2" fill-rule="evenodd" d="M6 24h40v30h-40zM12 31h28v6h-28zM12 41h16v6h-16z"/></svg><div class="sec-text"><h2>Svelte</h2><p><code>createChat</code> is a Svelte store that holds the whole chat.</p></div></div><div class="sec-body"><div class="win snippet"><div class="win-bar"><span class="win-title">Chat.svelte</span></div>
+<pre tabindex="0" aria-label="Chat.svelte, Svelte"><code data-lang="Svelte">&lt;script lang="ts"&gt;
+  import { onDestroy } from "svelte";
+  import { createChat } from "@primitive8/pulse/chat";
+
+  // A Svelte store. The first send() also loads the model.
+  const chat = createChat({ model: "qwen2.5-0.5b" });
+  onDestroy(chat.destroy);
+&lt;/script&gt;
+
+{#each $chat.messages as m (m.id)}&lt;p&gt;{m.content}&lt;/p&gt;{/each}
+&lt;button onclick={() =&gt; chat.send("Hello!")}&gt;Say hello&lt;/button&gt;</code></pre><span class="lang">Svelte</span></div><p class="note">The same store works in plain TypeScript: call <code>chat.subscribe()</code> to hear about each change.</p></div></section>
+<section class="sec" id="ai-sdk"><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-split" fill-rule="evenodd" d="M6 6h22v22h-22z"/><path fill-rule="evenodd" d="M32 6h22v22h-22zM6 32h22v22h-22z"/><path class="k-pop" fill-rule="evenodd" d="M32 32h22v22h-22z"/></svg><div class="sec-text"><h2>Already using the AI SDK?</h2><p>Pulse can be the model behind Vercel’s <a href="https://ai-sdk.dev">AI SDK</a>, version 7. If you don’t use the AI SDK, skip this. Nothing extra is installed.</p></div></div><div class="sec-body"><div class="win snippet"><div class="win-bar"><span class="win-title">Terminal</span></div>
 <pre tabindex="0" aria-label="Terminal, Shell"><code data-lang="Shell"># Add Pulse next to the AI SDK.
 npm install @primitive8/pulse ai @ai-sdk/provider</code></pre><span class="lang">Shell</span></div><div class="win snippet"><div class="win-bar"><span class="win-title">main.ts</span></div>
 <pre tabindex="0" aria-label="main.ts, TypeScript"><code data-lang="TypeScript">import { streamText } from "ai";
@@ -111,7 +119,7 @@ const { textStream } = streamText({
   prompt: "Why is the sky blue?",
 });
 for await (const text of textStream) document.body.append(text);</code></pre><span class="lang">TypeScript</span></div><p class="note"><code>generateText</code> and <code>useChat</code> work too. Tools, images and JSON output are not supported yet.</p></div></section>
-<section class="sec" id="huggingface"><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-lift" fill-rule="evenodd" d="M10 6L38 6L50 18L50 54L10 54zM17 22h26v6h-26zM17 32h26v6h-26zM17 42h26v6h-26z"/></svg><div class="sec-text"><h2>Use a model from Hugging Face</h2><p data-now>Put <code>hf:</code> and the model’s name in the code, as in <code>hf:owner/repo</code>.</p><p data-soon hidden>Put the model’s name in the code. <code>owner/repo</code> works with or without <code>hf:</code> in front.</p><p>Pulse runs Qwen2-type models: Qwen2.5, Qwen2.5 Coder, DeepSeek-R1-Distill-Qwen, and models made from them. Llama models do not load.</p></div></div><div class="sec-body"><div class="win snippet"><div class="win-bar"><span class="win-title">main.ts</span></div>
+<section class="sec" id="huggingface"><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-lift" fill-rule="evenodd" d="M10 6L38 6L50 18L50 54L10 54zM17 22h26v6h-26zM17 32h26v6h-26zM17 42h26v6h-26z"/></svg><div class="sec-text"><h2>Use a model from Hugging Face</h2><p>Put the model’s name in the code. <code>owner/repo</code> works with or without <code>hf:</code> in front.</p><p>Pulse runs Qwen2-type models: Qwen2.5, Qwen2.5 Coder, DeepSeek-R1-Distill-Qwen, and models made from them. Llama models do not load.</p></div></div><div class="sec-body"><div class="win snippet"><div class="win-bar"><span class="win-title">main.ts</span></div>
 <pre tabindex="0" aria-label="main.ts, TypeScript"><code data-lang="TypeScript">import { Pulse } from "@primitive8/pulse";
 
 // Reads only the start of the file, to see if Pulse can run it here.
@@ -129,8 +137,19 @@ if (check.ok) {
   // Keep Vite from moving the package away from the files it ships with.
   optimizeDeps: { exclude: ["@primitive8/pulse"] },
 };</code></pre><span class="lang">TypeScript</span></div></div></section>
+<section class="sec" id="worker"><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-pop" fill-rule="evenodd" d="M26 6h28v14h-28z"/><path class="k-pop w2" fill-rule="evenodd" d="M6 24h40v30h-40zM12 31h28v6h-28zM12 41h16v6h-16z"/></svg><div class="sec-text"><h2>Keep the page smooth</h2><p>Add <code>worker: true</code> to run Pulse away from the page’s own work.</p></div></div><div class="sec-body"><div class="win snippet"><div class="win-bar"><span class="win-title">main.ts</span></div>
+<pre tabindex="0" aria-label="main.ts, TypeScript"><code data-lang="TypeScript">// The model loads and writes in a Web Worker, so the page never freezes.
+const ai = await Pulse.load("qwen2.5-0.5b", { worker: true });</code></pre><span class="lang">TypeScript</span></div></div></section>
+<section class="sec" id="private-models"><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-pop" fill-rule="evenodd" d="M26 6h28v14h-28z"/><path class="k-pop w2" fill-rule="evenodd" d="M6 24h40v30h-40zM12 31h28v6h-28zM12 41h16v6h-16z"/></svg><div class="sec-text"><h2>Private Hugging Face models</h2><p>Pass a Hugging Face token to load a private repo, or one that asks you to accept its terms.</p></div></div><div class="sec-body"><div class="win snippet"><div class="win-bar"><span class="win-title">main.ts</span></div>
+<pre tabindex="0" aria-label="main.ts, TypeScript"><code data-lang="TypeScript">// Pulse sends the token to Hugging Face and never saves it.
+const ai = await Pulse.load("hf:owner/private-repo", { hfToken });</code></pre><span class="lang">TypeScript</span></div><p class="note">Never put your own token in a public page, because visitors can read it. Ask each visitor for theirs.</p></div></section>
+<section class="sec" id="csp"><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path fill-rule="evenodd" d="M6 6h48v48h-48zM12 12h36v36h-36z"/><path class="k-fill" fill-rule="evenodd" d="M16 27.5h28v16.5h-28z"/></svg><div class="sec-text"><h2>Security settings</h2><p>If your site sends a Content Security Policy, it has to allow these.</p></div></div><div class="sec-body"><div class="win snippet"><div class="win-bar"><span class="win-title">Content-Security-Policy</span></div>
+<pre tabindex="0" aria-label="Content-Security-Policy, Header"><code data-lang="Header">script-src 'self' 'wasm-unsafe-eval';
+worker-src 'self';
+connect-src 'self' blob: https://huggingface.co https://*.huggingface.co https://*.hf.co</code></pre><span class="lang">Header</span></div><p class="note"><code>worker-src</code> is only needed with <code>worker: true</code>.</p></div></section>
+<section class="sec" id="turns"><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path fill-rule="evenodd" d="M6 6h48v48h-48zM12 12h36v36h-36z"/><path class="k-fill" fill-rule="evenodd" d="M16 27.5h28v16.5h-28z"/></svg><div class="sec-text"><h2>One reply at a time</h2><p>A model writes one reply at a time. With <code>usePulseChat</code>, <code>createChat</code> and the AI SDK, a second request waits for its turn. A model you load yourself with <code>Pulse.load()</code> throws an error instead, so stop the first reply or wait for it to finish.</p></div></div></section>
 <section class="sec" id="needs"><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path fill-rule="evenodd" d="M6 6h48v48h-48zM12 12h36v36h-36z"/><path class="k-fill" fill-rule="evenodd" d="M16 27.5h28v16.5h-28z"/></svg><div class="sec-text"><h2>What your visitors need</h2><p>A browser with WebGPU and about 0.7 GB of memory. The first visit downloads a 284 MB model, which is then saved in the browser.</p><p>Pulse was tested in Chromium on a Mac. Firefox and Windows have not been tested.</p></div></div></section>
-<section class="sec" id="cell" style="--part:var(--cell);--rival:var(--cell-2)"><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-neck" d="M16 18Q32 27 48 19V37Q32 29 16 38z"/><path class="k-bud" fill-rule="evenodd" d="M31 17a12 12 0 1 1 24 0a12 12 0 1 1 -24 0z"/><path class="k-mother" fill-rule="evenodd" d="M5 38.5a16 16 0 1 1 32 0a16 16 0 1 1 -32 0z"/></svg><div class="sec-text"><h2>Cell on its own</h2><p>Use it, for example, to count tokens before you send a prompt. <span data-soon hidden>It works in TypeScript and in Python.</span></p></div></div><div class="sec-body"><div class="win snippet"><div class="win-bar"><span class="win-title">Terminal</span></div>
+<section class="sec" id="cell" style="--part:var(--cell);--rival:var(--cell-2)"><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-neck" d="M16 18Q32 27 48 19V37Q32 29 16 38z"/><path class="k-bud" fill-rule="evenodd" d="M31 17a12 12 0 1 1 24 0a12 12 0 1 1 -24 0z"/><path class="k-mother" fill-rule="evenodd" d="M5 38.5a16 16 0 1 1 32 0a16 16 0 1 1 -32 0z"/></svg><div class="sec-text"><h2>Cell on its own</h2><p>Use it, for example, to count tokens before you send a prompt.</p></div></div><div class="sec-body"><div class="win snippet"><div class="win-bar"><span class="win-title">Terminal</span></div>
 <pre tabindex="0" aria-label="Terminal, Shell"><code data-lang="Shell"># For TypeScript and JavaScript.
 npm install @primitive8/cell</code></pre><span class="lang">Shell</span></div><div class="win snippet"><div class="win-bar"><span class="win-title">main.ts</span></div>
 <pre tabindex="0" aria-label="main.ts, TypeScript"><code data-lang="TypeScript">import { Cell } from "@primitive8/cell";
@@ -138,7 +157,7 @@ npm install @primitive8/cell</code></pre><span class="lang">Shell</span></div><d
 // Loads the vocabulary the Qwen2.5 models use.
 const tok = await Cell.load("qwen2.5");
 // Counts tokens without running a model.
-tok.count("Hello, world!"); // 4</code></pre><span class="lang">TypeScript</span></div><div data-soon hidden><div class="win snippet"><div class="win-bar"><span class="win-title">Terminal</span></div>
+tok.count("Hello, world!"); // 4</code></pre><span class="lang">TypeScript</span></div><div data-unready><p class="note">The Python package is not ready yet. This is how it will look.</p><div class="win snippet"><div class="win-bar"><span class="win-title">Terminal</span></div>
 <pre tabindex="0" aria-label="Terminal, Shell"><code data-lang="Shell"># For Python 3.10 or later.
 pip install primitive8-cell</code></pre><span class="lang">Shell</span></div><div class="win snippet"><div class="win-bar"><span class="win-title">main.py</span></div>
 <pre tabindex="0" aria-label="main.py, Python"><code data-lang="Python">from primitive8_cell import Cell
@@ -150,10 +169,9 @@ tok.count("Hello, world!")  # 4
 # Text to token numbers, and back.
 ids = tok.encode("Hello, world!")
 tok.decode(ids)</code></pre><span class="lang">Python</span></div></div></div></section>
-<section class="sec" id="languages"><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-lift" fill-rule="evenodd" d="M30 6L54 18L30 30L6 18z"/><path fill-rule="evenodd" d="M6 22L30 34L54 22L54 30L30 42L6 30z"/><path class="k-sink" fill-rule="evenodd" d="M6 34L30 46L54 34L54 42L30 54L6 42z"/></svg><div class="sec-text"><h2>What works in which language</h2><p>Pulse needs the GPU access a browser gives, so it has no Python version.</p></div></div><div class="sec-body"><div class="table-scroll" tabindex="0" role="region" aria-label="Languages"><table><thead><tr><th></th><th>TypeScript and React</th><th>Python</th><th>Blood</th></tr></thead><tbody><tr><td><b>Cell</b>, counts and splits text</td><td><code>@primitive8/cell</code></td><td><span data-now>Not yet</span><code data-soon hidden>primitive8-cell</code></td><td><a href="cell.html#code">Yes</a></td></tr><tr><td><b>Pulse</b>, runs the model</td><td><code>@primitive8/pulse</code></td><td>No</td><td>No</td></tr><tr><td><b>Starter app</b></td><td><code>@primitive8/create-pulse</code></td><td>No</td><td>No</td></tr></tbody></table></div><p class="note">MIT licensed under Primitive 8.</p></div></section>
+<section class="sec" id="languages"><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-lift" fill-rule="evenodd" d="M30 6L54 18L30 30L6 18z"/><path fill-rule="evenodd" d="M6 22L30 34L54 22L54 30L30 42L6 30z"/><path class="k-sink" fill-rule="evenodd" d="M6 34L30 46L54 34L54 42L30 54L6 42z"/></svg><div class="sec-text"><h2>What works in which language</h2><p>Pulse needs the GPU access a browser gives, so it has no Python version.</p></div></div><div class="sec-body"><div class="table-scroll" tabindex="0" role="region" aria-label="Languages"><table><thead><tr><th></th><th>TypeScript, React, Vue, Svelte</th><th>Python</th><th>Blood</th></tr></thead><tbody><tr><td><b>Cell</b>, counts and splits text</td><td><code>@primitive8/cell</code></td><td>Not ready yet</td><td><a href="cell.html#code">Yes</a></td></tr><tr><td><b>Pulse</b>, runs the model</td><td><code>@primitive8/pulse</code></td><td>No</td><td>No</td></tr><tr><td><b>Starter app</b></td><td><code>@primitive8/create-pulse</code></td><td>No</td><td>No</td></tr></tbody></table></div><p class="note">MIT licensed under Primitive 8.</p></div></section>
 <section class="sec" id="models"><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-lift" fill-rule="evenodd" d="M10 6L38 6L50 18L50 54L10 54zM17 22h26v6h-26zM17 32h26v6h-26zM17 42h26v6h-26z"/></svg><div class="sec-text"><h2>Models</h2>
-<p>Pulse is an engine, not a single model. Today it loads GGUF files of the <code>qwen2</code> architecture with <code>Q4_0</code>, <code>Q8_0</code>, <code>F16</code>, <code>BF16</code>, or <code>F32</code> weights using the Qwen2.5 vocabulary. You can load a Hugging Face repo (<code>hf:owner/repo</code>), a direct GGUF URL, or a local file; Pulse reads the GGUF header first and fails fast if the architecture, format, or memory does not fit. Llama models and <code>Q4_K_M</code> files do not load.</p>
-<p>Only Qwen2.5 0.5B Instruct has been run and checked here. The other models in the live chat are marked "Not tested yet" and may not work.</p></div></div>
+<p>Pulse is an engine, not a single model. Today it loads GGUF files of the <code>qwen2</code> architecture with <code>Q4_0</code>, <code>Q8_0</code>, <code>F16</code>, <code>BF16</code>, or <code>F32</code> weights using the Qwen2.5 vocabulary. You can load a Hugging Face repo (<code>hf:owner/repo</code>), a direct GGUF URL, or a local file; Pulse reads the GGUF header first and fails fast if the architecture, format, or memory does not fit. Llama models and <code>Q4_K_M</code> files do not load.</p></div></div>
 <div class="sec-body"><div class="table-scroll" tabindex="0" role="region" aria-label="Models offered"><table id="licence-table"><thead><tr><th>Model</th><th>Download</th><th>Licence</th></tr></thead><tbody></tbody></table></div>
 <h3 class="sub">Support status</h3>
 <div class="table-scroll" tabindex="0" role="region" aria-label="Model support status"><table><thead><tr><th>Family / Model</th><th>Formats</th><th>Status</th></tr></thead><tbody>

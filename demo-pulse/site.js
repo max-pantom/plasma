@@ -3,9 +3,7 @@ import { ICONS } from "./src/icons.js";
 import { SOURCE_URL } from "./models.js";
 import { FIGS } from "./figs.js";
 import { drawCharts } from "./charts.js";
-
-// Parts of the docs that wait for a release: ?preview swaps them in.
-if (new URLSearchParams(location.search).has("preview")) for (const e of document.querySelectorAll("[data-soon], [data-now]")) e.hidden = "now" in e.dataset;
+import { swap } from "./morph.js";
 
 const root = document.documentElement;
 const all = (sel, from = document) => [...from.querySelectorAll(sel)];
@@ -17,7 +15,7 @@ export const say = (text) => { const sr = document.getElementById("sr"); if (sr)
 for (const node of all("[data-icon]")) node.innerHTML = ICONS[node.dataset.icon] || "";
 
 /* ---------------------------------------------------------------- code: highlighting and a copy button on every block */
-const TOKENS = /(\/\/.*|\{\/\*.*?\*\/\}|(?<=\s|^)#\s.*)|("(?:[^"\\\n]|\\.)*"|`[^`\n]*`)|(@\w+|\b(?:pub|fn|let|mut|if|else|for|in|return|try|catch|true|false|struct|var|const|await|import|from|export|function|default)\b)|\b(\d[\d._]*u?)\b/gm;
+const TOKENS = /((?<!:)\/\/.*|\{\/\*.*?\*\/\}|(?<=\s|^)#\s.*)|("(?:[^"\\\n]|\\.)*"|`[^`\n]*`)|(@\w+|\b(?:pub|fn|let|mut|if|else|for|in|return|try|catch|true|false|struct|var|const|await|import|from|export|function|default)\b)|\b(\d[\d._]*u?)\b/gm;
 function highlight(code) {
   const source = code.textContent, parts = [];
   let last = 0;
@@ -48,11 +46,17 @@ function copyButton(pre) {
   button.type = "button";
   button.className = "tag copy-code";
   button.innerHTML = `<span class="label">Copy</span>`;
+  const label = button.querySelector(".label");
+  let timer = 0;
+  const tell = (text) => { swap(label, text); clearTimeout(timer); timer = setTimeout(() => { swap(label, "Copy"); button.classList.remove("no"); }, 1600); };
+  // Code for a package that is not published yet cannot be copied, by the button or by hand.
+  const early = pre.closest("[data-unready]");
+  const refuse = () => { button.classList.add("no"); tell("Not ready yet"); say("Not ready yet. This package is not published."); };
+  if (early) pre.addEventListener("copy", (e) => { e.preventDefault(); refuse(); });
   button.addEventListener("click", async () => {
-    const label = button.querySelector(".label");
-    try { await navigator.clipboard.writeText(shell ? pre.textContent.replace(/^#.*\n/gm, "") : pre.textContent); label.textContent = "Copied"; say("Copied."); window.signal?.("code_copied"); }
-    catch { label.textContent = "Blocked"; say("The browser blocked clipboard access."); }
-    setTimeout(() => { label.textContent = "Copy"; }, 1400);
+    if (early) return refuse();
+    try { await navigator.clipboard.writeText(shell ? pre.textContent.replace(/^#.*\n/gm, "") : pre.textContent); tell("Copied"); say("Copied."); window.signal?.("code_copied"); }
+    catch { tell("Blocked"); say("The browser blocked clipboard access."); }
   });
   pre.before(wrap);
   wrap.append(button, pre);
@@ -159,7 +163,7 @@ export const ready = (async () => {
     if (SOURCE_URL && node.tagName === "A") node.href = SOURCE_URL + node.dataset.source;
   }
   try {
-    const data = await (await fetch("data/benchmarks.json", { cache: "no-cache" })).json();
+    const data = await (await fetch("/data/benchmarks.json", { cache: "no-cache" })).json();
     data.metrics = new Map(Object.values(data.groups).flatMap((g) => g.metrics).map((m) => [m.id, m]));
     const v = values(data);
     for (const node of all("[data-v]")) node.textContent = v[node.dataset.v] ?? "—";
