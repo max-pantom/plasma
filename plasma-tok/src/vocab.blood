@@ -82,8 +82,9 @@ pub fn pow2_at_least(n: u64) -> u64 {
     }
 }
 
-/// Builds the bytes -> id hash table over all `in_hash` tokens, and the single-byte token table.
-pub fn Vocab.build_hash(mut v: Vocab) fails { LoadError } {
+/// Builds the bytes -> id hash table over all `in_hash` tokens, and the single-byte token table. A byte without a token is an error
+/// unless `missing_ok`; it then keeps NONE in the table and encodes to nothing.
+pub fn Vocab.build_hash(mut v: Vocab, missing_ok: bool) fails { LoadError } {
     let n: u64 = v.tlen.len()
     let count: u64 = 0
     for id in 0..n { if v.hashed[id] { count += 1 } }
@@ -110,7 +111,7 @@ pub fn Vocab.build_hash(mut v: Vocab) fails { LoadError } {
     for b in 0..256 {
         let one: [u8; 1] = [b.to_u8()]
         let id: u32 = v.find(one)
-        if id == 4294967295 { fail load_error("not a byte-level vocabulary: no single-byte token for byte $b") }
+        if id == 4294967295 && !missing_ok { fail load_error("not a byte-level vocabulary: no single-byte token for byte $b") }
         v.byte_id[b] = id
     }
 }

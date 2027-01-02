@@ -119,7 +119,7 @@ const { textStream } = streamText({
   prompt: "Why is the sky blue?",
 });
 for await (const text of textStream) document.body.append(text);</code></pre><span class="lang">TypeScript</span></div><p class="note"><code>generateText</code> and <code>useChat</code> work too. Tools, images and JSON output are not supported yet.</p></div></section>
-<section class="sec" id="huggingface"><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-lift" fill-rule="evenodd" d="M10 6L38 6L50 18L50 54L10 54zM17 22h26v6h-26zM17 32h26v6h-26zM17 42h26v6h-26z"/></svg><div class="sec-text"><h2>Use a model from Hugging Face</h2><p>Put the model’s name in the code. <code>owner/repo</code> works with or without <code>hf:</code> in front.</p><p>Pulse runs Qwen2-type models: Qwen2.5, Qwen2.5 Coder, DeepSeek-R1-Distill-Qwen, and models made from them. Llama models do not load.</p></div></div><div class="sec-body"><div class="win snippet"><div class="win-bar"><span class="win-title">main.ts</span></div>
+<section class="sec" id="huggingface"><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-lift" fill-rule="evenodd" d="M10 6L38 6L50 18L50 54L10 54zM17 22h26v6h-26zM17 32h26v6h-26zM17 42h26v6h-26z"/></svg><div class="sec-text"><h2>Use a model from Hugging Face</h2><p>Put the model’s name in the code. <code>owner/repo</code> works with or without <code>hf:</code> in front.</p><p>Pulse runs Qwen2.5, Qwen2.5 Coder, DeepSeek-R1-Distill-Qwen, SmolLM, SmolLM2, and models made from them. Other Llama models do not load.</p></div></div><div class="sec-body"><div class="win snippet"><div class="win-bar"><span class="win-title">main.ts</span></div>
 <pre tabindex="0" aria-label="main.ts, TypeScript"><code data-lang="TypeScript">import { Pulse } from "@primitive8/pulse";
 
 // Reads only the start of the file, to see if Pulse can run it here.
@@ -131,7 +131,7 @@ if (check.ok) {
 } else {
   // Says in words what does not fit.
   console.log(check.detail);
-}</code></pre><span class="lang">TypeScript</span></div><p class="note">Only Qwen2.5 0.5B has been run from start to finish. <a href="#should-work">27 more models</a> should work, but have not been run.</p></div></section>
+}</code></pre><span class="lang">TypeScript</span></div><p class="note">Qwen2.5 0.5B, SmolLM and SmolLM2 have been run from start to finish. <a href="#should-work">27 more models</a> should work, but have not been run.</p></div></section>
 <section class="sec" id="vite"><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-left" fill-rule="evenodd" d="M4 30L19 15L24 20L14 30L24 40L19 45z"/><path class="k-right" fill-rule="evenodd" d="M56 30L41 15L36 20L46 30L36 40L41 45z"/><path class="k-lean" fill-rule="evenodd" d="M28.95 52.54L36.95 8.54L31.05 7.46L23.05 51.46z"/></svg><div class="sec-text"><h2>Vite</h2><p>Add this to the config. Without it, the dev server can lose the files Pulse ships with.</p></div></div><div class="sec-body"><div class="win snippet"><div class="win-bar"><span class="win-title">vite.config.ts</span></div>
 <pre tabindex="0" aria-label="vite.config.ts, TypeScript"><code data-lang="TypeScript">export default {
   // Keep Vite from moving the package away from the files it ships with.
@@ -171,13 +171,16 @@ ids = tok.encode("Hello, world!")
 tok.decode(ids)</code></pre><span class="lang">Python</span></div></div></div></section>
 <section class="sec" id="languages"><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-lift" fill-rule="evenodd" d="M30 6L54 18L30 30L6 18z"/><path fill-rule="evenodd" d="M6 22L30 34L54 22L54 30L30 42L6 30z"/><path class="k-sink" fill-rule="evenodd" d="M6 34L30 46L54 34L54 42L30 54L6 42z"/></svg><div class="sec-text"><h2>What works in which language</h2><p>Pulse needs the GPU access a browser gives, so it has no Python version.</p></div></div><div class="sec-body"><div class="table-scroll" tabindex="0" role="region" aria-label="Languages"><table><thead><tr><th></th><th>TypeScript, React, Vue, Svelte</th><th>Python</th><th>Blood</th></tr></thead><tbody><tr><td><b>Cell</b>, counts and splits text</td><td><code>@primitive8/cell</code></td><td>Not ready yet</td><td><a href="cell.html#code">Yes</a></td></tr><tr><td><b>Pulse</b>, runs the model</td><td><code>@primitive8/pulse</code></td><td>No</td><td>No</td></tr><tr><td><b>Starter app</b></td><td><code>@primitive8/create-pulse</code></td><td>No</td><td>No</td></tr></tbody></table></div><p class="note">MIT licensed under Primitive 8.</p></div></section>
 <section class="sec" id="models"><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-lift" fill-rule="evenodd" d="M10 6L38 6L50 18L50 54L10 54zM17 22h26v6h-26zM17 32h26v6h-26zM17 42h26v6h-26z"/></svg><div class="sec-text"><h2>Models</h2>
-<p>Pulse is an engine, not a single model. Today it loads GGUF files of the <code>qwen2</code> architecture with <code>Q4_0</code>, <code>Q8_0</code>, <code>F16</code>, <code>BF16</code>, or <code>F32</code> weights using the Qwen2.5 vocabulary. You can load a Hugging Face repo (<code>hf:owner/repo</code>), a direct GGUF URL, or a local file; Pulse reads the GGUF header first and fails fast if the architecture, format, or memory does not fit. Llama models and <code>Q4_K_M</code> files do not load.</p></div></div>
+<p>Pulse is an engine, not a single model. Today it loads Qwen2, SmolLM and SmolLM2 models as GGUF files with <code>Q4_0</code>, <code>Q8_0</code>, <code>F16</code>, <code>BF16</code>, or <code>F32</code> weights. You can load a Hugging Face repo (<code>hf:owner/repo</code>), a direct GGUF URL, or a local file; Pulse reads the GGUF header first and fails fast if the architecture, format, or memory does not fit. Other Llama models and <code>Q4_K_M</code> files do not load.</p></div></div>
 <div class="sec-body"><div class="table-scroll" tabindex="0" role="region" aria-label="Models offered"><table id="licence-table"><thead><tr><th>Model</th><th>Download</th><th>Licence</th></tr></thead><tbody></tbody></table></div>
 <h3 class="sub">Support status</h3>
 <div class="table-scroll" tabindex="0" role="region" aria-label="Model support status"><table><thead><tr><th>Family / Model</th><th>Formats</th><th>Status</th></tr></thead><tbody>
 <tr><td>Qwen2.5 0.5B Instruct</td><td><code>Q4_0</code></td><td>Verified</td></tr>
+<tr><td>SmolLM2 135M and 360M Instruct</td><td><code>Q4_0</code></td><td>Verified</td></tr>
+<tr><td>SmolLM 135M and 360M Instruct</td><td><code>Q4_0</code></td><td>Verified</td></tr>
+<tr><td>Other SmolLM and SmolLM2 models, and models made from them</td><td><code>Q4_0</code>, <code>Q8_0</code>, <code>F16</code>, <code>BF16</code>, <code>F32</code></td><td>Should work if it fits in GPU memory. Not tested yet.</td></tr>
 <tr><td>Other Qwen2, Qwen2.5 and Qwen1.5 models, and models made from them</td><td><code>Q4_0</code>, <code>Q8_0</code>, <code>F16</code>, <code>BF16</code>, <code>F32</code></td><td>Should work if it fits in GPU memory. Not tested yet.</td></tr>
-<tr><td>Llama, Qwen3, Gemma, Mistral, and any <code>Q4_K_M</code> file</td><td><code>Q4_K_M</code> and more</td><td>Not supported</td></tr>
+<tr><td>Other Llama models, Qwen3, Gemma, Mistral, and any <code>Q4_K_M</code> file</td><td><code>Q4_K_M</code> and more</td><td>Not supported</td></tr>
 </tbody></table></div>
 <h3 class="sub" id="should-work">Models that should work</h3>
 <p>We have not run these 27 models. Pulse read the start of each file on 1 January 2027 and accepted its type, weight format and vocabulary. To try one, pass its Hugging Face name to <code>Pulse.load()</code>.</p>
@@ -211,7 +214,7 @@ tok.decode(ids)</code></pre><span class="lang">Python</span></div></div></div></
 <tr><td>DeepCoder 14B</td><td><a href="https://huggingface.co/bartowski/agentica-org_DeepCoder-14B-Preview-GGUF" style="white-space:nowrap"><code>bartowski/agentica-org_DeepCoder-14B-Preview-GGUF</code></a></td><td>8.5 GB</td><td>10.2 GB</td></tr>
 </tbody></table></div>
 <p class="note">GPU memory is an estimate for a 4,096-token chat. The name matters: the same model from another uploader can use a weight format Pulse does not read. For example, bartowski’s <code>Q4_0</code> files of Qwen2.5 1.5B and 3B do not load, but Qwen’s own files pass the check. Some models, including Qwen2.5 3B, have licences that limit commercial use, so read the licence first.</p>
-<p class="note">Models are by the Qwen team at Alibaba Cloud and by DeepSeek, fetched from Hugging Face at a fixed revision. Some files are bartowski's GGUF conversions. Fonts: <a href="fonts/LICENSE-geist.txt">Geist</a>, SIL Open Font License, served from this site.</p></div></section>
+<p class="note">Models are by the Qwen team at Alibaba Cloud, by DeepSeek, and by Hugging Face (SmolLM), fetched from Hugging Face at a fixed revision. Some files are GGUF conversions by bartowski and Second State. Fonts: <a href="fonts/LICENSE-geist.txt">Geist</a>, SIL Open Font License, served from this site.</p></div></section>
 
 
 </div></main>

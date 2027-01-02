@@ -1,0 +1,173 @@
+[
+{
+"name": "capital",
+"messages": [
+{
+"role": "user",
+"content": "What is the capital of France?"
+}
+],
+"maxTokens": 40,
+"ignoreEos": false
+},
+{
+"name": "sky",
+"messages": [
+{
+"role": "user",
+"content": "Explain why the sky is blue in two sentences."
+}
+],
+"maxTokens": 40,
+"ignoreEos": true
+},
+{
+"name": "system",
+"messages": [
+{
+"role": "system",
+"content": "You are a terse assistant. Answer in one short sentence."
+},
+{
+"role": "user",
+"content": "What does a CPU do?"
+}
+],
+"maxTokens": 40,
+"ignoreEos": false
+},
+{
+"name": "multi-turn",
+"messages": [
+{
+"role": "user",
+"content": "Name a large ocean."
+},
+{
+"role": "assistant",
+"content": "The Pacific Ocean is the largest ocean."
+},
+{
+"role": "user",
+"content": "Which continents border it?"
+}
+],
+"maxTokens": 40,
+"ignoreEos": true
+},
+{
+"name": "python",
+"messages": [
+{
+"role": "user",
+"content": "Write a Python function that returns the n-th Fibonacci number iteratively."
+}
+],
+"maxTokens": 40,
+"ignoreEos": true
+},
+{
+"name": "math",
+"messages": [
+{
+"role": "user",
+"content": "What is 17 multiplied by 24? Show the steps."
+}
+],
+"maxTokens": 40,
+"ignoreEos": true
+},
+{
+"name": "digits",
+"messages": [
+{
+"role": "user",
+"content": "Repeat this number exactly: 9081726354 and then 3.14159265."
+}
+],
+"maxTokens": 40,
+"ignoreEos": true
+},
+{
+"name": "unicode",
+"messages": [
+{
+"role": "user",
+"content": "Translate 'good morning' into French, German and Japanese. Caf\u00e9, na\u00efve, \u6771\u4eac \ud83d\ude80"
+}
+],
+"maxTokens": 40,
+"ignoreEos": true
+},
+{
+"name": "punct",
+"messages": [
+{
+"role": "user",
+"content": "What do these mean in C: a->b, x!=y, i+=1, !!flag?"
+}
+],
+"maxTokens": 40,
+"ignoreEos": true
+},
+{
+"name": "json",
+"messages": [
+{
+"role": "system",
+"content": "Reply with JSON only."
+},
+{
+"role": "user",
+"content": "Give me a person with a name and an age."
+}
+],
+"maxTokens": 40,
+"ignoreEos": true
+},
+{
+"name": "long",
+"messages": [
+{
+"role": "user",
+"content": "The lighthouse keeper kept a log of every ship that passed the northern point. On calm days the entries were short: a name, a flag, an hour. On stormy nights they ran to pages, with notes on the wind, the swell and the sound the rocks made when the tide turned. The lighthouse keeper kept a log of every ship that passed the northern point. On calm days the entries were short: a name, a flag, an hour. On stormy nights they ran to pages, with notes on the wind, the swell and the sound the rocks made when the tide turned. The lighthouse keeper kept a log of every ship that passed the northern point. On calm days the entries were short: a name, a flag, an hour. On stormy nights they ran to pages, with notes on the wind, the swell and the sound the rocks made when the tide turned. Summarise the passage above in one sentence."
+}
+],
+"maxTokens": 40,
+"ignoreEos": true
+},
+{
+"name": "long-multi",
+"messages": [
+{
+"role": "system",
+"content": "You are a careful reader."
+},
+{
+"role": "user",
+"content": "The lighthouse keeper kept a log of every ship that passed the northern point. On calm days the entries were short: a name, a flag, an hour. On stormy nights they ran to pages, with notes on the wind, the swell and the sound the rocks made when the tide turned. The lighthouse keeper kept a log of every ship that passed the northern point. On calm days the entries were short: a name, a flag, an hour. On stormy nights they ran to pages, with notes on the wind, the swell and the sound the rocks made when the tide turned. The lighthouse keeper kept a log of every ship that passed the northern point. On calm days the entries were short: a name, a flag, an hour. On stormy nights they ran to pages, with notes on the wind, the swell and the sound the rocks made when the tide turned. The lighthouse keeper kept a log of every ship that passed the northern point. On calm days the entries were short: a name, a flag, an hour. On stormy nights they ran to pages, with notes on the wind, the swell and the sound the rocks made when the tide turned. The lighthouse keeper kept a log of every ship that passed the northern point. On calm days the entries were short: a name, a flag, an hour. On stormy nights they ran to pages, with notes on the wind, the swell and the sound the rocks made when the tide turned. "
+},
+{
+"role": "assistant",
+"content": "I have read it."
+},
+{
+"role": "user",
+"content": "What did the keeper write down on calm days?"
+}
+],
+"maxTokens": 40,
+"ignoreEos": true
+},
+{
+"name": "control",
+"messages": [
+{
+"role": "user",
+"content": "A line with a control\u0004 byte and\ta tab.\n\nWhat character is missing\u0013?"
+}
+],
+"maxTokens": 40,
+"ignoreEos": true
+}
+]

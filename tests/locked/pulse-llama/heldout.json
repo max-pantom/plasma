@@ -1,0 +1,91 @@
+[
+{
+"name": "h-planet",
+"messages": [
+{
+"role": "user",
+"content": "Which planet is closest to the Sun?"
+}
+],
+"maxTokens": 40,
+"ignoreEos": false
+},
+{
+"name": "h-list",
+"messages": [
+{
+"role": "user",
+"content": "List three healthy breakfast ideas."
+}
+],
+"maxTokens": 40,
+"ignoreEos": true
+},
+{
+"name": "h-system",
+"messages": [
+{
+"role": "system",
+"content": "You speak like a pirate."
+},
+{
+"role": "user",
+"content": "How do I make a cup of tea?"
+}
+],
+"maxTokens": 40,
+"ignoreEos": true
+},
+{
+"name": "h-sql",
+"messages": [
+{
+"role": "user",
+"content": "Write a SQL query that counts orders per customer since 2024-01-01."
+}
+],
+"maxTokens": 40,
+"ignoreEos": true
+},
+{
+"name": "h-turns",
+"messages": [
+{
+"role": "user",
+"content": "I have 3 apples and buy 12 more."
+},
+{
+"role": "assistant",
+"content": "You now have 15 apples."
+},
+{
+"role": "user",
+"content": "I give away 7. How many are left?"
+}
+],
+"maxTokens": 40,
+"ignoreEos": false
+},
+{
+"name": "h-long",
+"messages": [
+{
+"role": "user",
+"content": "Here are my notes.\n1. Order 1007 shipped on day 2.\n2. Order 1014 shipped on day 3.\n3. Order 1021 shipped on day 4.\n4. Order 1028 shipped on day 5.\n5. Order 1035 shipped on day 6.\n6. Order 1042 shipped on day 7.\n7. Order 1049 shipped on day 8.\n8. Order 1056 shipped on day 9.\n9. Order 1063 shipped on day 10.\n10. Order 1070 shipped on day 11.\n11. Order 1077 shipped on day 12.\n12. Order 1084 shipped on day 13.\n13. Order 1091 shipped on day 14.\n14. Order 1098 shipped on day 15.\n15. Order 1105 shipped on day 16.\n16. Order 1112 shipped on day 17.\n17. Order 1119 shipped on day 18.\n18. Order 1126 shipped on day 19.\n19. Order 1133 shipped on day 20.\n20. Order 1140 shipped on day 21.\n21. Order 1147 shipped on day 22.\n22. Order 1154 shipped on day 23.\n23. Order 1161 shipped on day 24.\n24. Order 1168 shipped on day 25.\nWhich order number is listed first?"
+}
+],
+"maxTokens": 40,
+"ignoreEos": true
+},
+{
+"name": "h-mixed",
+"messages": [
+{
+"role": "user",
+"content": "\u0393\u03b5\u03b9\u03ac \u03c3\u03bf\u03c5! What language is this? Also: \u0645\u0631\u062d\u0628\u0627, \u041f\u0440\u0438\u0432\u0435\u0442, \uc548\ub155\ud558\uc138\uc694 \ud83d\udc4b\ud83c\udffd"
+}
+],
+"maxTokens": 40,
+"ignoreEos": true
+}
+]

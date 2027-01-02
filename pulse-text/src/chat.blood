@@ -14,6 +14,9 @@ pub const QWEN25_IM_END: u32 = 151645
 /// Qwen2.5 official default system prompt (from Qwen2.5-0.5B-Instruct `tokenizer_config.json`).
 pub const QWEN25_DEFAULT_SYSTEM: str = "You are Qwen, created by Alibaba Cloud. You are a helpful assistant."
 
+/// SmolLM2's default system prompt (from its chat template).
+pub const SMOLLM_DEFAULT_SYSTEM: str = "You are a helpful AI assistant named SmolLM, trained by Hugging Face"
+
 /// Conversation role for a chat message.
 @derive(Copy, Eq)
 pub enum Role {
@@ -121,7 +124,7 @@ pub fn ChatTemplate.qwen25(t: plasma_tok.Tok) -> ChatTemplate fails { TextError 
 }
 
 /// Builds the Qwen2.5 chat template with a custom default system prompt (used when `messages` does
-/// not start with a `System` message).
+/// not start with a `System` message). An empty prompt adds no system turn.
 pub fn ChatTemplate.qwen25_with_system(t: plasma_tok.Tok, default_system: str) -> ChatTemplate fails { TextError } {
     let im_start: u32 = find_special_id(t, "<|im_start|>")
     if im_start == plasma_tok.NONE {
@@ -162,7 +165,7 @@ pub fn ChatTemplate.qwen25_with_system(t: plasma_tok.Tok, default_system: str) -
         default_system: default_system.clone()
     }
     let def_sys: Vec<u32> = []
-    encode_turn(tpl, t, .System, default_system, mut def_sys, mut scratch)?
+    if default_system.len() > 0 { encode_turn(tpl, t, .System, default_system, mut def_sys, mut scratch)? }
     tpl.default_system_ids = def_sys
     tpl
 }
@@ -221,8 +224,13 @@ priv fn encode_plain_str(t: plasma_tok.Tok, text: str, mut out: Vec<u32>, mut sc
 /// Renders chat messages using whichever template matches the vocabulary's special tokens:
 /// Qwen2.5 ChatML (`<|im_start|>`/`<|im_end|>`), DeepSeek-R1 (`<｜User｜>`/`<｜Assistant｜>`), or a plain fallback.
 pub fn render_chat_auto(t: plasma_tok.Tok, messages: [Message], add_generation_prompt: bool) -> Vec<u32> fails { TextError } {
+    render_chat_with_system(t, QWEN25_DEFAULT_SYSTEM, messages, add_generation_prompt)?
+}
+
+/// `render_chat_auto` for a model whose ChatML template has another default system prompt than Qwen's.
+pub fn render_chat_with_system(t: plasma_tok.Tok, default_system: str, messages: [Message], add_generation_prompt: bool) -> Vec<u32> fails { TextError } {
     if find_special_id(t, "<|im_start|>") != plasma_tok.NONE && find_special_id(t, "<|im_end|>") != plasma_tok.NONE {
-        let tpl: ChatTemplate = ChatTemplate.qwen25(t)?
+        let tpl: ChatTemplate = ChatTemplate.qwen25_with_system(t, default_system)?
         return tpl.render(t, messages, add_generation_prompt)?
     }
     let ds_user: u32 = find_special_id(t, "<｜User｜>")

@@ -69,6 +69,16 @@ test "chat template: default system prompt, single user turn, generation prompt"
     assert count_id(ids.view_of(), 151645) == 2
 }
 
+test "chat template: an empty default system prompt adds no system turn" {
+    let p: plasma_tok.Packed = tiny_qwen_packed()?
+    let tok: plasma_tok.Tok = plasma_tok.Tok.from_packed(p)?
+    let msgs: Vec<Message> = [Message { role: .User, content: "Hi" }]
+    let ids: Vec<u32> = render_chat_with_system(tok, "", msgs.view_of(), true)?
+    let decoded: Vec<u8> = []
+    tok.decode_into(ids.view_of(), mut decoded)?
+    assert bytes_eq_str(decoded.view_of(), "<|im_start|>user\nHi<|im_end|>\n<|im_start|>assistant\n")
+}
+
 test "chat template: custom system prompt and multi-turn conversation" {
     let p: plasma_tok.Packed = tiny_qwen_packed()?
     let tok: plasma_tok.Tok = plasma_tok.Tok.from_packed(p)?
