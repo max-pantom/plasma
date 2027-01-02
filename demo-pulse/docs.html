@@ -131,7 +131,7 @@ if (check.ok) {
 } else {
   // Says in words what does not fit.
   console.log(check.detail);
-}</code></pre><span class="lang">TypeScript</span></div><p class="note">Qwen2.5 0.5B, SmolLM and SmolLM2 have been run from start to finish. <a href="#should-work">27 more models</a> should work, but have not been run.</p></div></section>
+}</code></pre><span class="lang">TypeScript</span></div><p class="note">Qwen2.5 0.5B, SmolLM and SmolLM2 have been run from start to finish. <a href="#should-work">27 more models</a> should work, but have not been run.</p><p class="note">SmolLM and SmolLM2 run in the chat on this site. In your own app they need <code>@primitive8/pulse</code> 0.1.2, which is not out yet. Version 0.1.1 does not load them.</p></div></section>
 <section class="sec" id="vite"><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-left" fill-rule="evenodd" d="M4 30L19 15L24 20L14 30L24 40L19 45z"/><path class="k-right" fill-rule="evenodd" d="M56 30L41 15L36 20L46 30L36 40L41 45z"/><path class="k-lean" fill-rule="evenodd" d="M28.95 52.54L36.95 8.54L31.05 7.46L23.05 51.46z"/></svg><div class="sec-text"><h2>Vite</h2><p>Add this to the config. Without it, the dev server can lose the files Pulse ships with.</p></div></div><div class="sec-body"><div class="win snippet"><div class="win-bar"><span class="win-title">vite.config.ts</span></div>
 <pre tabindex="0" aria-label="vite.config.ts, TypeScript"><code data-lang="TypeScript">export default {
   // Keep Vite from moving the package away from the files it ships with.

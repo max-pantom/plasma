@@ -78,6 +78,7 @@ interface Tokenizer {
   isStop(id: number): boolean;
   chat(messages: unknown): Words;
   decode(id: number, utf8: TextDecoder): string;
+  bytes(id: number): Uint8Array;
 }
 
 interface Graph {
@@ -156,6 +157,12 @@ export interface EngineGenerateOptions {
   ignoreEos?: boolean;
   signal?: AbortSignal;
   onToken?: (token: { id: number; text: string }) => void;
+  /** The answer is JSON that matches this JSON Schema. See json.ts. */
+  schema?: object;
+  addSchemaToPrompt?: boolean;
+  /** Required with `schema`: `constrain` from json.ts. The caller loads it, so that this file has no lazy import:
+   *  it also runs in a Web Worker, which most bundlers cannot split. */
+  constrain?: typeof import("./json.ts").constrain;
 }
 
 type StepStats = ReadMetrics & { textMs?: number };
@@ -1108,14 +1115,15 @@ function packTokenizer(wasm: Wasm, io: MemoryIO, source: number, length: number,
       } finally { io.free(p, json.length); }
     },
     decode(id, utf8) {
-      if (id >= count) return "";
+      return id >= count ? "" : utf8.decode(this.bytes(id), streamOptions);
+    },
+    bytes(id) {
       if (memory !== wasm.memory.buffer) {
         memory = wasm.memory.buffer;
         ranges = io.words(tokenRanges, count * 2);
       }
       const start = ranges[id * 2];
-      const size = ranges[id * 2 + 1];
-      return utf8.decode(io.bytes(arena + start, size), streamOptions);
+      return io.bytes(arena + start, ranges[id * 2 + 1]);
     },
   };
 }
@@ -1367,7 +1375,7 @@ function makeEngine(
     },
     async generate({
       messages, promptIds, maxTokens = 128, temperature = 0, topP = 1, topK = 0,
-      seed = 0, ignoreEos = false, signal, onToken,
+      seed = 0, ignoreEos = false, signal, onToken, schema, addSchemaToPrompt = true, constrain,
     }: EngineGenerateOptions = {}): Promise<EngineResult> {
       if (busy) throw Error("Pulse engine is already generating");
       gpu.ready();
@@ -1377,12 +1385,16 @@ function makeEngine(
       // A greedy step queued before the token it consumes has been read back.
       let queued: { done: Promise<void>; stats?: StepStats; slot: number } | undefined;
       try {
+        // With a schema, the CPU picks each token from those that keep the answer valid JSON (json.ts).
+        if (schema !== undefined && !constrain) throw Error("Pulse engine needs `constrain` from json.js to use a schema");
+        const json = schema === undefined ? null : constrain!(schema, messages, addSchemaToPrompt,
+          { count: tokenCount, bytes: (id) => tokenizer.bytes(id), isStop: (id) => id === graph.eos || tokenizer.isStop(id) });
         const start = performance.now();
-        let prompt = promptIds ?? tokenizer.chat(messages);
+        let prompt = promptIds ?? tokenizer.chat(json ? json.messages : messages);
         const tokenizeMs = performance.now() - start;
         validate(prompt, Math.max(0, maxTokens - 1));
         const greedy = !(temperature > 0) || topK === 1 || topP <= 0;
-        const k = greedy ? 1 : topK > 0 && topK <= 32 ? topK : 0;
+        const k = json ? 0 : greedy ? 1 : topK > 0 && topK <= 32 ? topK : 0;
         const mode = k ? "pick" : "logits";
         const utf8 = new TextDecoder("utf-8", { ignoreBOM: true });
         const generated = new Uint32Array(maxTokens);
@@ -1413,7 +1425,15 @@ function makeEngine(
           views();
           const t = performance.now();
           let id = outputWords[at];
-          if (!greedy) {
+          if (json) {
+            const best = json.best(io.floats(output, tokenCount), greedy ? 1 : Math.min(topK || 40, 128));
+            id = best[0][0];
+            if (!greedy) {
+              const scores = io.floats(output, best.length * 2); // the sampler's list of (id, score) pairs
+              best.forEach(([token, score], i) => { outputWords[i * 2] = token; scores[i * 2 + 1] = score; });
+              id = wasm.pulse_sample(rng, 1, 0, 0, output, best.length, temperature, topP, topK, cands, vocab, prob, vocab) >>> 0;
+            }
+          } else if (!greedy) {
             id = wasm.pulse_sample(rng, 1, k ? 0 : output, k ? 0 : tokenCount, k ? output : 0, k,
               temperature, topP, topK, cands, vocab, prob, vocab) >>> 0;
           }
@@ -1426,12 +1446,13 @@ function makeEngine(
           if (n === 1) first = last;
           else if (profile) stepStats!.push({ ...stats, textMs: last - t });
           onToken?.({ id, text: chunk });
+          if (json?.accept(id)) { finishReason = "stop"; break; }
           if (signal?.aborted) { finishReason = "abort"; break; }
           if (n === maxTokens) break;
           views();
           inputView[0] = id;
           const current = queued ?? step(n, 0, false);
-          queued = greedy && n + 1 < maxTokens ? step(n + 1, current.slot ^ 1, true) : undefined;
+          queued = greedy && !json && n + 1 < maxTokens ? step(n + 1, current.slot ^ 1, true) : undefined;
           await current.done;
           // The speculative next step may consume a stop token. Only claim
           // this confirmed input, never the last emitted but unfed token.

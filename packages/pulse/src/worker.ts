@@ -1,5 +1,6 @@
 // Runs the Pulse engine in a Web Worker so that loading and generating never block the page.
 // Started by Pulse.load(name, { worker: true }); the protocol is private to this package.
+import { constrain } from "../../../pulse-wasm/js/json.ts";
 import * as pulse from "../../../pulse-wasm/js/pulse.ts";
 import { withKernels } from "./assets.ts";
 import type { FromWorker, ToWorker } from "./protocol.ts";
@@ -28,7 +29,7 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
       send({ id, type: "result", value: engine.info() });
     } else if (data.type === "generate") {
       const value = await engine!.generate({
-        ...data.options, signal: controller.signal,
+        ...data.options, constrain, signal: controller.signal,
         onToken: (token) => send({ id, type: "token", value: token }),
       });
       send({ id, type: "result", value });

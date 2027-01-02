@@ -1,0 +1,11 @@
+{
+  "title": "JSON that always matches your schema", "slug": "pulse-json", "metric": "locked checks passing", "unit": "checks",
+  "lowerIsBetter": false, "baseline": 2, "final": 29, "lockSha": "ac1aa20c85e74a667827e90a49bf194ee837ab41", "scale": "linear",
+  "status": "hit", "startedAt": "2027-01-01T10:25:00Z", "budget": "3 hours or 40 tries",
+  "rungs": [{ "label": "all", "value": 29 }],
+  "tries": [
+    { "n": 1, "idea": "byte grammar of the schema with CPU token choice", "kind": "rethink", "before": 2, "after": 28, "equivalence": "PASS", "kept": true },
+    { "n": 2, "idea": "refuse a minimum above the maximum", "kind": "polish", "before": 28, "after": 29, "equivalence": "PASS", "kept": true },
+    { "n": 4, "idea": "no lazy import in the Worker, so a default Vite build works", "kind": "rethink", "before": 29, "after": 29, "equivalence": "PASS", "kept": true }
+  ]
+}

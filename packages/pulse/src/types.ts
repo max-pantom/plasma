@@ -107,6 +107,21 @@ export interface GenerateOptions {
   topK?: number;
   seed?: number;
   signal?: AbortSignal;
+  /**
+   * The answer is compact JSON that matches this JSON Schema, and is returned parsed as `result.object`. {} means any JSON.
+   * An answer cut off by maxTokens rejects with a PulseJsonError; an unsupported schema with a PulseSchemaError.
+   */
+  schema?: object;
+  /** Default true: the schema is also shown to the model, so it knows what the fields mean. */
+  addSchemaToPrompt?: boolean;
+}
+
+/** The error when maxTokens ends a schema answer before the JSON is whole. Its name is "PulseJsonError". */
+export interface PulseJsonError extends Error {
+  /** What was written before the cut. Not valid JSON, or not the whole value. */
+  text: string;
+  finishReason: "length";
+  stats: GenerateStats;
 }
 
 export interface GenerateStats {
@@ -125,6 +140,8 @@ export interface GenerateResult {
   /** "stop" (the model ended), "length" (maxTokens) or "abort". */
   finishReason: "stop" | "length" | "abort";
   stats: GenerateStats;
+  /** The parsed answer, when a schema was given and the answer is whole. */
+  object?: unknown;
 }
 
 export interface Stream extends AsyncIterableIterator<string> {

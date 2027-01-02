@@ -9,7 +9,7 @@ import { createModel } from "./chat.ts";
 import type { ModelOptions, ModelStore } from "./chat.ts";
 import { DEFAULT_MODEL } from "./models.ts";
 import { joinLine, sharedModels, unlessAborted } from "./turns.ts";
-import type { GenerateOptions, GenerateResult, Message, ModelSource, PulseModel, Stream } from "./types.ts";
+import type { GenerateOptions, GenerateResult, Message, ModelSource, PulseJsonError, PulseModel, Stream } from "./types.ts";
 
 /** How to load the model. Ignored when pulse() is given a model that is already loaded. */
 export type PulseProviderOptions = Omit<ModelOptions, "autoLoad">;
@@ -77,7 +77,7 @@ export function pulse(model: ModelSource | PulseModel = DEFAULT_MODEL, options: 
     },
     async doGenerate(call) {
       const { stream, warnings } = await start(call);
-      const result = finished(await stream.result, call.abortSignal);
+      const result = finished(await stream.result.catch(cutOff), call.abortSignal);
       return { content: [{ type: "text", text: result.text }], ...summary(result), warnings };
     },
     async doStream(call) {
@@ -91,17 +91,22 @@ export function pulse(model: ModelSource | PulseModel = DEFAULT_MODEL, options: 
             controller.enqueue({ type: "text-start", id });
           },
           async pull(controller) {
+            const end = (result: GenerateResult) => {
+              const done = finished(result, call.abortSignal);
+              controller.enqueue({ type: "text-end", id });
+              controller.enqueue({ type: "finish", ...summary(done) });
+              controller.close();
+            };
             try {
               let next = await stream.next();
               while (!next.done && !next.value) next = await stream.next(); // a token can end in the middle of a character
               if (cancelled) return;
               if (!next.done) return controller.enqueue({ type: "text-delta", id, delta: next.value });
-              const result = finished(await stream.result, call.abortSignal);
-              controller.enqueue({ type: "text-end", id });
-              controller.enqueue({ type: "finish", ...summary(result) });
-              controller.close();
-            } catch (error) {
+              end(await stream.result);
+            } catch (caught) {
               if (cancelled) return;
+              let error = caught;
+              try { return end(cutOff(caught)); } catch (other) { error = other; }
               if ((error as Error)?.name === "AbortError" || call.abortSignal?.aborted) return controller.error(error);
               controller.enqueue({ type: "error", error });
               controller.close();
@@ -135,8 +140,11 @@ function toMessages(prompt: LanguageModelV4Prompt): Message[] {
   });
 }
 
-function settings({ maxOutputTokens: maxTokens, temperature, topP, topK, seed, abortSignal: signal }: LanguageModelV4CallOptions): GenerateOptions {
-  const all = { maxTokens, temperature, topP, topK, seed, signal };
+function settings(call: LanguageModelV4CallOptions): GenerateOptions {
+  const { maxOutputTokens: maxTokens, temperature, topP, topK, seed, abortSignal: signal, responseFormat, providerOptions } = call;
+  const schema = responseFormat?.type === "json" ? (responseFormat.schema ?? {}) as object : undefined;
+  const addSchemaToPrompt = providerOptions?.pulse?.addSchemaToPrompt === false ? false : undefined;
+  const all = { maxTokens, temperature, topP, topK, seed, signal, schema, addSchemaToPrompt };
   return Object.fromEntries(Object.entries(all).filter(([, value]) => value !== undefined));
 }
 
@@ -148,7 +156,6 @@ function warningsFor(call: LanguageModelV4CallOptions): SharedV4Warning[] {
     [!!call.tools?.length, "tools"],
     [call.toolChoice?.type === "required" || call.toolChoice?.type === "tool", "toolChoice"],
     [call.reasoning !== undefined && call.reasoning !== "provider-default" && call.reasoning !== "none", "reasoning"],
-    [call.responseFormat?.type === "json", "responseFormat"],
     [call.includeRawChunks, "includeRawChunks"],
   ];
   return ignored.filter(([used]) => used).map(([, feature]) => ({ type: "unsupported", feature }));
@@ -157,6 +164,17 @@ function warningsFor(call: LanguageModelV4CallOptions): SharedV4Warning[] {
 function finished(result: GenerateResult, signal: AbortSignal | undefined): GenerateResult & { finishReason: "stop" | "length" } {
   if (result.finishReason === "abort") throw signal?.aborted ? signal.reason : new DOMException("Pulse generation aborted", "AbortError");
   return result as GenerateResult & { finishReason: "stop" | "length" };
+}
+
+/**
+ * The AI SDK reports a cut-off answer through finishReason "length", and refuses to read an object from it. Text that
+ * happens to parse, such as "12" on the way to "123", would slip through, so that stays an error.
+ */
+function cutOff(error: unknown): GenerateResult {
+  const { name, text, stats } = error as PulseJsonError;
+  if (name !== "PulseJsonError") throw error;
+  try { JSON.parse(text); } catch { return { text, finishReason: "length", stats }; }
+  throw error;
 }
 
 function summary({ finishReason, stats }: GenerateResult & { finishReason: "stop" | "length" }) {

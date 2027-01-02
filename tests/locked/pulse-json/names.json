@@ -1,0 +1,11 @@
+{
+  "checks": [
+    "accepts", "rejects", "push-is-atomic", "refused", "fuzz-dev", "fuzz-heldback",
+    "sdk-schema", "sdk-any-json", "sdk-prompt-option", "sdk-truncated", "sdk-truncated-parseable",
+    "types", "size",
+    "gpu-valid-dev", "gpu-valid-heldback", "gpu-object", "gpu-truncated", "gpu-truncated-stream", "gpu-stream", "gpu-sampled",
+    "gpu-no-prompt", "gpu-unsupported-early", "gpu-abort", "gpu-chat", "gpu-sdk-object", "gpu-sdk-stream", "gpu-sdk-json",
+    "gpu-sdk-length", "gpu-worker"
+  ],
+  "equivalence": ["equivalence"]
+}
