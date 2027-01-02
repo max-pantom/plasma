@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-export const ENGINE = ["pulse-wasm/js/pulse.ts", "pulse-wasm/js/kv.ts", "vein/js/capillary.ts", "plasma-tok-wasm/js/plasma-tok.ts"];
+export const ENGINE = ["pulse-wasm/js/pulse.ts", "pulse-wasm/js/kv.ts", "pulse-wasm/js/json.ts", "vein/js/capillary.ts", "plasma-tok-wasm/js/plasma-tok.ts"];
 
 export function toJs(path: string): string {
   return ts.transpileModule(readFileSync(path, "utf8"), {

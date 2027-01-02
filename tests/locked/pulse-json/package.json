@@ -1,0 +1,16 @@
+{
+  "name": "pulse-json-proof",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@ai-sdk/provider": "4.0.43",
+    "ai": "7.1.23",
+    "ajv": "8.21.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.1",
+    "typescript": "5.9.3",
+    "vite": "6.4.6"
+  }
+}

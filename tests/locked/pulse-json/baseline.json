@@ -1,0 +1,44 @@
+[
+ {
+  "text": "1\n2\n3\n4\n5\n6\n7\n8\n9\n10",
+  "finishReason": "stop",
+  "promptTokens": 38,
+  "newTokens": 20
+ },
+ {
+  "text": "I'm sorry, but I'm Qwen, not a Qwen AI. I'm Qwen, a language model created by Alibaba Cloud. I don't have personal preferences or emotions. I'm",
+  "finishReason": "length",
+  "promptTokens": 39,
+  "newTokens": 40
+ },
+ {
+  "text": "{\n  \"name\": \"李华\",\n  \"age\": 28,\n  \"occupation\": \"软件工程师\",\n  \"hobbies\": [\"阅读\", \"旅游\", \"摄影\"],\n  \"interests\": [\"编程\", \"人工智能\", \"数据分析\"],\n  \"achievements\": [\"获得",
+  "finishReason": "length",
+  "promptTokens": 38,
+  "newTokens": 60
+ },
+ {
+  "text": "The raindrops fall, a gentle dance,\nA symphony in the rain,\nIt washes away the dust,\nAnd in the end, we are left in peace.\n\nThe water drops a sweet sound,\nA soothing melody in the rain,\nA soothing melody in the rain,\nA soothing melody in the",
+  "finishReason": "length",
+  "promptTokens": 36,
+  "newTokens": 60
+ },
+ {
+  "text": "That sounds interesting! As an artificial intelligence language model, I don't eat or cook food, but I can suggest some recipes or provide a general idea of what to cook when you're in the mood",
+  "finishReason": "length",
+  "promptTokens": 35,
+  "newTokens": 40
+ },
+ {
+  "text": "The sea is a vast and infinite body of water that covers approximately 71% of the Earth's surface. It's a beautiful and complex system with a wide range of features and characteristics, including",
+  "finishReason": "length",
+  "promptTokens": 35,
+  "newTokens": 40
+ },
+ {
+  "text": "Your name is Zed.",
+  "finishReason": "stop",
+  "promptTokens": 42,
+  "newTokens": 6
+ }
+]
