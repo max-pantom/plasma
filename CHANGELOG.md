@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Changed: messages about unsupported formats no longer say that K-quants are next.
+
 ### @primitive8/pulse 0.1.2
 
 - New: `generate` and `stream` take a JSON `schema`, and a finished answer matches it: the model can only pick tokens that keep it valid. It is returned as `result.object`, and works with the AI SDK's `Output.object()`.

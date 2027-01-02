@@ -178,7 +178,7 @@ export async function resolveHfModel(input: unknown, {
       throw Error(`"${ref.file}" is a split multi-part GGUF. Pulse currently loads single-file GGUFs only.`);
     }
     if (info.quant && !info.supported) {
-      throw Error(`Format ${info.quant} ("${ref.file}") is not supported yet. Supported formats: ${SUPPORTED_ORDER.join(", ")} (K-quants are next).`);
+      throw Error(`Format ${info.quant} ("${ref.file}") is not supported yet. Supported formats: ${SUPPORTED_ORDER.join(", ")}.`);
     }
     const size = match?.size ?? null;
     if (size && maxGpuBytes && estimateGpuBytes(size, tiedOutput) > maxGpuBytes) {
@@ -220,7 +220,7 @@ export async function resolveHfModel(input: unknown, {
     if (unsupportedQuants.size > 0) {
       throw Error(
         `${ref.owner}/${ref.repo} has GGUF files in ${[...unsupportedQuants].join(", ")}, which are not supported yet. ` +
-        `Pulse currently supports ${SUPPORTED_ORDER.join(", ")} (K-quants like Q4_K_M are next).`
+        `Pulse currently supports ${SUPPORTED_ORDER.join(", ")}.`
       );
     }
     if (splitCount > 0) {
@@ -278,7 +278,7 @@ export function formatPulseError(error: unknown): string {
     const [, tensor, rawId] = typeMatch;
     const id = Number(rawId);
     const name = GGML_TYPE_NAMES[id] || `type ${id}`;
-    return `Weight format ${name} in "${tensor}" is not supported yet (supported: ${SUPPORTED_ORDER.join(", ")}; K-quants are next).`;
+    return `Weight format ${name} in "${tensor}" is not supported yet (supported: ${SUPPORTED_ORDER.join(", ")}).`;
   }
   if (/too little GPU memory/i.test(msg)) {
     return "Not enough GPU memory to load this model. Try a smaller model, a smaller contextLength, or closing other tabs.";
