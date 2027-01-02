@@ -6,8 +6,15 @@
 
 - New: `generate` and `stream` take a JSON `schema`, and a finished answer matches it: the model can only pick tokens that keep it valid. It is returned as `result.object`, and works with the AI SDK's `Output.object()`.
 - New: Pulse runs SmolLM and SmolLM2 models (`llama` architecture), including models trained from them. Other Llama models are refused with a clear message.
-- Fixed: Cell loads the vocabulary of `smollm` GGUF files (it was refused), and splits digits one by one as Hugging Face does.
 - New: SmolLM2 chats get its own default system prompt. Models whose chat template has none get none.
+
+### @primitive8/create-pulse 0.1.2
+
+- New: all four templates start with the chat from the Pulse site: streaming Markdown, Stop, Retry, New chat, a Models window, Settings and measured speed, with the model in a Web Worker.
+
+### @primitive8/cell 1.0.2
+
+- Fixed: Cell loads the vocabulary of `smollm` GGUF files (it was refused), and splits digits one by one as Hugging Face does.
 
 ### @primitive8/pulse 0.1.1
 

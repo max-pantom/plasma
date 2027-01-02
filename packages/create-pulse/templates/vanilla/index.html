@@ -2,34 +2,100 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#080808">
   <title>Pulse Chat</title>
-  <style>
-    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
-    .row { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.75rem; }
-    input[type="text"], #custom, #msg { flex: 1; min-width: 180px; padding: 0.4rem 0.6rem; }
-    select, button { padding: 0.4rem 0.75rem; }
-    progress { width: 100%; height: 10px; margin-bottom: 1rem; }
-    #log { min-height: 200px; border: 1px solid #ddd; padding: 0.75rem; margin-bottom: 0.75rem; white-space: pre-wrap; }
-    #log p { margin: 0.5rem 0; }
-  </style>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 </head>
 <body>
-  <div class="row">
-    <select id="model">
-      <option value="qwen2.5-0.5b">Qwen2.5 0.5B · 0.28 GB (verified)</option>
-      <option value="hf:Qwen/Qwen2.5-1.5B-Instruct-GGUF">Qwen2.5 1.5B · ~1 GB (Hugging Face)</option>
-    </select>
-    <input id="custom" placeholder="…or paste owner/repo from Hugging Face, or a GGUF URL">
-    <input id="file" type="file" accept=".gguf" title="Or pick a local GGUF file">
-    <button id="loadBtn" type="button">Load</button>
-  </div>
-  <progress id="bar" value="0" max="1"></progress>
-  <div id="log"></div>
-  <form id="form" class="row">
-    <input id="msg" autocomplete="off" placeholder="Write a message…" disabled>
-    <button id="sendBtn" type="submit" disabled>Send</button>
-  </form>
-  <script type="module" src="/main.ts"></script>
+  <div class="rays"></div>
+  <main>
+    <section class="app" id="app" aria-label="Chat with a model on your device">
+      <dialog class="shelf" id="shelf" aria-labelledby="shelf-title">
+        <div class="pane-head"><h2 id="shelf-title">Models</h2><button id="shelf-close" class="tag" type="button">Close</button></div>
+        <ul id="model-list" aria-labelledby="shelf-title"></ul>
+        <p class="storage-line" id="storage-line"></p>
+      </dialog>
+      <div class="chat">
+        <div class="toolbar">
+          <img class="home" alt="" width="66" height="24" hidden>
+          <span class="app-name" hidden></span>
+          <span id="run-note" class="run-note"></span>
+          <span class="grow"></span>
+          <button id="clear" class="tag" type="button" disabled>New chat</button>
+          <button id="widen" class="tag" type="button">Full screen</button>
+          <button id="narrow" class="tag" type="button" hidden>Close</button>
+        </div>
+        <div class="alerts">
+          <div id="device-lost" class="alert" role="alert" hidden><span class="ico" data-icon="warning"></span><p><b>The GPU reset.</b> Browsers do this when graphics memory runs short or a driver restarts. Your chat is still here.</p><button id="reload-btn" class="btn sm" type="button"><span class="ico" data-icon="refresh"></span><span></span></button></div>
+          <div id="error-box" class="alert" hidden><span class="ico" data-icon="warning"></span><p id="error" role="alert"></p><button id="error-close" class="btn sm icon" type="button" aria-label="Dismiss"><span class="ico" data-icon="close"></span></button></div>
+        </div>
+        <div class="view">
+          <div id="stage" class="stage"><div class="stage-inner">
+            <div id="stage-art" class="stage-art" aria-hidden="true"></div>
+            <div class="stage-say">
+              <h2 id="stage-title"></h2>
+              <p id="stage-text" class="stage-text"></p>
+              <dl id="stage-facts" class="facts"></dl>
+              <div id="meter" class="meter" hidden>
+                <div id="progress-bar" class="track" role="progressbar" aria-label="Model load progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="progress-fill"></div></div>
+                <p class="meter-line"><span id="load-stage"></span><span id="load-numbers"></span></p>
+              </div>
+              <div class="stage-actions">
+                <button id="load-btn" class="btn primary" type="button" hidden></button>
+                <button id="alt-btn" class="btn" type="button" hidden></button>
+                <button id="more-btn" class="btn" type="button" aria-haspopup="dialog" hidden>Other models</button>
+                <button id="cancel-btn" class="btn" type="button" hidden>Cancel</button>
+              </div>
+              <ul id="stage-notes" class="stage-notes"></ul>
+            </div>
+          </div></div>
+          <div id="transcript" class="transcript" tabindex="0" role="log" aria-live="off" aria-label="Conversation" hidden></div>
+          <button id="jump" class="tag jump" type="button" hidden>Latest ↓</button>
+        </div>
+        <form id="composer" class="composer">
+          <label for="prompt" class="sr-only">Message</label>
+          <textarea id="prompt" rows="1" enterkeyhint="send"></textarea>
+          <div class="tools">
+            <button id="model-button" class="tag" type="button" aria-haspopup="dialog"><span id="model-button-name"></span></button>
+            <button id="settings-button" class="tag" type="button" aria-controls="settings" aria-expanded="false">Settings<span id="prefs-now"></span></button>
+            <span class="grow"></span>
+            <button id="stop" class="btn primary" type="button" disabled hidden>Stop</button>
+            <button id="send" class="btn primary" type="submit" disabled>Send</button>
+          </div>
+        </form>
+      </div>
+      <form id="settings" class="prefs" aria-labelledby="prefs-title" hidden>
+        <div class="pane-head"><h2 id="prefs-title">Settings</h2><button id="prefs-reset" class="tag" type="button">Reset</button><button id="prefs-close" class="tag" type="button">Close</button></div>
+        <div class="prefs-body">
+          <fieldset><legend>How it writes</legend><div class="choices" id="tones"></div></fieldset>
+          <fieldset><legend>Longest reply</legend><div class="choices" id="lengths"></div></fieldset>
+          <label class="say"><span>Instructions</span><textarea id="p-system" rows="3" placeholder="For example: Answer in one short paragraph."></textarea><small>The model reads this before every message.</small></label>
+          <details class="tune"><summary>Exact numbers</summary><div id="dials">
+            <label class="dial"><span>Seed</span><input id="p-seed" type="number" inputmode="numeric" min="0" step="1" placeholder="Random"><small>The same number gives the same answer again.</small></label>
+          </div></details>
+        </div>
+      </form>
+      <div class="statusbar" aria-label="Measured in this tab">
+        <span><b id="s-tps">–</b> tokens/s</span>
+        <span><b id="s-ttft">–</b> first token</span>
+        <span class="opt"><b id="s-load">–</b> load</span>
+        <span class="opt"><b id="s-size">–</b> weights</span>
+        <span class="opt" id="load-detail"></span>
+        <span id="core" aria-hidden="true" hidden></span>
+        <svg id="trace" viewBox="0 0 96 16" preserveAspectRatio="none" aria-hidden="true"><path d="M0 13H96"/></svg>
+      </div>
+    </section>
+  </main>
+  <dialog id="confirm" class="confirm" aria-labelledby="confirm-title">
+    <h2 id="confirm-title"></h2>
+    <form method="dialog" class="panel-body">
+      <div id="confirm-text"></div>
+      <div class="dialog-actions"><button class="btn" value="no">Not now</button><button class="btn primary" value="yes" id="confirm-yes"></button></div>
+    </form>
+  </dialog>
+  <p id="sr" class="sr-only" role="status" aria-live="polite"></p>
+  <noscript><p>This app needs JavaScript and WebGPU to run a model.</p></noscript>
+  <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

@@ -31,17 +31,17 @@ Pulse against WebLLM 0.2.89, same 4-bit model, Chromium 158:
 - Engine code, gzip: 0.30 MB against 3.05 MB.
 
 ## Packages (MIT, Primitive 8)
-@primitive8/pulse (0.1.1)
+@primitive8/pulse (0.1.2)
     import { Pulse } from "@primitive8/pulse";
     const ai = await Pulse.load("hf:Qwen/Qwen2.5-1.5B-Instruct-GGUF", { worker: true, onProgress });
     const chat = ai.chat({ system: "You are a helpful assistant." });
     for await (const word of chat.stream("Hello")) { /* ... */ }
-@primitive8/cell (1.0.0)
+@primitive8/cell (1.0.2)
     import { Cell } from "@primitive8/cell";
     const cell = await Cell.fromGGUF("./model.gguf"); // or Cell.load("qwen2.5")
     cell.count("text");
 Also: @primitive8/pulse/react and /vue (usePulseChat), /chat (createChat, a store for Svelte or plain TypeScript), /ai-sdk (Vercel AI SDK 7)
-@primitive8/create-pulse (0.1.1)
+@primitive8/create-pulse (0.1.2)
     npm create @primitive8/pulse@latest my-chat   # add -- --template vue, svelte or vanilla for those
 Python: not published yet.
 Blood package (plasma_tok 1.0.0, caps: [])

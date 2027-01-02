@@ -328,7 +328,7 @@ Pulse is written in TypeScript, and its types are included.
 |---|---|---|---|---|
 | `qwen2.5-0.5b` | [Qwen2.5-0.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF), Q4_0 | 284 MB | 429 MB | Apache-2.0 |
 
-The URL is pinned to a revision (`7671c0c304e6ce5a7fc577bcb12aba01e2c155cc2efd29b2213c95b18edaf6ed`). The download is smaller than the file because Pulse reads the 4-bit embedding as the output layer and skips the separate output weights.
+The URL is pinned to revision `9217f5db79a29953eb74d5343926648285ec7e67` (file SHA-256 `7671c0c304e6ce5a7fc577bcb12aba01e2c155cc2efd29b2213c95b18edaf6ed`). The download is smaller than the file because Pulse reads the 4-bit embedding as the output layer and skips the separate output weights.
 
 Bring your own `qwen2` model (`Q4_0`, `Q8_0`, `F16`, `BF16`, or `F32`) from Hugging Face, any CORS-enabled URL, or a local `File`:
 
@@ -352,10 +352,13 @@ Pulse reads the GGUF header first and fails fast with a clear message if it cann
 | `bartowski/Qwen2.5-7B-Instruct-GGUF`, `Qwen/Qwen2.5-Coder-7B-Instruct-GGUF`, `bartowski/Qwen2.5-Math-7B-Instruct-GGUF`, `bartowski/DeepSeek-R1-Distill-Qwen-7B-GGUF` | 4.4 GB | 4.9 GB |
 | `bartowski/Qwen2.5-14B-Instruct-GGUF`, `Qwen/Qwen2.5-Coder-14B-Instruct-GGUF`, `bartowski/DeepSeek-R1-Distill-Qwen-14B-GGUF` | 8.5 GB | 10.2 GB |
 
+The uploader matters: `bartowski`'s 1.5B and 3B Qwen2.5 `Q4_0` files are refused, because their embedding is in `Q6_K`. Use Qwen's own files for those sizes.
+
 ## Browser support and limits
 
-- **Measured:** Chromium 158 on an Apple M4 MacBook, 2026-12-27 and later. The package was loaded and run, with generation checked, in that browser in a plain page, in a production Vite 6 build and in `vite dev`, each with and without a Worker.
-- **Not tested:** Safari, Firefox, any GPU other than the Apple M4, Windows, Linux, phones and tablets. They may work or may not. The engine falls back to plainer kernels where a GPU lacks `shader-f16` or subgroups, and its own tests run those paths, but only on the M4.
+- **Measured:** Chromium 158 on an Apple M4 Mac mini, 2026-12-27 and later. The package was loaded and run, with generation checked, in that browser in a plain page, in a production Vite 6 build and in `vite dev`, each with and without a Worker.
+- **Tried by hand:** Pulse also answered in Safari on a Mac. Its speed was not measured there and the test suite has not run in it.
+- **Not tested:** Firefox, any GPU other than the Apple M4, Windows, Linux, phones and tablets. They may work or may not. The engine falls back to plainer kernels where a GPU lacks `shader-f16` or subgroups, and its own tests run those paths, but only on the M4.
 - **Content Security Policy:** the page needs `script-src 'wasm-unsafe-eval'`, `connect-src blob: https://huggingface.co https://*.huggingface.co https://*.hf.co` (Pulse hands its GPU kernels to the engine as short-lived `blob:` URLs; without `blob:` the load fails), and `worker-src 'self'` when you use `worker: true`.
 - Weights are saved in Cache Storage. A browser that refuses to save (private windows, a full disk) still runs the model and downloads it again on the next visit. A dropped download resumes from the saved parts.
 - One model per `PulseModel`, one request at a time, no embeddings, no images.

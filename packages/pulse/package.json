@@ -1,6 +1,6 @@
 {
   "name": "@primitive8/pulse",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Run a small language model in the browser, on the GPU, with no server. WebAssembly and WebGPU, Qwen 2.5 in 4-bit.",
   "keywords": [
     "llm",

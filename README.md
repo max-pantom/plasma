@@ -8,9 +8,9 @@ Language-model tools that run in the browser, with no server. Three npm packages
 
 | package | version | what it does | size (packed) |
 |---|---|---|---|
-| [`@primitive8/pulse`](packages/pulse) | `0.1.1` | Runs `qwen2` GGUF language models (`Q4_0`, `Q8_0`, `F16`, `BF16`, `F32`) on the visitor's GPU (WebAssembly + WebGPU) and streams text. | ~2.3 MB, almost all of it the tokenizer file |
-| [`@primitive8/cell`](packages/cell) | `1.0.1` | Turns text into token ids and back, in the browser and Node. Same ids as Hugging Face `tokenizers` and `tiktoken`. | ~0.26 MB |
-| [`@primitive8/create-pulse`](packages/create-pulse) | `0.1.1` | Scaffolds a local Vite chat app in TypeScript, React or plain (`npm create @primitive8/pulse@latest my-chat`). | ~3 KB |
+| [`@primitive8/pulse`](packages/pulse) | `0.1.2` | Runs `qwen2` GGUF language models (`Q4_0`, `Q8_0`, `F16`, `BF16`, `F32`) on the visitor's GPU (WebAssembly + WebGPU) and streams text. | ~2.3 MB, almost all of it the tokenizer file |
+| [`@primitive8/cell`](packages/cell) | `1.0.2` | Turns text into token ids and back, in the browser and Node. Same ids as Hugging Face `tokenizers` and `tiktoken`. | ~0.26 MB |
+| [`@primitive8/create-pulse`](packages/create-pulse) | `0.1.2` | Scaffolds a local Vite chat app in TypeScript: React, Vue, Svelte or plain (`npm create @primitive8/pulse@latest my-chat`). | ~3 KB |
 
 Both engines are written in [Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly, with a small JavaScript layer on top. Plasma is the whole stack: **Cell** (tokenizer), **Pulse** (browser inference engine), **Vein** (the WebGPU kernels) and **Capillary** (the thin JavaScript WebGPU bridge).
 
