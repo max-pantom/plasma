@@ -11,11 +11,14 @@ export const sends = (e: KeyboardEvent) => e.key === "Enter" && !e.shiftKey && !
 
 /** Keeps a growing conversation scrolled to its end, unless the reader has scrolled up. */
 export function follower(away: (isAway: boolean) => void) {
-  let follow = true, turns = 0;
-  const end = (el: HTMLElement) => { el.scrollTop = el.scrollHeight; };
+  let follow = true, turns = 0, top = 0;
+  const end = (el: HTMLElement) => { el.scrollTop = el.scrollHeight; top = el.scrollTop; };
   return {
     scrolled(el: HTMLElement) {
-      follow = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+      // A scroll event can arrive after more text has, so being far from the end isn't enough: only moving up stops following.
+      if (el.scrollHeight - el.scrollTop - el.clientHeight < 40) follow = true;
+      else if (el.scrollTop < top) follow = false;
+      top = el.scrollTop;
       away(!follow);
     },
     /** Call after every redraw, with the number of turns. A new turn always scrolls to it. */
