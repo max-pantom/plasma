@@ -149,7 +149,7 @@ fn write_plan(plan: pulse.Plan, decode: bool, handles: [u32], weights: [u32], mu
             .Rope => {
                 if op.a == pulse.B_Q {
                     let layer = op.layer.to_u64()
-                    r.emit(mut words, 8, [a, buf(handles, pulse.B_K), buf(handles, pulse.B_V), buf(handles, pulse.k_cache(layer)), buf(handles, pulse.v_cache(layer))], [qh, kh, hd, hd, 0, t, plan.rope_base.to_bits()], ceil(hd, 128), qh, t)?
+                    r.emit(mut words, if plan.rope_adjacent { 35 } else { 8 }, [a, buf(handles, pulse.B_K), buf(handles, pulse.B_V), buf(handles, pulse.k_cache(layer)), buf(handles, pulse.v_cache(layer))], [qh, kh, hd, hd, 0, t, plan.rope_base.to_bits()], ceil(hd, 128), qh, t)?
                 }
             },
             .Attention => {
@@ -272,7 +272,7 @@ pub fn patch(mut words: [u32], pos: u32, tokens: u32, core: u32, k: u32, subgrou
                 if p < core.to_u64() { words[p + 1] = tokens }
                 else { words[args + 1] = tokens - 1 }
             },
-            8 => {
+            8 | 35 => {
                 words[p + 3] = tokens
                 words[args + 4] = pos
                 words[args + 5] = tokens
@@ -305,9 +305,9 @@ pub fn position_offsets(words: [u32], mut offsets: [u32]) -> u32 {
     let count: u64 = 0
     while p < words.len() {
         let args = p + 6 + words[p + 4].to_u64() * 3
-        if words[p] == 8 || words[p] == 9 || words[p] == 30 || words[p] == 31 || words[p] == 32 {
+        if words[p] == 8 || words[p] == 35 || words[p] == 9 || words[p] == 30 || words[p] == 31 || words[p] == 32 {
             if count == offsets.len() { return 4294967295 }
-            offsets[count] = (args + (if words[p] == 8 { 4 } else { 3 })).to_u32()
+            offsets[count] = (args + (if words[p] == 8 || words[p] == 35 { 4 } else { 3 })).to_u32()
             count += 1
         }
         p = args + words[p + 5].to_u64()

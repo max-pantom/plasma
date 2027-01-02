@@ -183,9 +183,12 @@ fn rms_norm(x: [f32], w: [f32], rows: u64, width: u64, eps: f32, mut out: [f32])
     }
 }
 
-fn rope(mut x: [f32], rows: u64, width: u64, head_dim: u64, pos: u64, base: f32) {
+fn rope(mut x: [f32], rows: u64, width: u64, head_dim: u64, pos: u64, base: f32, adjacent: bool) {
     let half: u64 = head_dim / 2
     for i in 0..half {
+        // element pair i: (2i, 2i + 1) or (i, i + half)
+        let at: u64 = if adjacent { 2 * i } else { i }
+        let step: u64 = if adjacent { 1 } else { half }
         let freq: f64 = std.f64.pow(base.to_f64(), 0.0 - (2 * i).to_f64() / head_dim.to_f64())
         for r in 0..rows {
             let angle: f64 = (pos + r).to_f64() * freq
@@ -194,10 +197,10 @@ fn rope(mut x: [f32], rows: u64, width: u64, head_dim: u64, pos: u64, base: f32)
             let h: u64 = r * width
             let end: u64 = h + width
             while h < end {
-                let a: f32 = x[h + i]
-                let b: f32 = x[h + i + half]
-                x[h + i] = a * cs - b * sn
-                x[h + i + half] = b * cs + a * sn
+                let a: f32 = x[h + at]
+                let b: f32 = x[h + at + step]
+                x[h + at] = a * cs - b * sn
+                x[h + at + step] = b * cs + a * sn
                 h += head_dim
             }
         }
@@ -275,7 +278,7 @@ fn Cpu.run(mut c: Cpu, op: Op, n: u64, mut score: [f32]) needs { std.tasks.Tasks
                 }
             }
         },
-        .Rope => rope(mut out.view_of_mut(), rows, op.n_in, c.plan.head_dim, pos, c.plan.rope_base),
+        .Rope => rope(mut out.view_of_mut(), rows, op.n_in, c.plan.head_dim, pos, c.plan.rope_base, c.plan.rope_adjacent),
         .KvWrite => {
             let a: view Vec<f32> = c.bufs[op.a.to_u64()]
             let base: u64 = pos * op.n_in

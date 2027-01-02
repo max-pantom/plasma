@@ -65,7 +65,7 @@ pub fn load_tiktoken(data: [u8]) -> Vocab fails { LoadError } {
         at = nl + 1
     }
     if nlines == 0 { fail load_error("plasma-tok: tiktoken file: no tokens") }
-    v.build_hash()?
+    v.build_hash(false)?
     // merges: every split of a token into two vocabulary tokens is a candidate merge ranked by the token's own rank
     v.pair_reserve(v.ntokens * 2)
     let n: u64 = v.tlen.len()

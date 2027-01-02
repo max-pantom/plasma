@@ -53,7 +53,8 @@ fn read_u32_le(data: [u8], pos: u64) -> u32 {
 /// Pre-tokenizer regex pattern for a GGUF `tokenizer.ggml.pre` name.
 pub fn gguf_pre_pattern(pre: str) -> str fails { LoadError } {
     if pre == "qwen2" || pre == "deepseek-r1-qwen" { PAT_QWEN.clone() }
-    else if pre == "llama-bpe" || pre == "llama3" || pre == "llama-v3" || pre == "falcon3" || pre == "pixtral" || pre == "smaug-bpe" || pre == "smollm" { PAT_LLAMA3.clone() }
+    else if pre == "llama-bpe" || pre == "llama3" || pre == "llama-v3" || pre == "falcon3" || pre == "pixtral" || pre == "smaug-bpe" { PAT_LLAMA3.clone() }
+    else if pre == "smollm" { PAT_SMOLLM.clone() }
     else if pre == "gpt-2" || pre == "default" || pre == "mpt" || pre == "olmo" || pre == "starcoder" || pre == "refact" || pre == "" { PAT_GPT2.clone() }
     else if pre == "cl100k" || pre == "tiktoken" { PAT_CL100K_BASE.clone() }
     else if pre == "o200k" { PAT_O200K_BASE.clone() }
@@ -264,7 +265,9 @@ pub fn Tokenizer.from_gguf(data: [u8], name: str) -> Tokenizer fails { LoadError
     if v.ntokens == 0 {
         fail load_error("plasma-tok: GGUF vocabulary has no active tokens")
     }
-    v.build_hash()?
+    // SmolLM's vocabulary has no token for 21 byte values. Its reference (`tokenizers`, no unknown token) skips such a byte
+    // and merges the bytes on either side; `bpe_piece` does the same. Other vocabularies must still have all 256.
+    v.build_hash(pre == "smollm")?
 
     // Merges: array of "left right" strings in the GPT-2 byte-level alphabet; rank = index.
     v.pair_reserve(merge_arr.count + 16)

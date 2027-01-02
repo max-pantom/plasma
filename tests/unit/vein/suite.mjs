@@ -300,6 +300,24 @@ export async function run(file, { timing }) {
       { q_heads: qh, kv_heads: kh, head_dim: dim, rotary_dim: rotary, position, tokens, theta },
       [div(dim, 128), qh, tokens], [[0, qAfter, ropeTolerance], [3, kAfter, ropeTolerance], [4, vAfter, exact]],
       `rope_cache ${label}`, dim === headDim);
+
+    // The `llama` layout: the same rotation over adjacent elements (2i, 2i + 1).
+    function adjacentRotate(input, heads) {
+      return Float32Array.from(input, (x, i) => {
+        const d = i % dim;
+        if (d >= rotary) return x;
+        const angle = (position + Math.floor(i / (dim * heads))) / theta ** ((d - d % 2) / rotary);
+        const other = input[i + (d % 2 ? -1 : 1)];
+        return x * Math.cos(angle) + (d % 2 ? 1 : -1) * other * Math.sin(angle);
+      });
+    }
+    const adjacentK = cacheK.slice();
+    adjacentK.set(adjacentRotate(k, kh), position * stride);
+    await check('rope_cache_adjacent', [q, k, v, cacheK, cacheV],
+      { q_heads: qh, kv_heads: kh, head_dim: dim, rotary_dim: rotary, position, tokens, theta },
+      [div(dim, 128), qh, tokens],
+      [[0, adjacentRotate(q, qh), ropeTolerance], [3, adjacentK, ropeTolerance], [4, vAfter, exact]],
+      `rope_cache_adjacent ${label}`, dim === headDim);
     // Uses two passes and materializes scores in float64, independent of the online GPU algorithm.
     const scale = 1 / Math.sqrt(dim);
     const expected = new Float64Array(q.length);
