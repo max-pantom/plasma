@@ -23,6 +23,6 @@ You get a whole chat app: streaming answers with Markdown, Stop, Retry and New c
 | `src/core/` | what the chat does, with no framework in it. It is the same in all four templates. |
 | `src/components/` (`src/ui/` in vanilla) | what is on screen |
 
-The first model in `src/config.ts` is the default. A model's `source` can be the short name `qwen2.5-0.5b`, a Hugging Face repo or file (`hf:Qwen/Qwen2.5-1.5B-Instruct-GGUF`), or the URL of a `qwen2` GGUF file.
+The first model in `src/config.ts` is the default. A model's `source` can be the short name `qwen2.5-0.5b`, a Hugging Face repo or file (`hf:Qwen/Qwen2.5-1.5B-Instruct-GGUF`), or the URL of a Qwen2.5, SmolLM or SmolLM2 GGUF file.
 
 The fonts in `public/fonts/` are Geist, under the SIL Open Font License (`LICENSE-geist.txt`).
