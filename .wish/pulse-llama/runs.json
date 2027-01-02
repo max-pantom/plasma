@@ -1,0 +1,10 @@
+{
+  "title": "Pulse runs SmolLM2 135M and 360M", "slug": "pulse-llama", "metric": "models passing", "unit": "models",
+  "lowerIsBetter": false, "baseline": 0, "final": 2, "lockSha": "b5acc9b4663d94c962118cc04cb37984ddb97858", "scale": "linear",
+  "status": "hit", "startedAt": "2027-01-01T18:45:25Z", "budget": "1 hour of build time or 20 tries",
+  "rungs": [{ "label": "1 of 2", "value": 1 }, { "label": "2 of 2", "value": 2 }],
+  "tries": [
+    { "n": 1, "idea": "Cell loads the SmolLM2 vocabulary", "kind": "rethink", "before": 0, "after": 0, "equivalence": "not run", "kept": true },
+    { "n": 2, "idea": "llama architecture with adjacent rotary pairs", "kind": "rethink", "before": 0, "after": 2, "equivalence": "PASS", "kept": true }
+  ]
+}

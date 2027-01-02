@@ -1,5 +1,7 @@
 # Spike 1a - can Blood split text the way the references do?
 
+> The code for this experiment was removed from the tree after commit `7b27acf`. To see it: `git show 7b27acf:spikes/spike-1a`.
+
 **Answer: yes.** Blood 0.0.23's `regex` package (`regex.pattern_unicode` + `regex.scanner` + `regex.end`) reproduces the pre-tokenization of every
 reference pattern exactly, runs at ~160 MB/s, and the WASM toolchain works from Node. No hand-written scanner was needed.
 One thing is *not* in Blood: Unicode normalization (NFC), which Qwen's `tokenizer.json` requires. Plasma carries its own tables for that.

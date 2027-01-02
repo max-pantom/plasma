@@ -146,7 +146,7 @@ packages/              the npm packages @primitive8/pulse and @primitive8/cell (
 examples/              plain HTML pages and a Vite + React app that use the packages
 demo/                  browser demo (index.html, app.js, style.css); demo/dist is generated
 bench/, tests/locked/  locked proof (goldens live in tests/locked/golden)
-spikes/spike-1a/       regex-splitter spike; docs/spike-1a.md
+docs/archive/          the original build plans for steps 1 and 2
 scripts/               setup, env, generators (NFC tables, presets, icons), try.sh (wish loop), deploy-demo.sh
 docs/format-notes.md   supported vocabulary parts
 ```

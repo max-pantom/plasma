@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Pulse benchmarks</title>
+<meta name="description" content="Measured results for Pulse and Cell, including the ones we lost.">
+<meta name="theme-color" content="#080808">
+<link rel="canonical" href="https://pulse.primitive8.cc/benchmarks">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Pulse by Primitive 8">
+<meta property="og:title" content="Pulse benchmarks">
+<meta property="og:description" content="Measured results for Pulse and Cell, including the ones we lost.">
+<meta property="og:url" content="https://pulse.primitive8.cc/benchmarks">
+<meta property="og:image" content="https://pulse.primitive8.cc/og.png?v=3">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Pulse: run AI models in your browser.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.ico?v=2" sizes="32x32"><link rel="icon" href="favicon.svg?v=2" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=2">
+<link rel="preload" href="fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="pulse.css">
+<script defer src="https://signal.primitive8.cc/t/pulse.js"></script>
+</head>
+<body class="">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="nav"><a class="brand2" href="./">Pulse<small>by p8</small></a><nav aria-label="Pages"><a class="tag" href="how.html">How it works</a><a class="tag" href="benchmarks.html" aria-current="page">Benchmarks</a><a class="tag" href="docs.html">Docs</a><div class="fam"><a class="tag" href="family.html">Family</a><div class="drop"><div><a href="cell.html" style="--part:var(--cell)"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-neck" d="M16 18Q32 27 48 19V37Q32 29 16 38z"/><path class="k-bud" fill-rule="evenodd" d="M31 17a12 12 0 1 1 24 0a12 12 0 1 1 -24 0z"/><path class="k-mother" fill-rule="evenodd" d="M5 38.5a16 16 0 1 1 32 0a16 16 0 1 1 -32 0z"/></svg><span><b>Cell</b>Splits text into tokens, the pieces a model reads.</span></a><a href="pulse.html" style="--part:var(--pulse)"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-heart" fill-rule="evenodd" d="M10 30a20 20 0 1 1 40 0a20 20 0 1 1 -40 0z"/><path class="k-dart" fill-rule="evenodd" d="M11.06 53.69L54.18 10.55L49.94 6.31L6.82 49.45z"/></svg><span><b>Pulse</b>Loads the model and writes the answers.</span></a><a href="capillary.html" style="--part:var(--capillary)"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-wall" fill-rule="evenodd" d="M6 6H38L6 38z"/><path class="k-wall b" fill-rule="evenodd" d="M54 54H22L54 22z"/><path class="k-bead" fill-rule="evenodd" d="M21.5 30a8.5 8.5 0 1 1 17 0a8.5 8.5 0 1 1 -17 0z"/></svg><span><b>Capillary</b>The thin JavaScript layer that sends Vein’s work to the GPU.</span></a><a href="vein.html" style="--part:var(--vein)"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-wall" fill-rule="evenodd" d="M6 6H20V26L6 40z"/><path class="k-wall b" fill-rule="evenodd" d="M54 54V40H34L20 54z"/><path fill-rule="evenodd" d="M34 6H54V26H34z"/><path class="k-fork" fill-rule="evenodd" d="M20 33a7 7 0 1 1 14 0a7 7 0 1 1 -14 0z"/><path class="k-fork b" fill-rule="evenodd" d="M20 33a7 7 0 1 1 14 0a7 7 0 1 1 -14 0z"/></svg><span><b>Vein</b>Small GPU programs that do the model’s heavy maths.</span></a></div></div></div></nav><div class="end"><a class="tag" href="https://github.com/max-pantom/plasma">Star on GitHub</a><a class="tag light" href="./#app">Try now</a></div></div></header>
+<div class="rays"></div>
+<main id="main" tabindex="-1"><div class="wrap">
+<header class="hero3" id="top"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-growx" fill-rule="evenodd" d="M6 8h48v20h-48z"/><path class="k-growx w1" fill-rule="evenodd" d="M6 34h27.5v20h-27.5z"/></svg><h1>Every result we measured, including the ones where Pulse is slower</h1></header><section class="sec" id="pulse"><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-heart" fill-rule="evenodd" d="M10 30a20 20 0 1 1 40 0a20 20 0 1 1 -40 0z"/><path class="k-dart" fill-rule="evenodd" d="M11.06 53.69L54.18 10.55L49.94 6.31L6.82 49.45z"/></svg><div class="sec-text"><h2>Pulse and WebLLM</h2>
+<p>Pulse generates text faster and uses less memory. It does not read prompts faster, it is not quicker to the first token, and its model download is slightly larger.</p></div></div>
+<div class="sec-body"><div class="win chart" id="chart-pulse" data-chart="pulse"><div class="win-bar"><h3 class="win-title">Pulse and WebLLM 0.2.89</h3></div>
+<div class="chart-pad"><p>One Apple M4 Mac mini, Chromium 158, both engines running the same 4-bit Qwen2.5 0.5B model. The figures are provisional: Low Power Mode was on and the machine was shared. No other graphics chip has been measured.</p><div class="chart-body"></div><p class="note">Generation speed was measured at commit 0782706 with a separate 8-bit output layer; the other figures at commit 58c9823.</p></div></div>
+<div class="win chart" id="chart-perplexity" data-chart="perplexity"><div class="win-bar"><h3 class="win-title">Text prediction error</h3></div>
+<div class="chart-pad"><p>Perplexity measures how badly a model predicts real text. Both engines run 4-bit weights.</p><div class="chart-body"></div></div></div>
+<div class="win chart" id="chart-nextWord" data-chart="nextWord"><div class="win-bar"><h3 class="win-title">Same next token as the full-precision model</h3></div>
+<div class="chart-pad"><p>How often each engine picks the token the unquantized model would pick.</p><div class="chart-body"></div></div></div>
+<p class="note">On 300 science questions (ARC-Easy) the difference was not clear: 193 correct against 202. In one unblinded review of 20 chat answers, Pulse was better on 4, worse on 7 and unclear on 9.</p></div></section>
+<section class="sec" id="kv"><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path fill-rule="evenodd" d="M6 6h22v22h-22zM12 12h10v10h-10z"/><path fill-rule="evenodd" d="M32 6h22v22h-22zM38 12h10v10h-10z"/><path fill-rule="evenodd" d="M6 32h22v22h-22zM12 38h10v10h-10z"/><path class="k-pop" fill-rule="evenodd" d="M32 32h22v22h-22z"/></svg><div class="sec-text"><h2>KV-cache reuse</h2>
+<p>A request that starts the same way as the last one only computes what is new.</p></div></div>
+<div class="sec-body"><div class="win chart" id="chart-kv" data-chart="kv"><div class="win-bar"><h3 class="win-title">Time to first token, before and after reuse</h3></div>
+<div class="chart-pad"><p>Pulse against its own earlier version. Provisional: Low Power Mode was on. A new prompt that shares nothing with the last one is not faster.</p><div class="chart-body"></div></div></div></div></section>
+<section class="sec" id="cell" style="--part:var(--cell);--rival:var(--cell-2)"><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-neck" d="M16 18Q32 27 48 19V37Q32 29 16 38z"/><path class="k-bud" fill-rule="evenodd" d="M31 17a12 12 0 1 1 24 0a12 12 0 1 1 -24 0z"/><path class="k-mother" fill-rule="evenodd" d="M5 38.5a16 16 0 1 1 32 0a16 16 0 1 1 -32 0z"/></svg><div class="sec-text"><h2>Cell and other tokenizers</h2>
+<p>Apple M4, a shared machine, 64 KB pieces of English Wikipedia text. WebAssembly results are from Node 22; browsers were not measured.</p>
+<p class="big"><b><span data-v="cell.speedup">—</span></b> the speed of the next best JavaScript tokenizer (WebAssembly)</p></div></div>
+<div class="sec-body"><div class="win chart" id="chart-cellWasm" data-chart="cellWasm"><div class="win-bar"><h3 class="win-title">WebAssembly, against JavaScript tokenizers</h3></div>
+<div class="chart-pad"><div class="chart-body"></div></div></div>
+<div class="win chart" id="chart-cellNative" data-chart="cellNative"><div class="win-bar"><h3 class="win-title">Native code, one CPU core: slower than the reference</h3></div>
+<div class="chart-pad"><p>Against the Hugging Face tokenizers engine without Python list building. The target of 1.5× was missed on all six vocabularies.</p><div class="chart-body"></div></div></div>
+<div class="win chart" id="chart-cellNativeAll" data-chart="cellNativeAll"><div class="win-bar"><h3 class="win-title">Native code, all CPU cores</h3></div>
+<div class="chart-pad"><p>Mixed: ahead on two vocabularies, level on three, well behind on one. The target of 1.5× was missed.</p><div class="chart-body"></div></div></div>
+<ul class="plain"><li>Peak memory, one thread: <span data-v="cell.memory">—</span> the lowest-memory reference.</li><li>Vocabulary load time: <span data-v="cell.load">—</span> the reference time.</li><li>WebAssembly module size: <span data-v="cell.size">—</span>, gzipped.</li><li>WebAssembly runs at <span data-v="cell.wasmVsNative">—</span> native speed. The target was 0.8×, so this is <b>missed</b>.</li><li>Slowest 1% of short calls: 1.15–1.83× the reference time, so this target is also <b>missed</b>.</li></ul></div></section>
+<section class="sec" id="vein" style="--part:var(--vein);--rival:var(--vein-2)"><div class="sec-head"><svg class="glyph" viewBox="0 0 60 60" aria-hidden="true"><path class="k-wall" fill-rule="evenodd" d="M6 6H20V26L6 40z"/><path class="k-wall b" fill-rule="evenodd" d="M54 54V40H34L20 54z"/><path fill-rule="evenodd" d="M34 6H54V26H34z"/><path class="k-fork" fill-rule="evenodd" d="M20 33a7 7 0 1 1 14 0a7 7 0 1 1 -14 0z"/><path class="k-fork b" fill-rule="evenodd" d="M20 33a7 7 0 1 1 14 0a7 7 0 1 1 -14 0z"/></svg><div class="sec-text"><h2>Vein and Capillary</h2>
+<p>Vein has not been measured on its own against another library. Its speed is part of the <a href="pulse.html#benchmarks">Pulse and WebLLM results</a>. The measurement below is the reason commands are recorded as one list.</p></div></div>
+<div class="sec-body"><div class="win chart" id="chart-dispatch" data-chart="dispatch"><div class="win-bar"><h3 class="win-title">1,000 small GPU dispatches</h3></div>
+<div class="chart-pad"><p>An early experiment on one machine, comparing two ways of sending the same work.</p><div class="chart-body"></div></div></div></div></section>
+
+</div></main>
+<footer><nav class="stream" aria-label="All pages"><a class="tag" href="how.html">How it works</a><a class="tag" href="cell.html">Cell</a><a class="tag" href="benchmarks.html">Benchmarks</a><a class="tag" href="pulse.html">Pulse</a><a class="tag" href="docs.html">Docs</a><a class="tag" href="capillary.html">Capillary</a><a class="tag" href="https://www.npmjs.com/package/@primitive8/pulse">npm</a><a class="tag" href="vein.html">Vein</a><a class="tag" href="https://github.com/max-pantom/plasma">GitHub</a></nav><div class="foot-line"><p><span>Pulse is made by <a href="https://primitive8.cc">Primitive 8</a> and written in <a href="https://blood-lang.org">Blood</a>.</span></p><p><a href="docs.html#models">Model licences</a><a href="fonts/LICENSE-geist.txt">Font licence</a><a href="llms.txt">llms.txt</a></p></div></footer>
+<p id="sr" class="sr-only" role="status" aria-live="polite"></p>
+<script type="module" src="site.js"></script>
+<script type="module" src="rays.js"></script>
+</body>
+</html>

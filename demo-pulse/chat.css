@@ -1,0 +1,67 @@
+/* The chat on the home page. First the chat itself, as it looks filling the window; then the window it sits in on the page. */
+.talk{text-align:left}.talk [hidden]{display:none!important}
+
+.talk .app{flex:1;min-height:0;position:relative;display:grid;grid-template:minmax(0,1fr) auto/minmax(0,1fr);width:100%;max-width:none;height:auto;margin:0;padding:0;font-size:16px;--col:720px}
+.talk .chat{display:flex;grid-area:1/1;min-height:0}.talk .grow{flex:1}
+.talk .toolbar{border:0;min-height:0;padding:20px 24px;gap:12px}.home img{display:block}.flag{padding:2px 10px;background:var(--warn);color:#080808;font:400 14px/20px var(--pixel)}.talk .run-note{display:inline;font:400 16px/20px var(--pixel);color:var(--part)}
+.talk button.tag{cursor:pointer;font-size:14px;line-height:20px;padding:4px 12px;font-family:inherit}.talk button.tag:disabled{opacity:.35;cursor:default}.talk .tag[aria-expanded=true]{background:#f4f4f4;color:#080808}#prefs-now{margin-left:8px;color:var(--soft);font-weight:400}[aria-expanded=true] #prefs-now{color:#555}
+.talk .alert{max-width:var(--col);margin:0 auto 12px;border:0}
+.talk .transcript{background:none;padding:24px 24px 40px;scrollbar-gutter:stable both-edges}.talk .transcript>*{max-width:var(--col)}.turn .body{font-size:17px;line-height:27px}.talk .turn{margin-bottom:36px}.talk .turn h3{font:400 16px/20px var(--pixel);margin-bottom:8px}.talk .turn-foot .btn{background:none;padding:0 8px 0 0;color:var(--soft);font-size:14px}.talk .turn-foot .btn:hover:not(:disabled){color:#fff}.talk .turn-note{font:14px/20px var(--mono)}.streaming::after{background:var(--part)!important}
+.talk .code{border:0;background:#101010}.talk .code-bar{border:0;background:#242424}.talk .code pre{max-height:none;overflow:visible;white-space:pre-wrap;font-size:14px;line-height:24px;padding:16px}.talk .code pre code{overflow-wrap:anywhere}
+.talk .jump{position:absolute;right:auto;left:50%;translate:-50% 0;bottom:12px;box-shadow:none}
+/* start */
+.talk .stage{padding:24px}.talk .stage-inner{width:min(100%,520px);gap:20px}.stage-say{display:flex;flex-direction:column;align-items:center;gap:16px;width:100%}.talk #stage-title{font-size:34px;line-height:42px;font-weight:400;text-wrap:balance}.talk .stage-text{font-size:17px;line-height:26px}.talk .facts{border:0;background:none;gap:28px}.talk .facts div{padding:0}.talk .facts div+div{border:0}.talk .facts dt{font-size:14px}.talk .facts dd{font:500 16px/24px var(--mono)}.talk .stage-notes{font-size:14px;line-height:20px;max-width:420px}.talk .meter .track{height:15px}.talk .meter-line{font-size:14px}.talk .stage-actions .btn{min-height:48px;padding:0 24px;font-size:16px}.talk .empty h2{font-size:28px;line-height:34px;font-weight:400}.talk .empty p{font-size:16px;line-height:24px}.talk .examples{margin-top:12px}.talk .examples .btn{font-size:15px;line-height:22px;padding:12px 14px;background:#1a1a1a}.talk .examples .btn:hover{background:var(--tag)}
+/* composer */
+.talk .composer{flex:none;display:grid;gap:0;width:calc(100% - 48px);max-width:var(--col);margin:0 auto;padding:0;border:0;background:#1f1f1f}.talk .composer:focus-within{outline:2px solid #6b6b6b}.talk .composer textarea{border:0;background:none;outline:0;padding:16px 16px 8px;font-size:17px;line-height:26px;min-height:50px}.tools{display:flex;gap:8px;align-items:center;padding:8px}.talk .tools .btn{min-height:36px;padding:0 20px}.talk .tools .btn:disabled{opacity:.4}#model-button{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.talk .statusbar{grid-area:2/1;justify-content:center;border:0;height:40px;gap:20px;font-size:13px}.talk #core{margin-left:0}.talk #trace{margin-left:0;width:96px;stroke:var(--ray)}.talk .statusbar b{min-width:0}
+/* models and settings: panels that open over the composer */
+.pane-head{display:flex;gap:8px;align-items:center;padding:16px 16px 12px}.pane-head h2{flex:1;font-size:20px;line-height:28px;font-weight:500}.talk #shelf-close{display:block}
+.prefs{position:absolute;z-index:20;left:50%;translate:-50% 0;bottom:172px;width:min(var(--col),calc(100% - 48px));max-height:calc(100% - 200px);background:#1f1f1f;border:0;overflow-y:auto;overscroll-behavior:contain}@media(prefers-reduced-motion:no-preference){.shelf[open],.prefs:not([hidden]){animation:rise .28s cubic-bezier(.16,1,.3,1)}}@keyframes rise{from{opacity:0;transform:translateY(12px)}}
+.talk #model-list{overflow:visible;flex:none;display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:0 16px}.talk #model-list li{border:0;background:#2a2a2a;box-shadow:none}.talk #model-list li:has([aria-pressed=true]){background:var(--part);color:#080808;box-shadow:none;--blue:#080808}.talk #model-list li:has([aria-pressed=true]) :is(.model-use,.meta-label){color:#080808}.talk .model{padding:14px;cursor:pointer;height:100%}.talk .model-name{font-size:16px;font-weight:500}.talk .model-use{font-size:14px;line-height:20px}.talk .model-meta{font-size:13px}.talk .chip{background:#080808;color:#fff;padding:0 8px}.talk li:has(.delete){display:flex;flex-direction:column}.talk li:has(.delete) .model{height:auto;flex:1}.talk .delete{margin:0 14px 14px 70px;align-self:flex-start}.talk .storage-line{border:0;padding:12px 16px 16px;font-size:13px}@media(hover:hover){.talk #model-list li:not(:has([aria-pressed=true])):hover{background:#353535}}
+.prefs-body{display:grid;gap:24px;padding:4px 16px 20px}.prefs fieldset{border:0;margin:0;padding:0;min-width:0}.prefs legend,.say>span{padding:0;margin-bottom:8px;font-size:15px;line-height:20px;color:#c4c4c4}.choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}.choices label{position:relative;display:grid;align-content:start;gap:2px;padding:12px 14px;background:#2a2a2a;cursor:pointer}.choices input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}.choices b{font-size:16px;line-height:24px;font-weight:500}.prefs small{font-size:13px;line-height:18px;color:var(--soft)}.choices label:hover{background:#353535}.choices label:has(:checked){background:var(--part);color:#080808}.choices :checked~small{color:#080808}.choices label:has(:focus-visible){outline:2px solid #fff;outline-offset:2px}
+.say{display:grid}.prefs textarea{border:0;background:#101010;padding:12px 14px;font-size:16px;line-height:24px;margin-bottom:6px}.tune summary{display:inline-block;padding:4px 12px;background:var(--tag);font-size:14px;line-height:20px;font-weight:500;cursor:pointer;border:0}.tune>div{display:grid;grid-template-columns:1fr 1fr;gap:20px 24px;margin-top:16px}.dial{display:grid;grid-template-columns:1fr auto;gap:6px;align-content:start;font-size:15px;line-height:20px}.dial small,.dial input{grid-column:1/-1}.dial output{font:500 16px/20px var(--mono)}.talk .dial input[type=number]{border:0;background:#101010;min-height:31px;font:500 16px/20px var(--mono)}
+.dial input[type=range]{appearance:none;width:100%;height:31px;margin:0;background:linear-gradient(90deg,var(--part) var(--p),#101010 0) center/100% 15px no-repeat;cursor:pointer}.dial input::-webkit-slider-thumb{appearance:none;width:10px;height:27px;background:#fff}.dial input::-moz-range-thumb{width:10px;height:27px;border:0;border-radius:0;background:#fff}.dial input::-moz-range-track{background:none}
+
+/* 1 Open: no window. The lines start at the message box and carry a drop for every word. */
+.talk .turn.user .body{border:0;background:#f4f4f4;color:#080808;padding:10px 16px}.talk .turn.user h3{display:none}.talk .view::after{content:"";position:absolute;inset:auto 0 0;height:32px;background:linear-gradient(transparent,#080808);pointer-events:none}.talk .turn.assistant{background:#080808}
+
+/* phones and narrow windows */
+@media(max-width:899px){.talk .toolbar{padding:14px 16px}.talk .composer{width:calc(100% - 24px)}.talk .transcript{padding-inline:16px}.talk .statusbar .opt,.talk #core{display:none}.prefs{width:calc(100% - 24px);bottom:160px;max-height:calc(100% - 176px)}.talk #stage-title{font-size:28px;line-height:34px}.talk .tune>div,#prefs-now{display:none}#model-button{max-width:46vw;white-space:nowrap}
+
+}
+@media(max-width:600px){.talk #model-list{grid-template-columns:1fr}.talk .examples{grid-template-columns:1fr}.choices{gap:4px}.choices label{padding:10px}.choices b{font-size:15px}}
+
+/* placement fixes that apply over the old sheet */
+.talk .tools{justify-content:flex-start;min-width:0}.talk .tools>*{margin:0;flex:none}.talk .tools>.grow{flex:1}.talk #model-button{flex:0 1 auto}.talk .model,.talk .model-text{align-content:start}.flag{white-space:nowrap}
+.talk .turn{margin-bottom:0!important;padding-bottom:36px;background:#080808}.talk .stage-inner,.talk .empty,.talk .statusbar{background:#080808;position:relative}.talk .statusbar{width:min(100%,var(--col));margin:0 auto}
+
+@media(max-width:899px){.talk .tools{gap:6px}}
+.talk .tools{margin-left:0}.talk .pane-head{position:sticky;top:0;z-index:2;background:inherit}.talk .toolbar{min-width:0}.talk .toolbar>:not(.run-note,.grow){flex:none}.talk .run-note{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}@media(max-width:600px){.talk .run-note{display:none}}
+.talk .statusbar{width:fit-content;max-width:100%;padding:0 12px}
+
+/* filling the window: the page's lines move so they start at the message box */
+.talk .app.wide{position:fixed;inset:0;z-index:60}.has-wide{overflow:hidden}.has-wide :is(.top,.sec,footer,.side,.plate),.has-wide .hero2>:not(.stagebox){visibility:hidden}.has-wide .rays{position:fixed;height:auto;inset:0}.has-wide .rays .field{top:auto;bottom:-364px}.has-wide .rays a{display:none}
+.talk .home{display:block;margin:0;width:66px;height:24px}.talk .app.wide #widen,.talk .app.wide .plate{display:none}
+
+
+/* in a window on the page */
+.talk .composer:focus-within{outline-offset:-2px}
+[data-shut] .stagebox{z-index:5}[data-shut] .talk .app{height:640px;background:#161616}[data-shut] .talk .home{display:none}[data-shut] .talk .toolbar{padding:12px 12px 0 24px}
+[data-shut] .talk :is(.turn,.stage-inner,.empty,.statusbar){background:none}[data-shut] .talk .view::after{background:linear-gradient(transparent,#161616)}[data-shut] .talk .empty{min-height:0;padding-block:8px}
+[data-shut] .plate{position:absolute;top:100%;right:0;padding:2px 10px;background:#6b6b6b;color:#fff;font:400 16px/20px var(--pixel)}[data-shut] .talk #trace path{vector-effect:non-scaling-stroke;stroke-width:2px}
+[data-shut] .talk .tools .tag[aria-expanded=true]{background:var(--pulse);color:#080808}[data-shut] .talk [aria-expanded=true] #prefs-now{color:#080808}
+[data-shut] .talk .prefs{inset:0;translate:none;width:auto;max-height:none;background:#161616}[data-shut] .talk .pane-head{padding:16px 24px 14px}[data-shut] .talk .prefs-body{padding-inline:24px}
+@media(min-width:900px){[data-shut] .talk .stage-inner{width:min(100%,720px);flex-direction:row;gap:56px;align-items:center}[data-shut] .talk .stage-art{width:200px;flex:none}[data-shut] .talk .stage-say{align-items:flex-start;text-align:left}[data-shut] .talk :is(.stage-text,.stage-notes){text-align:left;max-width:none}[data-shut] .talk .stage-actions{justify-content:flex-start}
+[data-shut] .prefs-body{grid-template-columns:1fr 1fr 1.1fr}[data-shut] .choices{grid-template-columns:1fr}[data-shut] .say{align-content:start}[data-shut] .tune{grid-column:1/-1}[data-shut] .tune>div{grid-template-columns:repeat(4,1fr)}}
+
+/* every model, in a popup: one plain list */
+.talk .shelf{position:fixed;inset:0;translate:none;margin:auto;width:min(560px,calc(100% - 24px));height:fit-content;max-height:calc(100dvh - 48px);padding:0;border:0;background:#1f1f1f;color:#f4f4f4;overflow-y:auto;overscroll-behavior:contain}.talk .shelf[open]{display:flex}.talk .shelf:not([open]){display:none}.talk .shelf::backdrop{background:#000000b3}
+.talk #model-list{grid-template-columns:minmax(0,1fr);gap:2px;padding:0 12px}.talk #model-list .model{display:block;padding:12px}.talk #model-list .model[aria-pressed=true],.talk #model-list .model[aria-pressed=true]:hover{background:var(--pulse);color:#080808}
+.talk .model>.slab,.talk .model .meta-label,.talk .model-meta>span:nth-child(2){display:none}.talk .model-text{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 16px;width:100%}.talk .model-name{grid-area:1/1}.talk .model-meta{display:block;grid-area:1/2;margin:0;line-height:20px}.talk .model-use{grid-column:1/-1}.talk .model .chip{grid-column:1/-1;justify-self:start;margin-top:4px}.talk .delete{margin:0 12px 12px}.talk .storage-line{padding:14px 24px 20px;line-height:20px}
+
+/* nothing downloaded yet: one model, its button, and a way to the others */
+.talk .picking .facts div:not(:nth-child(2)){display:none}.talk .picking .facts div{display:flex;gap:8px;align-items:baseline}.talk .app:has(#more-btn:not([hidden])) #model-button{display:none}
+@media(max-width:899px){[data-shut] .talk .app{height:620px}[data-shut] .talk .toolbar{padding-left:16px}[data-shut] .talk .stage-art{width:84px}[data-shut] .talk .stage-inner{gap:10px}[data-shut] .talk .empty>[aria-hidden]{display:none}[data-shut] .talk .pane-head{padding:14px 16px 10px;flex-wrap:wrap}[data-shut] .talk .prefs-body{padding-inline:16px}}
+
+/* one pulse per keystroke (rays.js) */
+.rays .wave.stroke{stroke-width:4px}

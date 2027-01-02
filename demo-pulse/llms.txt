@@ -13,9 +13,11 @@ visitor presses download, and the browser keeps it.
 - Capillary (https://pulse.primitive8.cc/capillary): JavaScript that carries commands from WebAssembly to WebGPU.
 
 ## Models
-Pulse loads GGUF files of the qwen2 architecture with Q4_0, Q8_0, F16, BF16, or F32 weights, reading each model's own vocabulary (tokens, merges, special tokens, pre-tokenizer) straight from the GGUF header (with bundled Qwen2.5 tokenizer.json as fallback only when a GGUF has no embedded vocab). Llama and Q4_K_M K-quants are planned next.
-Verified: Qwen2.5 0.5B Instruct (284 MB download, Apache-2.0); GGUF header tokenizer parity verified against Hugging Face tokenizers for Qwen2.5-0.5B and DeepSeek-R1-Distill-Qwen-1.5B.
-Should work (bring your own model via `hf:owner/repo`, direct GGUF URL, or local File): Qwen2.5 1.5B/7B, Qwen2.5 Coder, DeepSeek-R1-Distill-Qwen, and Qwen2.5 fine-tunes that fit GPU memory.
+Pulse loads Qwen2, SmolLM and SmolLM2 models as GGUF files with Q4_0, Q8_0, F16, BF16, or F32 weights, reading each model's own vocabulary (tokens, merges, special tokens, pre-tokenizer) straight from the GGUF header (with bundled Qwen2.5 tokenizer.json as fallback only when a GGUF has no embedded vocab). Other Llama models and Q4_K_M files do not load.
+Verified: Qwen2.5 0.5B Instruct (284 MB download, Apache-2.0), SmolLM2 and SmolLM 135M Instruct (92 MB) and 360M Instruct (230 MB), all Apache-2.0; GGUF header tokenizer parity verified against Hugging Face tokenizers for Qwen2.5-0.5B and DeepSeek-R1-Distill-Qwen-1.5B.
+Offered in the chat but not tested yet: Qwen2.5 1.5B and 7B Instruct, Qwen2.5 Coder 0.5B, 1.5B and 7B, DeepSeek-R1-Distill-Qwen-1.5B.
+Should work, not run: Pulse accepted the header and vocabulary of these 27 on 2027-01-01: Qwen/Qwen2-0.5B-Instruct-GGUF, bartowski/Dolphin3.0-Qwen2.5-0.5B-GGUF, Qwen/Qwen1.5-0.5B-Chat-GGUF, Qwen/Qwen2.5-Coder-0.5B-Instruct-GGUF, Qwen/Qwen2.5-1.5B-Instruct-GGUF, Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF, bartowski/DeepSeek-R1-Distill-Qwen-1.5B-GGUF, bartowski/agentica-org_DeepScaleR-1.5B-Preview-GGUF, Qwen/Qwen1.5-1.8B-Chat-GGUF, Qwen/Qwen2.5-3B-Instruct-GGUF, Qwen/Qwen2.5-Coder-3B-Instruct-GGUF, bartowski/SmallThinker-3B-Preview-GGUF, Qwen/Qwen1.5-4B-Chat-GGUF, Qwen/Qwen2-7B-Instruct-GGUF, bartowski/Qwen2.5-7B-Instruct-GGUF, Qwen/Qwen2.5-Coder-7B-Instruct-GGUF, bartowski/Qwen2.5-Math-7B-Instruct-GGUF, bartowski/DeepSeek-R1-Distill-Qwen-7B-GGUF, bartowski/OpenThinker-7B-GGUF, bartowski/Marco-o1-GGUF, bartowski/nvidia_AceReason-Nemotron-7B-GGUF, bartowski/nvidia_OpenReasoning-Nemotron-7B-GGUF, Qwen/Qwen1.5-7B-Chat-GGUF, bartowski/Qwen2.5-14B-Instruct-GGUF, Qwen/Qwen2.5-Coder-14B-Instruct-GGUF, bartowski/DeepSeek-R1-Distill-Qwen-14B-GGUF, bartowski/agentica-org_DeepCoder-14B-Preview-GGUF.
+You can also bring your own model via `hf:owner/repo`, direct GGUF URL, or local File, including Qwen2.5 fine-tunes that fit GPU memory.
 
 ## Measured (one Apple M4; provisional)
 Cell in WebAssembly, Node 22: 4.4 to 22.41 times the speed of the next best JavaScript tokenizer.
@@ -29,7 +31,7 @@ Pulse against WebLLM 0.2.89, same 4-bit model, Chromium 158:
 - Engine code, gzip: 0.30 MB against 3.05 MB.
 
 ## Packages (MIT, Primitive 8)
-@primitive8/pulse (0.1.0)
+@primitive8/pulse (0.1.1)
     import { Pulse } from "@primitive8/pulse";
     const ai = await Pulse.load("hf:Qwen/Qwen2.5-1.5B-Instruct-GGUF", { worker: true, onProgress });
     const chat = ai.chat({ system: "You are a helpful assistant." });
@@ -38,7 +40,9 @@ Pulse against WebLLM 0.2.89, same 4-bit model, Chromium 158:
     import { Cell } from "@primitive8/cell";
     const cell = await Cell.fromGGUF("./model.gguf"); // or Cell.load("qwen2.5")
     cell.count("text");
-@primitive8/create-pulse (0.1.0)
-    npm create @primitive8/pulse@latest my-chat
+Also: @primitive8/pulse/react and /vue (usePulseChat), /chat (createChat, a store for Svelte or plain TypeScript), /ai-sdk (Vercel AI SDK 7)
+@primitive8/create-pulse (0.1.1)
+    npm create @primitive8/pulse@latest my-chat   # add -- --template vue, svelte or vanilla for those
+Python: not published yet.
 Blood package (plasma_tok 1.0.0, caps: [])
     blood pkg add https://github.com/max-pantom/plasma --name=plasma_tok --path=plasma-tok --tag=cell-v1.0.0

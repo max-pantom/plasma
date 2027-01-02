@@ -1,3 +1,4 @@
+import { swap } from "./morph.js";
 import { ICONS } from "./src/icons.js";
 import { MODELS } from "./models.js";
 import "./site.js";
@@ -17,9 +18,8 @@ const store = {
   set(key, value) { try { localStorage.setItem(key, value); } catch {} },
 };
 
-// Offered models are the ones marked ready in models.js. ?simulate=big (mock only) also offers
-// the untested large ones, to show their warnings.
-const offered = (m) => Boolean(m.modelUrl) && (m.status === "ready" || (USE_MOCK && SIMULATE.has("big") && m.size === "7B"));
+// Every model in models.js with a file is offered. Untested ones say so in their description.
+const offered = (m) => Boolean(m.modelUrl);
 
 const EXAMPLES = [
   "Explain how a GPU works, simply.",
@@ -422,6 +422,7 @@ async function startLoad(model, { save = true, auto = false } = {}) {
     $("load-detail").textContent = info.cached ? "cached in browser" : info.cacheAvailable ? "saved in browser" : "not saved";
     if (!info.cacheAvailable && save) showError("The model is running, but the browser would not save it. It will download again next visit.");
     say(`${model.name} is ready.`);
+    if (!USE_MOCK) window.signal?.("model_ready", { model: model.id, cached: Boolean(info.cached) });
     if (SIMULATE.has("device-lost")) engine._simulateDeviceLost?.();
   } catch (error) {
     if (error?.name === "AbortError" || load.ctrl.signal.aborted) {
@@ -487,13 +488,13 @@ $("reload-btn").addEventListener("click", () => startLoad(state.selected));
 async function copyText(text, button) {
   try {
     await navigator.clipboard.writeText(text);
-    const old = button.textContent;
     const target = button.querySelector(".label") || button;
-    const before = target.textContent;
+    const before = button.dataset.text ??= target.textContent;
     button.style.minWidth = button.offsetWidth + "px";
-    target.textContent = "Copied";
+    swap(target, "Copied");
     say("Copied.");
-    setTimeout(() => { target.textContent = before || old; }, 1400);
+    if (!USE_MOCK) window.signal?.("answer_copied");
+    setTimeout(() => swap(target, before), 1600);
   } catch {
     showError("The browser blocked clipboard access.");
   }
@@ -631,7 +632,7 @@ async function answer() {
   body.classList.add("streaming");
   decorate();
   toBottom();
-  $("run-note").textContent = "Reading…";
+  swap($("run-note"), "Reading…");
   $("s-tps").textContent = $("s-ttft").textContent = "–";
   trace(null);
   render();
@@ -666,7 +667,7 @@ async function answer() {
         if (!first) {
           first = now;
           $("s-ttft").textContent = fmtMs(now - start);
-          $("run-note").textContent = "Writing…";
+          swap($("run-note"), "Writing…");
           trace(60);
         } else {
           trace(now - previous);
@@ -699,6 +700,7 @@ async function answer() {
     notes.push(`${stats.newTokens ?? count} tokens`);
     reply.note = notes.join(" · ");
     if (dropped) contextNotice();
+    if (!USE_MOCK && reply.content && result.finishReason !== "abort") window.signal?.("answer_received", { model: state.engineModel?.id });
     say(result.finishReason === "abort" ? "Stopped." : `Answer: ${reply.content.slice(0, 1200)}`);
   } catch (error) {
     if (isDeviceLost(error)) {
@@ -724,7 +726,7 @@ async function answer() {
       if (!reply.content) body.textContent = "(no answer)";
     }
     state.generating = null;
-    $("run-note").textContent = "";
+    swap($("run-note"), "");
     decorate();
     render();
     if (document.activeElement === document.body) (narrow.matches || !state.engine ? $("transcript") : $("prompt")).focus({ preventScroll: true });

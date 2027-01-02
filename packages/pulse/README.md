@@ -47,7 +47,7 @@ const ai = await Pulse.load("hf:Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF");
 | `"hf:owner/repo"` with `{ hfToken }` | a private or gated repo. Never put your own token in a public page: visitors can read it. |
 | `"https://.../model.gguf"` or a `File` | any GGUF URL, or a file the visitor picks |
 
-**What fits today:** single-file GGUF models of the `qwen2` type, in `Q4_0`, `Q8_0`, `F16`, `BF16` or `F32`. That covers Qwen2.5, Qwen2.5 Coder, DeepSeek-R1-Distill-Qwen and fine-tunes of them. Llama models and `Q4_K_M` files do not load yet. Check before downloading:
+**What fits today:** single-file GGUF models of the `qwen2` type, in `Q4_0`, `Q8_0`, `F16`, `BF16` or `F32`. That covers Qwen2.5, Qwen2.5 Coder, DeepSeek-R1-Distill-Qwen and fine-tunes of them. From the next release, SmolLM and SmolLM2 (`llama` type) also run; other Llama models are refused, and `Q4_K_M` files do not load yet. Check before downloading:
 
 ```ts
 const check = await Pulse.checkModel("hf:owner/repo"); // reads only the start of the file
@@ -182,6 +182,8 @@ await chat.send("Hello!");
 ### Vercel AI SDK
 
 `@primitive8/pulse/ai-sdk` makes Pulse a language model for the [AI SDK](https://ai-sdk.dev) (version 7), so `streamText`, `generateText` and `useChat` run in the browser.
+
+Starting fresh? Use [`usePulseChat`](#react): it needs no other package and shows loading progress. Already using the AI SDK? Use this.
 
 ```sh
 npm install @primitive8/pulse ai @ai-sdk/provider
@@ -337,9 +339,9 @@ await Pulse.load("https://example.com/qwen2.5-1.5b-instruct-q4_0.gguf");
 await Pulse.load(fileInput.files[0]);
 ```
 
-Pulse reads the GGUF header first and fails fast with a clear message if it cannot run the architecture or weight format. Browsers do not say how much GPU memory there is, so a model that is too big fails while loading; `checkModel()` tells you how much it needs (`gpuBytes`). Llama and `Q4_K_M` K-quants are planned next.
+Pulse reads the GGUF header first and fails fast with a clear message if it cannot run the architecture or weight format. Browsers do not say how much GPU memory there is, so a model that is too big fails while loading; `checkModel()` tells you how much it needs (`gpuBytes`). Wider Llama support and `Q4_K_M` K-quants are planned next.
 
-**Only Qwen2.5-0.5B-Instruct has been run end to end so far.** `checkModel()` accepted the headers of these on 2027-01-01 (4096 tokens of context):
+**Run end to end so far: Qwen2.5-0.5B-Instruct, and (from the next release) SmolLM and SmolLM2 135M and 360M Instruct in `Q4_0`.** `checkModel()` accepted the headers of these on 2027-01-01 (4096 tokens of context):
 
 | model on Hugging Face | download | GPU memory |
 |---|---:|---:|
